@@ -34,8 +34,10 @@
         onclick={(event) => {
           event.preventDefault();
           onOpen();
-        }}>{title}</a
+        }}
       >
+        {title}
+      </a>
       {#if subtitle}
         <p class="subtitle">{subtitle}</p>
       {/if}

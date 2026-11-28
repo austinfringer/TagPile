@@ -375,9 +375,9 @@
               <div class="library-roles-list">
                 {#each libraries as lib (lib.library_id)}
                   <label class="library-role-row">
-                    <span class="library-role-name" title={lib.root_path ?? undefined}
-                      >{lib.name}</span
-                    >
+                    <span class="library-role-name" title={lib.root_path ?? undefined}>
+                      {lib.name}
+                    </span>
                     <select
                       aria-label="Role for {lib.name}"
                       value={draftLibraryRoles[lib.library_id] ?? 'none'}

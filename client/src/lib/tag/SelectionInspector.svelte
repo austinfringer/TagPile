@@ -179,9 +179,9 @@
             {/if}
           </div>
         {/each}
-        <span class="deck-badge {selection.length <= 1 ? 'hidden' : ''}"
-          >{selection.length} files selected</span
-        >
+        <span class="deck-badge {selection.length <= 1 ? 'hidden' : ''}">
+          {selection.length} files selected
+        </span>
       </button>
     </div>
 
@@ -214,9 +214,10 @@
           </div>
           <div class="metadata-row">
             <span class="meta-label">Selections</span>
-            <span class="meta-value"
-              >{selection.length} {selection.length === 1 ? 'file' : 'files'}</span
-            >
+            <span class="meta-value">
+              {selection.length}
+              {selection.length === 1 ? 'file' : 'files'}
+            </span>
           </div>
         </div>
 
