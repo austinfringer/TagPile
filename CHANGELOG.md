@@ -4,6 +4,14 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Browse page: a file grid with large previews, the same preview size and page size controls as the Tag page, and file type and sort controls. The browser keeps the view settings.
+- Tag shortcuts on the Browse page: a click on a tag adds it to the search, and a shift-click excludes it.
+- Full-screen file viewer for the selection or the page: zoom and pan for images, the web player for video and audio, a slideshow, a filmstrip, and a file information panel.
+- Range selection with shift-click, Select page, and Ctrl+A on the Browse page.
+- The file content route serves video and audio files that a browser can play.
+
 ## [0.1.0] - 2026-11-24
 
 The first public release.

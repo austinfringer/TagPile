@@ -7,12 +7,14 @@
     selected = false,
     size = 'medium',
     onclick,
+    ondblclick,
   }: {
     file: FileSummary;
     selected?: boolean;
     /** Tile size: scales the tile width and preview height. */
     size?: 'small' | 'medium' | 'large';
     onclick?: (event: MouseEvent) => void;
+    ondblclick?: (event: MouseEvent) => void;
   } = $props();
 
   /** The preview image from the shared store, or null when the file has none; the tile then
@@ -41,6 +43,7 @@
   data-file-id={file.fileId}
   data-file-name={file.name}
   onclick={(e) => onclick?.(e)}
+  ondblclick={(e) => ondblclick?.(e)}
 >
   <span class="preview">
     {#if preview}

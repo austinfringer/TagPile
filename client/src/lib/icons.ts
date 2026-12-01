@@ -14,6 +14,11 @@ export type IconName =
   | 'x-mark'
   | 'magnifying-glass'
   | 'plus'
+  | 'minus'
+  | 'play'
+  | 'pause'
+  | 'arrows-pointing-out'
+  | 'information-circle'
   | 'arrow-right-on-rectangle';
 
 export const ICON_PATHS: Record<IconName, string[]> = {
@@ -48,6 +53,17 @@ export const ICON_PATHS: Record<IconName, string[]> = {
     'M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z',
   ],
   plus: ['M12 4.5v15m7.5-7.5h-15'],
+  minus: ['M19.5 12h-15'],
+  play: [
+    'M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z',
+  ],
+  pause: ['M15.75 5.25v13.5m-7.5-13.5v13.5'],
+  'arrows-pointing-out': [
+    'M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15',
+  ],
+  'information-circle': [
+    'M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z',
+  ],
   'arrow-right-on-rectangle': [
     'M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9',
   ],

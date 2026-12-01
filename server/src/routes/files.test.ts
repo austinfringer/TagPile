@@ -120,6 +120,7 @@ describe('GET /api/files/:id/content', () => {
   let gone: number;
   let svg: number;
   let linked: number;
+  let video: { fileId: number; bytes: Buffer };
 
   const getBinary = (path: string) =>
     request(app)
@@ -197,6 +198,8 @@ describe('GET /api/files/:id/content', () => {
       'icon.svg',
       Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
     ).fileId;
+    //The route does not decode video; any bytes with a video extension are enough.
+    video = addFile(rootA, libA, 'clip.mp4', Buffer.from('not a real video, 32 bytes long.'));
     symlinkSync(join(rootB, 'hidden.png'), join(rootA, 'linked.png'));
     linked = createFile(db, 'content-linked', 1);
     createLocation(db, 'linked.png', libA, linked, locationMetadata('linked.png', 0, 0));
@@ -261,6 +264,17 @@ describe('GET /api/files/:id/content', () => {
     expect(res.headers['content-security-policy']).toMatch(/sandbox/);
     expect(res.headers['content-security-policy']).toMatch(/default-src 'none'/);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('serves a video unchanged and answers a Range request for it', async () => {
+    const full = await getBinary(`/api/files/${video.fileId}/content`);
+    expect(full.status).toBe(200);
+    expect(full.headers['content-type']).toBe('video/mp4');
+    expect((full.body as Buffer).equals(video.bytes)).toBe(true);
+
+    const part = await getBinary(`/api/files/${video.fileId}/content`).set('Range', 'bytes=4-9');
+    expect(part.status).toBe(206);
+    expect((part.body as Buffer).equals(video.bytes.subarray(4, 10))).toBe(true);
   });
 
   it('answers a Range request with the requested bytes', async () => {

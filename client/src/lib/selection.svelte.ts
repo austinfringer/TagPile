@@ -41,6 +41,13 @@ export function select(fileId: number, event?: MouseEvent): void {
   }
 }
 
+/** Adds files to the selection in the given order. A file that is already selected moves
+ *  to the end, so the last id becomes the most recent selection. */
+export function addToSelection(fileIds: number[]): void {
+  const added = fileIds.filter((id, i) => fileIds.indexOf(id) === i);
+  ids = [...ids.filter((id) => !added.includes(id)), ...added];
+}
+
 export function clearSelection(): void {
   ids = [];
 }

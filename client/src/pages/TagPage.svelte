@@ -1,14 +1,11 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import Button from '../lib/Button.svelte';
   import {
     batchUpdateFiles,
     createTag,
     fetchLibraries,
     listTags,
     queryFiles,
-    searchFiles,
     type FileSummary,
     type LibrarySummary,
     type QueriedFile,
@@ -21,11 +18,12 @@
     select,
     selectionIds,
   } from '../lib/selection.svelte';
-  import { ensurePreviews } from '../lib/previews.svelte';
+  import { createFileSearch } from '../lib/fileSearch.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
   import { relationshipStamp, setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
   import FileSearchInput from '../lib/tag/FileSearchInput.svelte';
   import FileTile from '../lib/tag/FileTile.svelte';
+  import GridControls, { type TileSize } from '../lib/tag/GridControls.svelte';
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import SelectionInspector from '../lib/tag/SelectionInspector.svelte';
   import TagPalette from '../lib/tag/TagPalette.svelte';
@@ -64,7 +62,7 @@
     }
     previousLibraryId = library.library_id;
     tags = null;
-    results = null;
+    files.reset();
     knownFiles.clear();
   });
 
@@ -108,17 +106,10 @@
   let pageSize = $state(24);
 
   /** Grid tile size, chosen from the dropdown under the search bar. */
-  let tileSize = $state<'small' | 'medium' | 'large'>('medium');
+  let tileSize = $state<TileSize>('medium');
 
   let searchDraft = $state('');
   let searchQuery = $state('');
-  let currentPage = $state(0);
-  let results = $state<{ total: number; files: FileSummary[] } | null>(null);
-  /** The total of the last counted search, kept so that a page change does not count again. */
-  let knownTotal: { key: string; total: number } | null = null;
-  /** Incremented to run the search again with a count. */
-  let recount = $state(0);
-  let searchError = $state<string | null>(null);
   /** Every file summary seen so far, keyed by id; the deck shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
 
@@ -128,76 +119,14 @@
     return () => clearTimeout(timer);
   });
 
-  let filesRequest = 0;
-
-  // A new query or a new page size goes back to the first page.
-  let previousQuery = untrack(() => searchQuery);
-  let previousPageSize = untrack(() => pageSize);
-
-  $effect(() => {
-    const q = searchQuery;
-    const size = pageSize;
-    if (q !== previousQuery || size !== previousPageSize) {
-      previousQuery = q;
-      previousPageSize = size;
-      currentPage = 0;
-    }
+  const files = createFileSearch({
+    libraryId: () => library?.library_id ?? null,
+    query: () => searchQuery,
+    pageSize: () => pageSize,
+    onFiles: (loaded) => {
+      for (const file of loaded) knownFiles.set(file.fileId, file);
+    },
   });
-
-  $effect(() => {
-    const lib = library;
-    const q = searchQuery;
-    const page = currentPage;
-    const size = pageSize;
-    if (!lib) {
-      results = null;
-      return;
-    }
-    void recount;
-    const request = ++filesRequest;
-    // The server counts all matches only for a new search; other pages use the kept total.
-    const totalKey = `${lib.library_id}:${q}`;
-    const keptTotal = knownTotal?.key === totalKey ? knownTotal.total : null;
-    searchFiles(lib.library_id, q, {
-      limit: size,
-      offset: page * size,
-      count: keptTotal === null,
-    })
-      .then((res) => {
-        if (request !== filesRequest) return;
-        const total = res.total ?? keptTotal ?? 0;
-        if (res.files.length === 0 && page > 0) {
-          if (res.total === null) {
-            // The kept total can be out of date: search again with a count.
-            knownTotal = null;
-            recount++;
-            return;
-          }
-          if (total > 0) {
-            // The results shrank under us: back up to the last page that still has files.
-            knownTotal = { key: totalKey, total };
-            currentPage = Math.ceil(total / size) - 1;
-            return;
-          }
-        }
-        knownTotal = { key: totalKey, total };
-        results = { total, files: res.files };
-        searchError = null;
-        for (const file of res.files) knownFiles.set(file.fileId, file);
-        // Fetch the grid's previews in one batch; the tiles read them from the store.
-        ensurePreviews(res.files.map((file) => file.fileId));
-      })
-      .catch((e) => {
-        if (request === filesRequest) searchError = errorMessage(e);
-      });
-  });
-
-  /** Total page count for the loaded result set, at least one so the readout never shows 0. */
-  const pageCount = $derived(results ? Math.max(1, Math.ceil(results.total / pageSize)) : 1);
-
-  function goToPage(page: number) {
-    currentPage = Math.min(Math.max(page, 0), pageCount - 1);
-  }
 
   // ---- Selection detail: the inspector describes the most recently selected file ----
 
@@ -281,51 +210,24 @@
     <section class="center">
       <div class="omnisearch">
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
-        <div class="grid-controls">
-          <label class="size-field">
-            <span class="label">Preview size</span>
-            <select bind:value={tileSize}>
-              <option value="small">Small</option>
-              <option value="medium">Medium</option>
-              <option value="large">Large</option>
-            </select>
-          </label>
-          <label class="size-field">
-            <span class="label">Entries per page</span>
-            <select bind:value={pageSize}>
-              <option value={12}>12</option>
-              <option value={24}>24</option>
-              <option value={48}>48</option>
-              <option value={96}>96</option>
-            </select>
-          </label>
-          {#if results !== null}
-            <div class="paging">
-              <Button
-                label="Prev"
-                disabled={currentPage === 0}
-                onclick={() => goToPage(currentPage - 1)}
-              />
-              <span class="page-readout">Page {currentPage + 1} of {pageCount}</span>
-              <Button
-                label="Next"
-                disabled={currentPage + 1 >= pageCount}
-                onclick={() => goToPage(currentPage + 1)}
-              />
-            </div>
-          {/if}
-        </div>
+        <GridControls
+          bind:tileSize
+          bind:pageSize
+          page={files.page}
+          pageCount={files.results === null ? null : files.pageCount}
+          onPage={files.goToPage}
+        />
       </div>
-      {#if searchError && results === null}
-        <p class="error">{searchError}</p>
-      {:else if results === null}
+      {#if files.error && files.results === null}
+        <p class="error">{files.error}</p>
+      {:else if files.results === null}
         <p class="placeholder">Loading files…</p>
       {:else}
-        {#if searchError}
-          <p class="error">{searchError}</p>
+        {#if files.error}
+          <p class="error">{files.error}</p>
         {/if}
         <div class="grid">
-          {#each results.files as file (file.fileId)}
+          {#each files.results.files as file (file.fileId)}
             <FileTile
               {file}
               size={tileSize}
@@ -381,46 +283,6 @@
     gap: 12px;
     padding: 12px 16px;
     background: $color-sidebar-bg;
-  }
-
-  .grid-controls {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-  }
-
-  .size-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .label {
-      font-size: 11px;
-      color: $color-text-dim;
-    }
-
-    select {
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-    }
-  }
-
-  .paging {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin-left: auto;
-  }
-
-  .page-readout {
-    font-size: 12px;
-    color: $color-text-dim;
   }
 
   .grid {

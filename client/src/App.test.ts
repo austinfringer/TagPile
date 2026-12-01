@@ -27,7 +27,7 @@ describe('App', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the ribbon and the Browse placeholder on /', () => {
+  it('renders the ribbon and the Browse page on /', () => {
     render(App);
 
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();

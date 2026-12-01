@@ -2,6 +2,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import TagChip from '../TagChip.svelte';
   import StackViewerModal from './StackViewerModal.svelte';
+  import { formatBytes, formatDate } from '../format';
   import { ensurePreviews, previewSource } from '../previews.svelte';
   import { tagStore } from '../tagStore.svelte';
   import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
@@ -93,22 +94,6 @@
     const name = file?.name ?? `#${fileId}`;
     const raw = file?.extension ?? /\.([^.]+)$/.exec(name)?.[1] ?? null;
     return raw ? raw.toUpperCase() : 'FILE';
-  }
-
-  function formatBytes(size: number): string {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let value = size;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024;
-      unit++;
-    }
-    const rounded = unit === 0 ? value : value >= 10 ? Math.round(value) : value.toFixed(1);
-    return `${rounded} ${units[unit]}`;
-  }
-
-  function formatDate(ms: number | null | undefined): string {
-    return ms === null || ms === undefined ? '—' : new Date(ms).toISOString().slice(0, 10);
   }
 
   function formatTime(seconds: number): string {

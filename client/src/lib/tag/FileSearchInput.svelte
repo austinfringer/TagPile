@@ -18,6 +18,9 @@
   let active = $state(0);
   /** A draft whose dropdown the user dismissed (applied or escaped) stays closed until it changes. */
   let dismissed = $state('');
+  /** The last draft the user typed. A draft that the page set (a Browse shortcut) gets no
+   *  suggestions, because the user is not in the input. */
+  let typed = '';
 
   let input = $state<HTMLInputElement | null>(null);
   let list = $state<HTMLUListElement | null>(null);
@@ -31,7 +34,7 @@
     const lib = libraryId;
     const draft = value;
     const timer = setTimeout(() => {
-      if (!draft.trim() || draft === dismissed) {
+      if (!draft.trim() || draft === dismissed || draft !== typed) {
         result = null;
         return;
       }
@@ -102,6 +105,7 @@
     aria-activedescendant={open ? `file-search-suggestion-${active}` : undefined}
     spellcheck="false"
     bind:value
+    oninput={(event) => (typed = event.currentTarget.value)}
     onkeydown={onKeydown}
     onfocus={() => (dismissed = '')}
     onblur={() => (result = null)}

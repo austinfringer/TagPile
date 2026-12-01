@@ -6,13 +6,17 @@
     color = null,
     onclick,
     disabled = false,
+    mark,
     tagId,
     attachedFileId,
   }: {
     name: string;
     color?: string | null;
-    onclick?: () => void;
+    onclick?: (event: MouseEvent) => void;
     disabled?: boolean;
+    /** Marks a chip whose tag is in the search query: `included` gets an outline, `excluded`
+     *  an outline and struck-through text. */
+    mark?: 'included' | 'excluded';
     /** Marks the chip as a context-menu target for this tag. Omit to opt out. */
     tagId?: number;
     /** Set when the tag is attached to a file (inspector, file page): the context menu
@@ -27,6 +31,9 @@
   <button
     type="button"
     class="tag-chip"
+    class:included={mark === 'included'}
+    class:excluded={mark === 'excluded'}
+    aria-pressed={mark === 'included' ? true : mark === 'excluded' ? 'mixed' : undefined}
     style:background-color={spec.fill}
     style:border-color={spec.border}
     style:color={spec.text}
@@ -74,6 +81,17 @@
 
   button.tag-chip {
     cursor: pointer;
+
+    &.included,
+    &.excluded {
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+
+    &.excluded {
+      text-decoration: line-through;
+      outline-style: dashed;
+    }
 
     &:disabled {
       opacity: 0.5;

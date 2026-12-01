@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  addToSelection,
   clearSelection,
   isSelected,
   mostRecentSelection,
@@ -44,6 +45,15 @@ describe('selection', () => {
     toggleSelection(3);
 
     expect(selectionIds()).toEqual([7, 3]);
+    expect(mostRecentSelection()).toBe(3);
+  });
+
+  it('addToSelection appends ids in order and moves selected ids to the end', () => {
+    toggleSelection(3);
+    toggleSelection(7);
+    addToSelection([5, 3, 5]);
+
+    expect(selectionIds()).toEqual([7, 5, 3]);
     expect(mostRecentSelection()).toBe(3);
   });
 

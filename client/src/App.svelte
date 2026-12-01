@@ -3,6 +3,7 @@
   import ContextMenu from './lib/contextmenu/ContextMenu.svelte';
   import Ribbon from './lib/Ribbon.svelte';
   import { currentPath } from './lib/router.svelte';
+  import BrowsePage from './pages/BrowsePage.svelte';
   import JobDetailPage from './pages/JobDetailPage.svelte';
   import JobsPage from './pages/JobsPage.svelte';
   import LibrariesPage from './pages/LibrariesPage.svelte';
@@ -54,7 +55,7 @@
     {:else if path === '/settings'}
       <SettingsPage />
     {:else}
-      <PlaceholderPage label="Browse" />
+      <BrowsePage />
     {/if}
   </div>
 </div>

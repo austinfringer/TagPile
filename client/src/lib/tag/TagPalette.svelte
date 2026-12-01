@@ -13,17 +13,24 @@
   let {
     tags,
     query,
-    canCreate,
+    canCreate = false,
     onSearch,
     onTagClick,
     onQuickTag,
+    markOf,
+    hint,
   }: {
     tags: TagSummary[] | null;
     query: string;
-    canCreate: boolean;
+    canCreate?: boolean;
     onSearch: (query: string) => void;
-    onTagClick: (tag: TagSummary) => void;
-    onQuickTag: () => void;
+    onTagClick: (tag: TagSummary, event: MouseEvent) => void;
+    /** Opens the quick tag dialog. Omit to hide the Quick tag button (the Browse page). */
+    onQuickTag?: () => void;
+    /** Returns the mark of a tag that is in the search query (the Browse page). */
+    markOf?: (tag: TagSummary) => 'included' | 'excluded' | undefined;
+    /** A short instruction below the tag list. */
+    hint?: string;
   } = $props();
 
   const UNCATEGORIZED = 'Uncategorized';
@@ -97,7 +104,8 @@
                 name={tag.name}
                 color={tag.color}
                 tagId={tag.tagId}
-                onclick={() => onTagClick(tag)}
+                mark={markOf?.(tag)}
+                onclick={(event) => onTagClick(tag, event)}
               />
             {/each}
           </div>
@@ -106,15 +114,21 @@
     {/if}
   </div>
 
-  <button
-    type="button"
-    class="quick-tag"
-    disabled={!canCreate}
-    title={canCreate ? undefined : 'Your role cannot create tags'}
-    onclick={onQuickTag}
-  >
-    Quick tag
-  </button>
+  {#if hint}
+    <p class="hint">{hint}</p>
+  {/if}
+
+  {#if onQuickTag}
+    <button
+      type="button"
+      class="quick-tag"
+      disabled={!canCreate}
+      title={canCreate ? undefined : 'Your role cannot create tags'}
+      onclick={onQuickTag}
+    >
+      Quick tag
+    </button>
+  {/if}
 </aside>
 
 <style lang="scss">
@@ -173,6 +187,13 @@
     margin: 0;
     padding: 4px;
     font-size: 12px;
+    color: $color-text-dim;
+  }
+
+  .hint {
+    margin: 0;
+    padding: 0 4px;
+    font-size: 11px;
     color: $color-text-dim;
   }
 
