@@ -5,34 +5,17 @@ import * as libOps from '../db/library_operations.ts';
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as Path from 'node:path';
+import { isSafeSubpath, makeIgnoreMatcher } from './selection.ts';
+import type { ScanFs, ScanStats } from './selection.ts';
+
+export { globToRegExp, isSafeSubpath, makeIgnoreMatcher } from './selection.ts';
+export type { ScanFs, ScanStats } from './selection.ts';
 
 export type LibraryScanOptions = {
   libraryId: number; //Library this scan is for
   ignorePaths?: string[]; //Paths/files to ignore
   subpath?: string; //Directory to scan, relative to the library root. Omit to scan the whole root.
 };
-
-//The subset of node:fs.Stats the scan needs (epoch ms); real Stats satisfy this.
-export interface ScanStats {
-  isDirectory(): boolean;
-  isFile(): boolean;
-  isSymbolicLink(): boolean;
-  birthtimeMs: number;
-  mtimeMs: number;
-}
-
-//The subset of node:fs the scan needs; injectable so tests can avoid disk IO.
-//The walk uses lstatSync and never follows a symbolic link, so a link in a library cannot
-//expose files outside the root or make the walk loop.
-export interface ScanFs {
-  lstatSync(path: string): ScanStats;
-  readdirSync(path: string): string[];
-  existsSync(path: string): boolean;
-  readFileSync(path: string): Buffer;
-  openSync(path: string, flags: number): number;
-  readSync(fd: number, buffer: Buffer, offset: number, length: number, position: number): number;
-  closeSync(fd: number): void;
-}
 
 //O_NOFOLLOW makes open fail on a link that replaced the file after the lstat. Windows has no
 //such flag; there the lstat check is the only guard.
@@ -41,40 +24,6 @@ export const OPEN_NO_FOLLOW = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?
 /** Bytes hashed in one job step. Large files take many steps, so the server stays responsive
  *  and memory use stays bounded. */
 export const HASH_CHUNK_SIZE = 16 * 1024 * 1024;
-
-/** A relative path that stays inside the root: no absolute paths, no `..` segments. */
-export function isSafeSubpath(subpath: string): boolean {
-  if (Path.isAbsolute(subpath)) return false;
-  const normalized = Path.normalize(subpath);
-  return normalized !== '..' && !normalized.startsWith('..' + Path.sep);
-}
-
-/** Turns a glob pattern (`*` any chars, `?` one char) into an anchored RegExp. */
-export function globToRegExp(pattern: string): RegExp {
-  const escaped = pattern
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*/g, '.*')
-    .replace(/\?/g, '.');
-  return new RegExp(`^${escaped}$`);
-}
-
-/**
- * Builds the ignore-list predicate for root-relative paths. A pattern matches when it
- * matches the full relative path or just the entry's name, so `node_modules` ignores the
- * folder anywhere and `*.tmp` ignores the type anywhere.
- */
-export function makeIgnoreMatcher(ignorePaths: string[]): (path: string) => boolean {
-  const matchers = ignorePaths
-    .map((p) => p.trim())
-    .filter((p) => p !== '')
-    .map((p) => globToRegExp(p.replace(/\\/g, '/')));
-  if (matchers.length === 0) return () => false;
-  return (path: string) => {
-    const normalized = path.replace(/\\/g, '/');
-    const name = normalized.split('/').pop() ?? normalized;
-    return matchers.some((re) => re.test(normalized) || re.test(name));
-  };
-}
 
 export default class LibraryScanModule implements JobModule<LibraryScanOptions> {
   name = 'library-scan';
