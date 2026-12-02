@@ -201,6 +201,8 @@ describe('job routes', () => {
         type: 'test-job',
         status: 'complete',
         canManage: true,
+        automationId: null,
+        automationName: null,
       });
       expect(res.body.job.options).toEqual({ steps: 2 });
       expect(res.body.job.statusData).toMatchObject({ state: 'complete', executed: 2 });

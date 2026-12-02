@@ -4,6 +4,7 @@ import type { JobManager, JobStatus } from '../services/jobManager.ts';
 import { getUserById } from '../db/auth_operations.ts';
 import { getMemberRole } from '../db/library_operations.ts';
 import type { JobRecord } from '../db/types.ts';
+import { getAutomation } from '../db/automation_operations.ts';
 import { checkJobStart, libraryIdOf } from './jobPermissions.ts';
 import { userIdOf } from './util.ts';
 
@@ -23,14 +24,20 @@ export interface JobSummary {
   statusData: JobStatus | null;
   /** True when the caller may halt and delete the job. */
   canManage: boolean;
+  automationId: string | null;
+  automationName: string | null;
 }
 
-function present(jobManager: JobManager, record: JobRecord, access: Access): JobSummary {
+function present(db: Db, jobManager: JobManager, record: JobRecord, access: Access): JobSummary {
   return {
     id: record.id,
     type: record.type,
     status: record.status,
     userId: record.user_id,
+    automationId: record.automation_id,
+    automationName: record.automation_id
+      ? (getAutomation(db, record.automation_id)?.name ?? null)
+      : null,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
     startedAt: record.started_at,
@@ -93,14 +100,14 @@ export function jobRouter({ db, jobManager }: JobDeps) {
       .getJobs()
       .map((job) => ({ job, access: accessTo(job, userId, admin) }))
       .filter(({ access }) => access !== 'none')
-      .map(({ job, access }) => present(jobManager, job, access));
+      .map(({ job, access }) => present(db, jobManager, job, access));
     res.status(200).json({ jobs });
   });
 
   router.get('/jobs/:id', (req, res) => {
     const found = findJob(req);
     if (!found) return res.status(404).json({ error: 'Job not found' });
-    res.status(200).json({ job: present(jobManager, found.record, found.access) });
+    res.status(200).json({ job: present(db, jobManager, found.record, found.access) });
   });
 
   router.put('/jobs/:id', (req, res) => {

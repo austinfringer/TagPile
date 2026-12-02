@@ -10,6 +10,7 @@ import { healthRouter } from './routes/health.ts';
 import { invitationRedemptionRouter } from './routes/invitationRedemption.ts';
 import { invitationsRouter } from './routes/invitations.ts';
 import { jobRouter } from './routes/jobs.ts';
+import { automationsRouter } from './routes/automations.ts';
 import { filesRouter } from './routes/files.ts';
 import { librariesRouter } from './routes/libraries.ts';
 import { libraryFilesRouter } from './routes/libraryFiles.ts';
@@ -108,6 +109,7 @@ export function createApp({
   app.use('/api', invitationsRouter({ db }));
   app.use('/api', usersRouter({ db }));
   app.use('/api', jobRouter({ db, jobManager: services.jobManager }));
+  app.use('/api', automationsRouter({ db, jobManager: services.jobManager }));
   app.use('/api', librariesRouter({ db, config }));
   app.use(
     '/api/libraries/:libraryId',
