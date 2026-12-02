@@ -4,7 +4,7 @@ import type { JobManager, JobStatus } from '../services/jobManager.ts';
 import { getUserById } from '../db/auth_operations.ts';
 import { getMemberRole } from '../db/library_operations.ts';
 import type { JobRecord } from '../db/types.ts';
-import type { Capability } from './libraryScope.ts';
+import { checkJobStart, libraryIdOf } from './jobPermissions.ts';
 import { userIdOf } from './util.ts';
 
 /** API-facing job summary: the persisted record with parsed options plus the job's current
@@ -47,16 +47,6 @@ export interface JobDeps {
   jobManager: JobManager;
 }
 
-/** The capabilities each library job needs in its library. Other job types are admin-only. */
-const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => Capability[]> = {
-  'library-scan': () => ['can_manage_library'],
-  'json-import': (options) =>
-    options.createIfMissing === true ? ['can_tag_files', 'can_create_tag'] : ['can_tag_files'],
-};
-
-const libraryIdOf = (options: unknown): unknown =>
-  (options as { libraryId?: unknown } | null)?.libraryId;
-
 type Access = 'none' | 'view' | 'manage';
 
 export function jobRouter({ db, jobManager }: JobDeps) {
@@ -85,21 +75,8 @@ export function jobRouter({ db, jobManager }: JobDeps) {
   router.post('/jobs', (req, res) => {
     const { jobType, options } = req.body ?? {};
     const userId = userIdOf(req);
-    const capabilities = typeof jobType === 'string' ? LIBRARY_JOBS[jobType] : undefined;
-
-    if (capabilities) {
-      const libraryId = libraryIdOf(options);
-      // A missing or malformed libraryId falls through so parseOptions produces the 400.
-      if (typeof libraryId === 'number') {
-        const role = getMemberRole(db, libraryId, userId);
-        if (!role) return res.status(404).json({ error: 'Library not found' });
-        if (!capabilities(options as Record<string, unknown>).every((c) => role[c])) {
-          return res.status(403).json({ error: 'Forbidden' });
-        }
-      }
-    } else if (!isAdmin(userId)) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    const check = checkJobStart(db, userId, jobType, options);
+    if (!check.ok) return res.status(check.status).json({ error: check.error });
 
     try {
       const jobId = jobManager.startJob(jobType, options, userId);
