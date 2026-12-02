@@ -26,6 +26,8 @@ function libraryName(ctx: JobTypeContext, options: LibraryScanJobOptions): strin
 
 registerJobType('library-scan', {
   label: 'Library scan',
+  selection: { directories: true, files: false },
+  minimumVisibility: () => 'owners',
   describe(ctx) {
     const options = (ctx.options ?? {}) as LibraryScanJobOptions;
     const name = libraryName(ctx, options);

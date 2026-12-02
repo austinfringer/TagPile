@@ -181,6 +181,8 @@ export interface JobSummary {
   type: string;
   status: JobLifecycleStatus;
   userId: string | null;
+  automationId: string | null;
+  automationName: string | null;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
@@ -190,6 +192,58 @@ export interface JobSummary {
   statusData: JobStatusData | null;
   /** True when the caller may halt and delete the job. */
   canManage: boolean;
+}
+
+export interface JobSelection {
+  directories: string[];
+  fileIds: number[];
+  ignorePaths: string[];
+}
+
+/** The default selection saved with an automation. It never holds file ids. */
+export interface SavedSelection {
+  directories: string[];
+  ignorePaths: string[];
+}
+
+export interface SelectionSupport {
+  directories: boolean;
+  files: boolean;
+}
+
+export type AutomationVisibility = 'private' | 'admins' | 'owners' | 'editors' | 'members';
+
+/** In the order the visibility dropdown shows them. */
+export const AUTOMATION_VISIBILITIES: { value: AutomationVisibility; label: string }[] = [
+  { value: 'private', label: 'Only me' },
+  { value: 'admins', label: 'Admins' },
+  { value: 'owners', label: 'Library owners' },
+  { value: 'editors', label: 'Library editors' },
+  { value: 'members', label: 'All library members' },
+];
+
+export interface AutomationSummary {
+  id: string;
+  libraryId: number;
+  name: string;
+  jobType: string;
+  options: unknown;
+  selection: SavedSelection | null;
+  visibility: AutomationVisibility;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  acceptsFiles: boolean;
+  acceptsDirectories: boolean;
+  canEdit: boolean;
+}
+
+export interface AutomationInput {
+  name: string;
+  jobType: string;
+  options: Record<string, unknown>;
+  selection: SavedSelection | null;
+  visibility: AutomationVisibility;
 }
 
 export async function fetchJobs(fetchFn: typeof fetch = fetch): Promise<JobSummary[]> {
@@ -245,6 +299,89 @@ export async function deleteJob(id: string, fetchFn: typeof fetch = fetch): Prom
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to delete job: ${res.status}`);
+}
+
+export async function fetchAutomations(
+  filter: { libraryId?: number; acceptsFiles?: boolean } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary[]> {
+  const params = new URLSearchParams();
+  if (filter.libraryId !== undefined) params.set('libraryId', String(filter.libraryId));
+  if (filter.acceptsFiles) params.set('acceptsFiles', '1');
+  const query = params.toString();
+  const url = `/api/automations${query ? `?${query}` : ''}`;
+  return (await apiRequest<{ automations: AutomationSummary[] }>(fetchFn, 'fetch automations', url))
+    .automations;
+}
+
+export async function fetchAutomation(
+  id: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary> {
+  return (
+    await apiRequest<{ automation: AutomationSummary }>(
+      fetchFn,
+      'fetch automation',
+      `/api/automations/${encodeURIComponent(id)}`,
+    )
+  ).automation;
+}
+
+export async function createAutomation(
+  libraryId: number,
+  input: AutomationInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary> {
+  return (
+    await apiRequest<{ automation: AutomationSummary }>(
+      fetchFn,
+      'create automation',
+      '/api/automations',
+      'POST',
+      { libraryId, ...input },
+    )
+  ).automation;
+}
+
+export async function updateAutomation(
+  id: string,
+  input: AutomationInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary> {
+  return (
+    await apiRequest<{ automation: AutomationSummary }>(
+      fetchFn,
+      'update automation',
+      `/api/automations/${encodeURIComponent(id)}`,
+      'PUT',
+      input,
+    )
+  ).automation;
+}
+
+export async function deleteAutomation(id: string, fetchFn: typeof fetch = fetch): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'delete automation',
+    `/api/automations/${encodeURIComponent(id)}`,
+    'DELETE',
+  );
+}
+
+export async function runAutomation(
+  id: string,
+  selection: { fileIds?: number[]; directories?: string[] } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  return (
+    await apiRequest<{ id: string }>(
+      fetchFn,
+      'run automation',
+      `/api/automations/${encodeURIComponent(id)}/run`,
+      'POST',
+      selection,
+    )
+  ).id;
 }
 
 // ---------------------------------------------------------------------------

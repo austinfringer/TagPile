@@ -5,10 +5,14 @@ import {
   applyTag,
   autocompleteQuery,
   batchUpdateFiles,
+  createAutomation,
   createInvitation,
   createTag,
+  deleteAutomation,
   deleteJob,
   deleteTag,
+  fetchAutomation,
+  fetchAutomations,
   fetchFile,
   fetchHealth,
   fetchInvitations,
@@ -23,11 +27,13 @@ import {
   refreshSession,
   removeTag,
   revokeInvitation,
+  runAutomation,
   searchFiles,
   setTagComponent,
   setTagParent,
   startJob,
   updateAlias,
+  updateAutomation,
   updateFileValue,
   updateTag,
   updateTagValue,
@@ -259,6 +265,109 @@ const jsonInit = (method: string, body: unknown) => ({
   method,
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
+});
+
+describe('automation calls', () => {
+  const automation = {
+    id: 'auto-1',
+    libraryId: 7,
+    name: 'Import sidecars',
+    jobType: 'json-import',
+    options: { path: 'author.name' },
+    selection: { directories: ['2023'], ignorePaths: ['*.tmp'] },
+    visibility: 'editors',
+    createdBy: 'user-1',
+    createdAt: '2026-10-23T00:00:00.000Z',
+    updatedAt: '2026-10-23T00:00:00.000Z',
+    acceptsFiles: true,
+    acceptsDirectories: true,
+    canEdit: true,
+  };
+  const input = {
+    name: 'Import sidecars',
+    jobType: 'json-import',
+    options: { path: 'author.name' },
+    selection: { directories: ['2023'], ignorePaths: ['*.tmp'] },
+    visibility: 'editors' as const,
+  };
+
+  it('fetchAutomations GETs the automation list', async () => {
+    const fetchFn = mockFetch(200, { automations: [automation] });
+
+    await expect(fetchAutomations({}, fetchFn)).resolves.toEqual([automation]);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations');
+  });
+
+  it('fetchAutomations builds the filter query', async () => {
+    const fetchFn = mockFetch(200, { automations: [] });
+
+    await fetchAutomations({ libraryId: 7, acceptsFiles: true }, fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations?libraryId=7&acceptsFiles=1');
+  });
+
+  it('fetchAutomation GETs and escapes the id', async () => {
+    const fetchFn = mockFetch(200, { automation });
+
+    await expect(fetchAutomation('a/b', fetchFn)).resolves.toEqual(automation);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/a%2Fb');
+  });
+
+  it('createAutomation POSTs the library id and input', async () => {
+    const fetchFn = mockFetch(201, { automation });
+
+    await expect(createAutomation(7, input, fetchFn)).resolves.toEqual(automation);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/automations',
+      jsonInit('POST', { libraryId: 7, ...input }),
+    );
+  });
+
+  it('updateAutomation PUTs the input', async () => {
+    const fetchFn = mockFetch(200, { automation });
+
+    await expect(updateAutomation('auto-1', input, fetchFn)).resolves.toEqual(automation);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/auto-1', jsonInit('PUT', input));
+  });
+
+  it('deleteAutomation DELETEs the automation', async () => {
+    const fetchFn = noContent();
+
+    await expect(deleteAutomation('auto-1', fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/auto-1', { method: 'DELETE' });
+  });
+
+  it('runAutomation POSTs the selection and returns the job id', async () => {
+    const fetchFn = mockFetch(201, { id: 'job-1' });
+    const selection = { fileIds: [1, 2], directories: ['2023'] };
+
+    await expect(runAutomation('auto-1', selection, fetchFn)).resolves.toBe('job-1');
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/automations/auto-1/run',
+      jsonInit('POST', selection),
+    );
+  });
+
+  it('runAutomation sends an empty object for the default selection', async () => {
+    const fetchFn = mockFetch(201, { id: 'job-1' });
+
+    await expect(runAutomation('auto-1', {}, fetchFn)).resolves.toBe('job-1');
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/auto-1/run', jsonInit('POST', {}));
+  });
+
+  it('throws the server error text from each function', async () => {
+    const calls: (() => Promise<unknown>)[] = [
+      () => fetchAutomations({}, mockFetch(403, { error: 'server error' })),
+      () => fetchAutomation('auto-1', mockFetch(403, { error: 'server error' })),
+      () => createAutomation(7, input, mockFetch(403, { error: 'server error' })),
+      () => updateAutomation('auto-1', input, mockFetch(403, { error: 'server error' })),
+      () => deleteAutomation('auto-1', mockFetch(403, { error: 'server error' })),
+      () => runAutomation('auto-1', {}, mockFetch(403, { error: 'server error' })),
+    ];
+
+    for (const call of calls) {
+      await expect(call()).rejects.toThrow('server error');
+    }
+  });
 });
 
 describe('searchFiles', () => {

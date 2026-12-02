@@ -50,6 +50,8 @@ function pathDescription(options: JsonImportPathOptions): string {
 
 registerJobType('json-import', {
   label: 'JSON import',
+  selection: { directories: true, files: true },
+  minimumVisibility: () => 'editors',
   describe(ctx) {
     const options = (ctx.options ?? {}) as JsonImportJobOptions;
     const parts = [`Library: ${libraryName(ctx, options)}`];
