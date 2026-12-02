@@ -1,34 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LibrarySummary } from '../../api';
 import JsonImportOptions from './JsonImportOptions.svelte';
 
-const libraries: LibrarySummary[] = [
-  {
-    library_id: 3,
-    name: 'Photos',
-    root_path: '/data/photos',
-    role: 'owner',
-    permissions: { canRead: true, canCreateTag: true, canTagFiles: true, canManageLibrary: true },
-  },
-];
-
 describe('JsonImportOptions', () => {
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-  });
+  afterEach(() => cleanup());
 
   it('adds independent direct paths and reports them with shared creation options', async () => {
-    vi.stubGlobal(
-      'fetch',
-      async () => new Response(JSON.stringify({ libraries }), { status: 200 }),
-    );
     const onChange = vi.fn();
-    render(JsonImportOptions, { onChange });
+    render(JsonImportOptions, { libraryId: 3, onChange });
 
-    await waitFor(() => expect(screen.getByLabelText('Library')).toBeEnabled());
-    await fireEvent.change(screen.getByLabelText('Library'), { target: { value: '3' } });
     await fireEvent.input(screen.getByLabelText('JSON path 1'), {
       target: { value: 'author.name' },
     });
@@ -37,7 +17,6 @@ describe('JsonImportOptions', () => {
     expect(screen.getByLabelText('Tag to apply for JSON path 1')).toBeDisabled();
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith({
-        libraryId: 3,
         paths: [{ path: 'author.name', direct: true }],
       }),
     );
@@ -51,7 +30,6 @@ describe('JsonImportOptions', () => {
 
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith({
-        libraryId: 3,
         paths: [
           { path: 'author.name', direct: true },
           { path: 'people', direct: true },
@@ -66,5 +44,44 @@ describe('JsonImportOptions', () => {
     expect(within(table).getByRole('columnheader', { name: 'Tag to apply' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Direct' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+  });
+
+  it('restores rows, tags, and creation options from an initial value', async () => {
+    const onChange = vi.fn();
+    render(JsonImportOptions, {
+      libraryId: 3,
+      initial: {
+        paths: [
+          { path: 'author.name', tagId: 7, tagName: 'Author' },
+          { path: 'people', direct: true },
+        ],
+        createIfMissing: true,
+        parentTagId: 9,
+        parentName: 'People',
+        color: '#123456',
+      },
+      onChange,
+    });
+
+    expect(screen.getByLabelText('JSON path 1')).toHaveValue('author.name');
+    expect(screen.getByLabelText('JSON path 2')).toHaveValue('people');
+    expect(screen.getByText('Author')).toBeInTheDocument();
+    expect(screen.getByLabelText('Direct mode for JSON path 2')).toBeChecked();
+    expect(screen.getByLabelText('Create if missing')).toBeChecked();
+    expect(screen.getByText('People')).toBeInTheDocument();
+    expect(screen.getByLabelText('Color for created tags')).toHaveValue('#123456');
+
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith({
+        paths: [
+          { path: 'author.name', tagId: 7, tagName: 'Author' },
+          { path: 'people', direct: true },
+        ],
+        createIfMissing: true,
+        parentTagId: 9,
+        parentName: 'People',
+        color: '#123456',
+      }),
+    );
   });
 });

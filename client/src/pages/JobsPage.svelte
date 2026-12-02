@@ -11,7 +11,8 @@
     type JobSummary,
     type LibrarySummary,
   } from '../lib/api';
-  import { jobCounters, jobLabel, jobSubtitle, jobTypeDefinition, jobTypes } from '../lib/jobs';
+  import { jobCounters, jobLabel, jobSubtitle } from '../lib/jobs';
+  import JobDraftForm, { type JobDraft } from '../lib/jobs/JobDraftForm.svelte';
   import { navigate } from '../lib/router.svelte';
 
   let { pollMs = 2000 }: { pollMs?: number } = $props();
@@ -19,8 +20,8 @@
   let jobs = $state<JobSummary[] | null>(null);
   let jobsError = $state<string | null>(null);
   let libraries = $state<LibrarySummary[]>([]);
-  let draftType = $state(jobTypes()[0]?.type ?? '');
-  let draftOptions = $state<unknown | null>(null);
+  let draft = $state<JobDraft | null>(null);
+  let resetCount = $state(0);
   let queueError = $state<string | null>(null);
   let queueing = $state(false);
   let inspectorOpen = $state(true);
@@ -48,8 +49,6 @@
 
   const runningCount = $derived((jobs ?? []).filter((j) => j.status === 'running').length);
   const completedCount = $derived((jobs ?? []).filter((j) => j.status === 'complete').length);
-
-  const activeDefinition = $derived(jobTypeDefinition(draftType));
 
   function subtitleFor(job: JobSummary): string {
     return jobSubtitle({
@@ -88,14 +87,24 @@
   }
 
   async function queueDraft() {
-    if (draftOptions === null || queueing) return;
+    if (
+      draft === null ||
+      draft.selection === null ||
+      draft.selection.directories.length === 0 ||
+      queueing
+    ) {
+      return;
+    }
     queueing = true;
     queueError = null;
     try {
-      await startJob(draftType, draftOptions);
-      draftOptions = null;
-      // Switching the type resets the options form below.
-      draftType = jobTypes()[0]?.type ?? '';
+      await startJob(draft.jobType, {
+        ...draft.options,
+        libraryId: draft.libraryId,
+        selection: { ...draft.selection, fileIds: [] },
+      });
+      draft = null;
+      resetCount += 1;
       await refreshJobs();
     } catch (e) {
       queueError = e instanceof Error ? e.message : String(e);
@@ -105,9 +114,9 @@
   }
 
   function cancelDraft() {
-    draftOptions = null;
+    draft = null;
     queueError = null;
-    draftType = jobTypes()[0]?.type ?? '';
+    resetCount += 1;
   }
 </script>
 
@@ -172,26 +181,14 @@
       <Pill label="draft" accent />
     </header>
 
-    <label class="field">
-      <span class="label">Job type</span>
-      <select bind:value={draftType}>
-        {#each jobTypes() as type (type.type)}
-          <option value={type.type}>{type.label}</option>
-        {/each}
-      </select>
-    </label>
-
-    {#if activeDefinition}
-      {#key draftType}
-        {@const Options = activeDefinition.Options}
-        <Options
-          onChange={(options) => {
-            // Avoid clobbering a draft the user already submitted or switched away from.
-            if (!queueing) draftOptions = options;
-          }}
-        />
-      {/key}
-    {/if}
+    {#key resetCount}
+      <JobDraftForm
+        onChange={(next) => {
+          // Avoid clobbering a draft the user already submitted.
+          if (!queueing) draft = next;
+        }}
+      />
+    {/key}
 
     {#if queueError}
       <p class="error">{queueError}</p>
@@ -202,7 +199,10 @@
       <Button
         label="Queue job"
         accent
-        disabled={draftOptions === null || queueing}
+        disabled={draft === null ||
+          draft.selection === null ||
+          draft.selection.directories.length === 0 ||
+          queueing}
         onclick={() => void queueDraft()}
       />
       <Button label="Cancel" onclick={cancelDraft} />
@@ -328,28 +328,6 @@
     font-size: 16px;
     font-weight: 600;
     color: $color-text-strong;
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .label {
-    font-size: 11px;
-    color: $color-text-dim;
-  }
-
-  select {
-    width: 100%;
-    padding: 10px 12px;
-    font-family: inherit;
-    font-size: 13px;
-    color: $color-text-strong;
-    background: $color-chip-bg;
-    border: 0;
-    border-radius: 2px;
   }
 
   .inspector-spacer {

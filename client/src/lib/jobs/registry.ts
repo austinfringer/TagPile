@@ -23,10 +23,15 @@ export interface JobTypeContext {
   libraries: LibrarySummary[];
 }
 
-/** Props for a job type's New-job options form. The form reports the current options to
- *  the inspector: `null` while the draft is incomplete/invalid. */
+/** Props for a job type's options form. The form reports the job-specific options,
+ *  without libraryId and selection: `null` while the form is incomplete/invalid. */
 export interface JobOptionProps {
-  onChange: (options: unknown | null) => void;
+  /** The library the job runs in. The form uses it for tag lookups. */
+  libraryId: number;
+  /** Options to start from when the form edits a saved automation. */
+  initial?: Record<string, unknown>;
+  /** The job-specific options, without libraryId and selection. */
+  onChange: (options: Record<string, unknown> | null) => void;
 }
 
 /** Props for a job type's optional full-page detail sections. */

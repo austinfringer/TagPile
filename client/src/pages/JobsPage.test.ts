@@ -64,9 +64,7 @@ describe('JobsPage', () => {
     await waitFor(() => expect(screen.getByText('1 running')).toBeInTheDocument());
     expect(screen.getByText('1 completed')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Library scan' })).toHaveLength(2);
-    expect(screen.getAllByText('Library: Photos / Subfolder: 2023/2023-11/Iceland')).toHaveLength(
-      2,
-    );
+    expect(screen.getAllByText('Library: Photos / Folders: 2023/2023-11/Iceland')).toHaveLength(2);
     expect(screen.getByText('1,284')).toBeInTheDocument();
   });
 
@@ -125,7 +123,8 @@ describe('JobsPage', () => {
     await fireEvent.change(screen.getByRole('combobox', { name: 'Library' }), {
       target: { value: '3' },
     });
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Subfolder' }), {
+    await fireEvent.click(screen.getByRole('radio', { name: 'These folders' }));
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Folders' }), {
       target: { value: '2023' },
     });
 
@@ -143,7 +142,7 @@ describe('JobsPage', () => {
 
     expect(panel).not.toHaveClass('closed');
     expect(screen.getByRole('combobox', { name: 'Library' })).toHaveValue('3');
-    expect(screen.getByRole('textbox', { name: 'Subfolder' })).toHaveValue('2023');
+    expect(screen.getByRole('textbox', { name: 'Folders' })).toHaveValue('2023');
   });
 
   it('queues a new job once the options form reports valid options', async () => {
@@ -157,7 +156,8 @@ describe('JobsPage', () => {
     await fireEvent.change(screen.getByRole('combobox', { name: 'Library' }), {
       target: { value: '3' },
     });
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Subfolder' }), {
+    await fireEvent.click(screen.getByRole('radio', { name: 'These folders' }));
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Folders' }), {
       target: { value: '2023' },
     });
 
@@ -167,7 +167,13 @@ describe('JobsPage', () => {
     await waitFor(() => {
       const post = calls.find((c) => c.init?.method === 'POST');
       expect(post?.init?.body).toBe(
-        JSON.stringify({ jobType: 'library-scan', options: { libraryId: 3, subpath: '2023' } }),
+        JSON.stringify({
+          jobType: 'library-scan',
+          options: {
+            libraryId: 3,
+            selection: { directories: ['2023'], ignorePaths: [], fileIds: [] },
+          },
+        }),
       );
     });
   });

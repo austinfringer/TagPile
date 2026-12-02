@@ -1,3 +1,4 @@
+import { describeSelection, selectionIgnoreCount } from '../present';
 import { registerJobType, type JobTypeContext } from '../registry';
 import JsonImportOptions from './JsonImportOptions.svelte';
 import JsonImportDetails from './JsonImportDetails.svelte';
@@ -73,7 +74,10 @@ registerJobType('json-import', {
         parts.push(`Tag: ${typeof options.tagName === 'string' ? options.tagName : 'Unknown tag'}`);
       }
     }
-    if (typeof options.subpath === 'string') parts.push(`Subfolder: ${options.subpath}`);
+    const selection = describeSelection(options);
+    if (selection) parts.push(selection);
+    const ignored = selectionIgnoreCount(options);
+    if (ignored > 0) parts.push(`Ignore list: ${ignored} patterns`);
     return parts.join(' / ');
   },
   counters(ctx) {

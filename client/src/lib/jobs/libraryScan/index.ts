@@ -1,3 +1,4 @@
+import { describeSelection, selectionIgnoreCount } from '../present';
 import { registerJobType, type JobTypeContext } from '../registry';
 import LibraryScanOptions from './LibraryScanOptions.svelte';
 import LibraryScanDetails from './LibraryScanDetails.svelte';
@@ -31,10 +32,10 @@ registerJobType('library-scan', {
   describe(ctx) {
     const options = (ctx.options ?? {}) as LibraryScanJobOptions;
     const name = libraryName(ctx, options);
-    const subpath = typeof options.subpath === 'string' ? options.subpath : null;
-    const ignored = Array.isArray(options.ignorePaths) ? options.ignorePaths.length : 0;
+    const selection = describeSelection(options);
+    const ignored = selectionIgnoreCount(options);
     const parts = [`Library: ${name}`];
-    if (subpath) parts.push(`Subfolder: ${subpath}`);
+    if (selection) parts.push(selection);
     if (ignored > 0) parts.push(`Ignore list: ${ignored} patterns`);
     return parts.join(' / ');
   },
