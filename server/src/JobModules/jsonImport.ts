@@ -88,6 +88,7 @@ function stemOf(name: string): string {
 
 export default class JsonImportModule implements JobModule<JsonImportOptions> {
   name = 'json-import';
+  selection = { directories: true, files: true };
   private fs: ScanFs;
 
   constructor({ fs: scanFs = fs }: { fs?: ScanFs } = {}) {

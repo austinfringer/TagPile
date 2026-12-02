@@ -27,6 +27,7 @@ export const HASH_CHUNK_SIZE = 16 * 1024 * 1024;
 
 export default class LibraryScanModule implements JobModule<LibraryScanOptions> {
   name = 'library-scan';
+  selection = { directories: true, files: false };
   private fs: ScanFs;
   private chunkSize: number;
 
