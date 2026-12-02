@@ -4,7 +4,8 @@ import * as fileOps from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as taggingOps from '../db/tagging_operations.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../db/errors.ts';
-import { isSafeSubpath, makeIgnoreMatcher, type ScanFs } from './libraryScan.ts';
+import { parseSelection, SelectionWalker } from './selection.ts';
+import type { JobSelection, ScanFs } from './selection.ts';
 import * as fs from 'node:fs';
 import * as Path from 'node:path';
 
@@ -17,8 +18,7 @@ export type JsonImportPathOptions = {
 
 export type JsonImportOptions = {
   libraryId: number; //Library this import is for
-  ignorePaths?: string[]; //Paths/files to ignore
-  subpath?: string; //Directory to scan, relative to the library root. Omit to scan the whole root.
+  selection: JobSelection;
   paths: JsonImportPathOptions[];
   createIfMissing?: boolean; //Direct mode: create unknown tags
   parentTagId?: number; //Direct + createIfMissing: parent for the created tags
@@ -27,8 +27,6 @@ export type JsonImportOptions = {
 };
 
 const isInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-const isStringArray = (v: unknown): v is string[] =>
-  Array.isArray(v) && v.every((s) => typeof s === 'string');
 
 /** Splits "author.name" into ["author", "name"]; rejects empty segments. */
 function parseDotPath(path: unknown): string {
@@ -100,21 +98,16 @@ export default class JsonImportModule implements JobModule<JsonImportOptions> {
       throw new Error('JSON import options must be an object');
     }
     const record = raw as Record<string, unknown>;
-    const { libraryId, ignorePaths, subpath, createIfMissing } = record;
+    const { libraryId, createIfMissing } = record;
     let { color } = record;
     const { parentTagId, parentName } = record;
 
     if (!isInteger(libraryId)) {
       throw new Error('libraryId must be an integer');
     }
+    const selection = parseSelection(record, this.selection, 'JSON import');
     if (parentName !== undefined && typeof parentName !== 'string') {
       throw new Error('parentName must be a string');
-    }
-    if (ignorePaths !== undefined && !isStringArray(ignorePaths)) {
-      throw new Error('ignorePaths must be an array of strings');
-    }
-    if (subpath !== undefined && (typeof subpath !== 'string' || !isSafeSubpath(subpath))) {
-      throw new Error('subpath must be a relative path inside the library root');
     }
     if (createIfMissing !== undefined && typeof createIfMissing !== 'boolean') {
       throw new Error('createIfMissing must be a boolean');
@@ -152,8 +145,7 @@ export default class JsonImportModule implements JobModule<JsonImportOptions> {
 
     return {
       libraryId,
-      ignorePaths,
-      subpath,
+      selection,
       paths,
       createIfMissing,
       ...(parentTagId !== undefined ? { parentTagId } : {}),
@@ -196,6 +188,8 @@ type Counters = {
   missingTagNames: number; //Direct: a name that matched no tag and was not created
   createFailures: number; //Direct + createIfMissing: tag creation rejected by the db
   entriesIgnored: number; //Files/dirs skipped by the ignore list
+  filesWithoutSidecar: number; //Selected files with no sidecar on disk
+  filesNotInLibrary: number; //Selected files with no usable location in the library
   pathStats: PathStats[];
   misses: MissEvent[];
   imports: { json: string; targets: string[] }[];
@@ -208,10 +202,10 @@ class JsonImportJob implements Job {
   private callbacks: JobCallbacks;
   private fs: ScanFs;
 
-  private paths: string[];
+  private walker: SelectionWalker;
   private libraryRecord: libOps.LibraryRecord;
   private complete: boolean;
-  private isIgnored: (path: string) => boolean;
+  private applied = new Set<string>();
   private taggedFiles = new Set<number>();
   /** Direct-mode name → tagId cache; `null` marks a name that must not be created again. */
   private knownTagNames = new Map<string, number | null>();
@@ -229,6 +223,8 @@ class JsonImportJob implements Job {
     missingTagNames: 0,
     createFailures: 0,
     entriesIgnored: 0,
+    filesWithoutSidecar: 0,
+    filesNotInLibrary: 0,
     pathStats: [],
     misses: [],
     imports: [],
@@ -256,10 +252,14 @@ class JsonImportJob implements Job {
       taggingOps.requireTagInLibrary(db, options.parentTagId, options.libraryId);
     }
 
-    const subpath = Path.normalize(options.subpath || '.').replace(/[\\/]+$/, '') || '.';
-    this.paths = [subpath];
+    this.walker = new SelectionWalker({
+      db,
+      libraryId: options.libraryId,
+      rootPath: record.root_path,
+      selection: options.selection,
+      fs: scanFs,
+    });
     this.complete = false;
-    this.isIgnored = makeIgnoreMatcher(options.ignorePaths ?? []);
     this.counters.pathStats = options.paths.map((path) => ({
       path: path.path,
       ...(path.tagId !== undefined ? { tagId: path.tagId } : {}),
@@ -273,28 +273,21 @@ class JsonImportJob implements Job {
 
   execute() {
     try {
-      if (this.paths.length === 0) {
+      const { entry, done } = this.walker.step();
+      if (done) {
         if (!this.complete) {
           this.complete = true;
+          this.syncWalkerCounters();
           this.counters.state = 'complete';
           this.counters.filesTagged = this.taggedFiles.size;
           this.callbacks.jobComplete();
         }
         return;
       }
-      const path = this.paths.pop();
-      if (path === undefined) return;
-      if (this.isIgnored(path)) {
-        this.counters.entriesIgnored++;
-        this.callbacks.stepComplete();
-        return;
-      }
-      //lstat: a symbolic link is never followed, like in the scan.
-      const stat = this.fs.lstatSync(Path.join(this.libraryRecord.root_path, path));
-      if (stat.isDirectory()) {
-        this.expandDirectory(path);
-      } else if (stat.isFile() && path.toLowerCase().endsWith('.json')) {
-        this.importSidecar(path);
+      if (entry?.source === 'directory' && entry.path.toLowerCase().endsWith('.json')) {
+        this.importSidecar(entry.path);
+      } else if (entry?.source === 'file') {
+        this.importForFile(entry.path, entry.fileId);
       }
     } catch (error) {
       console.error('Error during JSON import:', error);
@@ -313,9 +306,10 @@ class JsonImportJob implements Job {
     }
   }
 
-  private expandDirectory(path: string) {
-    const newPaths = this.fs.readdirSync(Path.join(this.libraryRecord.root_path, path));
-    this.paths.push(...newPaths.map((p) => Path.join(path, p)));
+  private syncWalkerCounters() {
+    this.counters.entriesIgnored = this.walker.counters.ignored;
+    this.counters.filesNotInLibrary =
+      this.walker.counters.notInLibrary + this.walker.counters.missing;
   }
 
   private absolute(rel: string): string {
@@ -352,7 +346,7 @@ class JsonImportJob implements Job {
       .sort();
   }
 
-  private importSidecar(jsonPath: string) {
+  private readSidecar(jsonPath: string): { data: unknown } | null {
     this.counters.jsonFilesFound++;
     //Filesystem errors propagate to execute() and fail the job, like the scan; only a parse
     //failure is counted and skipped.
@@ -363,8 +357,14 @@ class JsonImportJob implements Job {
     } catch {
       this.counters.invalidJson++;
       this.recordEvent(this.counters.errors, { path: jsonPath, reason: 'Invalid JSON' });
-      return;
+      return null;
     }
+    return { data };
+  }
+
+  private importSidecar(jsonPath: string) {
+    const sidecar = this.readSidecar(jsonPath);
+    if (sidecar === null) return;
 
     const targets = this.sidecarTargets(jsonPath);
     if (targets.length === 0) {
@@ -383,6 +383,41 @@ class JsonImportJob implements Job {
     }
     if (fileIds.length === 0) return;
 
+    this.applySidecar(jsonPath, sidecar.data, fileIds, targets);
+  }
+
+  private importForFile(path: string, fileId: number) {
+    if (path.toLowerCase().endsWith('.json')) {
+      this.importSidecar(path);
+      return;
+    }
+    const candidates = [
+      path + '.json',
+      Path.join(Path.dirname(path), stemOf(Path.basename(path)) + '.json'),
+    ];
+    const sidecar = candidates.find((candidate) => this.isExistingFile(candidate));
+    if (!sidecar) {
+      this.counters.filesWithoutSidecar++;
+      return;
+    }
+    const result = this.readSidecar(sidecar);
+    if (result === null) return;
+    this.applySidecar(sidecar, result.data, [fileId], [path]);
+  }
+
+  private appliedKey(jsonPath: string, fileId: number): string {
+    return `${jsonPath}${String.fromCharCode(0)}${fileId}`;
+  }
+
+  private applySidecar(jsonPath: string, data: unknown, fileIds: number[], targets: string[]) {
+    const remaining = fileIds.filter(
+      (fileId) => !this.applied.has(this.appliedKey(jsonPath, fileId)),
+    );
+    for (const fileId of remaining) {
+      this.applied.add(this.appliedKey(jsonPath, fileId));
+    }
+    if (remaining.length === 0) return;
+
     let appliedAny = false;
     for (let i = 0; i < this.options.paths.length; i++) {
       const rule = this.options.paths[i]!;
@@ -400,7 +435,7 @@ class JsonImportJob implements Job {
       }
 
       this.db.transaction(() => {
-        for (const fileId of fileIds) {
+        for (const fileId of remaining) {
           if (rule.direct) {
             this.applyDirect(fileId, entries, stats);
           } else {
@@ -536,6 +571,7 @@ class JsonImportJob implements Job {
   }
 
   status() {
+    this.syncWalkerCounters();
     return { ...this.counters, filesTagged: this.taggedFiles.size } as JobStatus;
   }
 }

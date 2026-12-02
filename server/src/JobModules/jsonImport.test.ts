@@ -96,9 +96,8 @@ describe('JsonImportModule.parseOptions', () => {
   it('accepts a valid non-direct options object', () => {
     expect(module.parseOptions({ libraryId: 1, path: 'author.name', tagId: 7 })).toEqual({
       libraryId: 1,
+      selection: { directories: ['.'], fileIds: [], ignorePaths: [] },
       paths: [{ path: 'author.name', tagId: 7, direct: undefined }],
-      ignorePaths: undefined,
-      subpath: undefined,
       createIfMissing: undefined,
     });
   });
@@ -210,7 +209,11 @@ describe('JsonImportJob', () => {
     const module = new JsonImportModule({ fs: fakeFs({}) });
     const callbacks = { stepComplete: vi.fn(), jobComplete: vi.fn(), jobFailed: vi.fn() };
     expect(() =>
-      module.createJob({ libraryId: 999, paths: [{ path: 'a', tagId: authorTag }] }, db, callbacks),
+      module.createJob(
+        module.parseOptions({ libraryId: 999, paths: [{ path: 'a', tagId: authorTag }] }),
+        db,
+        callbacks,
+      ),
     ).toThrow(/Library not found/);
   });
 
@@ -218,7 +221,11 @@ describe('JsonImportJob', () => {
     const module = new JsonImportModule({ fs: fakeFs({}) });
     const callbacks = { stepComplete: vi.fn(), jobComplete: vi.fn(), jobFailed: vi.fn() };
     expect(() =>
-      module.createJob({ libraryId, paths: [{ path: 'a', tagId: 999 }] }, db, callbacks),
+      module.createJob(
+        module.parseOptions({ libraryId, paths: [{ path: 'a', tagId: 999 }] }),
+        db,
+        callbacks,
+      ),
     ).toThrow(/not found/);
   });
 
@@ -476,6 +483,157 @@ describe('JsonImportJob', () => {
     expect(tagsOn(db, fileIdAt(db, 'in/skip/b.jpg', libraryId))).toEqual([]);
   });
 
+  it('file mode imports photo.jpg.json into the selected file', () => {
+    const fs = fakeFs({
+      'photo.jpg': 'jpeg-bytes',
+      'photo.jpg.json': JSON.stringify({ author: { name: 'Ada' } }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const photoId = fileIdAt(db, 'photo.jpg', libraryId);
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author.name',
+      tagId: authorTag,
+      selection: { fileIds: [photoId] },
+    });
+
+    expect(status).toMatchObject({
+      state: 'complete',
+      jsonFilesFound: 1,
+      filesTagged: 1,
+      valuesApplied: 1,
+      filesWithoutSidecar: 0,
+    });
+    expect(tagsOn(db, photoId)).toEqual([authorTag]);
+    expect(textValues(db, photoId, authorTag)).toEqual(['Ada']);
+  });
+
+  it('file mode uses the stem sidecar and tags only the selected file', () => {
+    const fs = fakeFs({
+      'photo.jpg': 'jpeg-bytes',
+      'photo.png': 'png-bytes',
+      'photo.json': JSON.stringify({ author: 'Ada' }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const jpgId = fileIdAt(db, 'photo.jpg', libraryId);
+    const pngId = fileIdAt(db, 'photo.png', libraryId);
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author',
+      tagId: authorTag,
+      selection: { fileIds: [jpgId] },
+    });
+
+    expect(status).toMatchObject({ jsonFilesFound: 1, filesTagged: 1, valuesApplied: 1 });
+    expect(textValues(db, jpgId, authorTag)).toEqual(['Ada']);
+    expect(tagsOn(db, pngId)).toEqual([]);
+  });
+
+  it('counts a selected file with no sidecar', () => {
+    const fs = fakeFs({ 'photo.jpg': 'jpeg-bytes' });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const photoId = fileIdAt(db, 'photo.jpg', libraryId);
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author',
+      tagId: authorTag,
+      selection: { fileIds: [photoId] },
+    });
+
+    expect(status).toMatchObject({
+      state: 'complete',
+      filesWithoutSidecar: 1,
+      jsonFilesFound: 0,
+      filesTagged: 0,
+      valuesApplied: 0,
+    });
+    expect(tagsOn(db, photoId)).toEqual([]);
+  });
+
+  it('imports a selected sidecar in the same way as directory mode', () => {
+    const fs = fakeFs({
+      'photo.jpg': 'jpeg-bytes',
+      'photo.jpg.json': JSON.stringify({ author: 'Ada' }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const sidecarId = fileIdAt(db, 'photo.jpg.json', libraryId);
+    const photoId = fileIdAt(db, 'photo.jpg', libraryId);
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author',
+      tagId: authorTag,
+      selection: { fileIds: [sidecarId] },
+    });
+
+    expect(status).toMatchObject({ jsonFilesFound: 1, filesTagged: 1, valuesApplied: 1 });
+    expect(textValues(db, photoId, authorTag)).toEqual(['Ada']);
+  });
+
+  it('counts a selected file ID that is not in the library', () => {
+    const module = new JsonImportModule({ fs: fakeFs({}) });
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author',
+      tagId: authorTag,
+      selection: { fileIds: [999] },
+    });
+
+    expect(status).toMatchObject({
+      state: 'complete',
+      filesNotInLibrary: 1,
+      jsonFilesFound: 0,
+      filesTagged: 0,
+    });
+  });
+
+  it('applies a sidecar one time when a file is in both selection kinds', () => {
+    const fs = fakeFs({
+      'photo.jpg': 'jpeg-bytes',
+      'photo.jpg.json': JSON.stringify({ author: 'Ada' }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const photoId = fileIdAt(db, 'photo.jpg', libraryId);
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author',
+      tagId: authorTag,
+      selection: { directories: ['.'], fileIds: [photoId] },
+    });
+
+    expect(status).toMatchObject({ filesTagged: 1, valuesApplied: 1 });
+    expect(textValues(db, photoId, authorTag)).toEqual(['Ada']);
+  });
+
+  it('skips a selected file whose path matches the ignore list', () => {
+    const fs = fakeFs({
+      'photo.jpg': 'jpeg-bytes',
+      'photo.jpg.json': JSON.stringify({ author: 'Ada' }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const photoId = fileIdAt(db, 'photo.jpg', libraryId);
+    const { status } = runJob(module, db, {
+      libraryId,
+      path: 'author',
+      tagId: authorTag,
+      selection: { fileIds: [photoId], ignorePaths: ['photo.jpg'] },
+    });
+
+    expect(status).toMatchObject({
+      state: 'complete',
+      entriesIgnored: 1,
+      filesWithoutSidecar: 0,
+      jsonFilesFound: 0,
+      filesTagged: 0,
+    });
+    expect(tagsOn(db, photoId)).toEqual([]);
+  });
+
   it('direct mode applies existing tags by name, alias-aware', () => {
     const aliasTag = taggingOps.createTag(db, { alias: 'Ada Lovelace', libraryId });
     taggingOps.addAlias(db, aliasTag, 'Countess', libraryId);
@@ -560,11 +718,15 @@ describe('JsonImportJob', () => {
 
   it('halt() marks the status as halted', () => {
     const module = new JsonImportModule({ fs: fakeFs({}) });
-    const job = module.createJob({ libraryId, paths: [{ path: 'a', tagId: authorTag }] }, db, {
-      stepComplete: vi.fn(),
-      jobComplete: vi.fn(),
-      jobFailed: vi.fn(),
-    });
+    const job = module.createJob(
+      module.parseOptions({ libraryId, paths: [{ path: 'a', tagId: authorTag }] }),
+      db,
+      {
+        stepComplete: vi.fn(),
+        jobComplete: vi.fn(),
+        jobFailed: vi.fn(),
+      },
+    );
     expect(job.status().state).toBe('running');
     job.halt?.();
     expect(job.status().state).toBe('halted');

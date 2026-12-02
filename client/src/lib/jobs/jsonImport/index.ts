@@ -28,6 +28,8 @@ const IMPORT_COUNTERS: { key: string; label: string }[] = [
   { key: 'missingTagNames', label: 'Missing tag names' },
   { key: 'createFailures', label: 'Create failures' },
   { key: 'entriesIgnored', label: 'Entries ignored' },
+  { key: 'filesWithoutSidecar', label: 'Files without sidecar' },
+  { key: 'filesNotInLibrary', label: 'Files not found' },
 ];
 
 function libraryName(ctx: JobTypeContext, options: JsonImportJobOptions): string {

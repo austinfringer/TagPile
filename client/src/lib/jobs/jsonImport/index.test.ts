@@ -93,6 +93,8 @@ describe('json-import job type', () => {
         missingTagNames: 4,
         createFailures: 0,
         entriesIgnored: 0,
+        filesWithoutSidecar: 2,
+        filesNotInLibrary: 1,
       },
       libraries,
     });
@@ -107,6 +109,8 @@ describe('json-import job type', () => {
       { label: 'Missing tag names', value: 4 },
       { label: 'Create failures', value: 0 },
       { label: 'Entries ignored', value: 0 },
+      { label: 'Files without sidecar', value: 2 },
+      { label: 'Files not found', value: 1 },
     ]);
   });
 
@@ -117,7 +121,7 @@ describe('json-import job type', () => {
       statusData: null,
       libraries,
     });
-    expect(counters).toHaveLength(10);
+    expect(counters).toHaveLength(12);
     expect(counters.every((c) => c.value === 0)).toBe(true);
   });
 });
