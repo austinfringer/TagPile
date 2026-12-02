@@ -290,4 +290,31 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    name: '0002_automations',
+    sql: `
+      CREATE TABLE automations (
+        id TEXT PRIMARY KEY,
+        library_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        job_type TEXT NOT NULL,
+        -- Job options without libraryId and selection; the server adds those when it starts the job.
+        options TEXT NOT NULL CHECK (json_valid(options)),
+        -- Saved default selection: { directories, ignorePaths }. NULL or empty directories: the run must give one.
+        selection TEXT CHECK (selection IS NULL OR json_valid(selection)),
+        visibility TEXT NOT NULL
+          CHECK (visibility IN ('private', 'admins', 'owners', 'editors', 'members')),
+        created_by TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (library_id, name),
+        FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE,
+        FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+      );
+      CREATE INDEX idx_automations_library ON automations (library_id);
+
+      ALTER TABLE jobs ADD COLUMN automation_id TEXT
+        REFERENCES automations (id) ON DELETE SET NULL;
+    `,
+  },
 ];

@@ -34,11 +34,34 @@ export type InvitationRecord = {
 
 export type JobLifecycleStatus = 'queued' | 'running' | 'complete' | 'error' | 'halted';
 
+export const AUTOMATION_VISIBILITIES = [
+  'private',
+  'admins',
+  'owners',
+  'editors',
+  'members',
+] as const;
+export type AutomationVisibility = (typeof AUTOMATION_VISIBILITIES)[number];
+
+export type AutomationRecord = {
+  id: string;
+  library_id: number;
+  name: string;
+  job_type: string;
+  options: string;
+  selection: string | null;
+  visibility: AutomationVisibility;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type JobRecord = {
   id: string;
   type: string;
   status: JobLifecycleStatus;
   user_id: string | null;
+  automation_id: string | null;
   created_at: string;
   updated_at: string;
   started_at: string | null;
