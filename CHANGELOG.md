@@ -11,6 +11,11 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - Full-screen file viewer for the selection or the page: zoom and pan for images, the web player for video and audio, a slideshow, a filmstrip, and a file information panel.
 - Range selection with shift-click, Select page, and Ctrl+A on the Browse page.
 - The file content route serves video and audio files that a browser can play.
+- Automations (saved jobs with visibility levels), the automation page, the Automations submenu in the file context menu, toasts, file selections for the JSON import, and scans of more than one folder.
+
+### Changed
+
+- The Jobs page no longer has the New-job panel. Job options use `selection` (the old `subpath` and `ignorePaths` still work).
 
 ## [0.1.0] - 2026-11-24
 
