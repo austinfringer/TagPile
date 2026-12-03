@@ -12,6 +12,7 @@ describe('App', () => {
       return new Response(
         JSON.stringify({
           jobs: [],
+          automations: [],
           libraries: [],
           invitations: [],
           users: [],

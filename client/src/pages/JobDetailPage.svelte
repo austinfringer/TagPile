@@ -87,6 +87,9 @@
               libraries,
             })}
           </p>
+          {#if job.automationName}
+            <p class="subtitle">Automation: {job.automationName}</p>
+          {/if}
         </div>
         <div class="actions">
           <Pill label={statusLabel(job.status)} accent={isActiveJob(job)} />

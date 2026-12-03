@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { JobSummary, LibrarySummary } from '../lib/api';
+import type { AutomationSummary, JobSummary, LibrarySummary } from '../lib/api';
 import { currentPath, navigate } from '../lib/router.svelte';
 import JobsPage from './JobsPage.svelte';
 
@@ -32,15 +32,43 @@ function job(overrides: Partial<JobSummary>): JobSummary {
   };
 }
 
-/** Stubs global fetch: `/api/jobs` → jobs list, `/api/libraries` → [PHOTOS]; POSTs recorded. */
-function stubFetch(jobs: JobSummary[]) {
+function automation(overrides: Partial<AutomationSummary>): AutomationSummary {
+  return {
+    id: 'a1',
+    libraryId: 3,
+    name: 'Nightly scan',
+    jobType: 'library-scan',
+    options: {},
+    selection: { directories: ['.'], ignorePaths: [] },
+    visibility: 'admins',
+    createdBy: 'u1',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    acceptsFiles: false,
+    acceptsDirectories: true,
+    canEdit: true,
+    ...overrides,
+  };
+}
+
+/** Stubs global fetch for the jobs, libraries, user, and automations endpoints; requests recorded. */
+function stubFetch(
+  jobs: JobSummary[],
+  { isAdmin = false, automations = [] as AutomationSummary[] } = {},
+) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
-    if (url === '/api/jobs' && init?.method === 'POST') {
+    if (url.startsWith('/api/automations/') && init?.method === 'POST') {
       return new Response(JSON.stringify({ id: 'new-job' }), { status: 201 });
     }
+    if (url === '/api/auth/me')
+      return new Response(JSON.stringify({ user: { id: 'u1', username: 'admin', isAdmin } }), {
+        status: 200,
+      });
+    if (url === '/api/automations')
+      return new Response(JSON.stringify({ automations }), { status: 200 });
     if (url === '/api/jobs') return new Response(JSON.stringify({ jobs }), { status: 200 });
     if (url === '/api/libraries')
       return new Response(JSON.stringify({ libraries: [PHOTOS] }), { status: 200 });
@@ -115,66 +143,51 @@ describe('JobsPage', () => {
     expect(currentPath()).toBe('/jobs/abc');
   });
 
-  it('closes and reopens the new job panel without resetting the draft', async () => {
-    stubFetch([]);
+  it('shows New automation to an admin and navigates on click', async () => {
+    stubFetch([], { isAdmin: true });
     render(JobsPage, { pollMs: 60_000 });
 
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Library' })));
-    await fireEvent.change(screen.getByRole('combobox', { name: 'Library' }), {
-      target: { value: '3' },
-    });
-    await fireEvent.click(screen.getByRole('radio', { name: 'These folders' }));
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Folders' }), {
-      target: { value: '2023' },
-    });
-
-    const panel = screen.getByRole('complementary', { name: 'New job' });
-    await fireEvent.click(screen.getByRole('button', { name: 'Hide new job' }));
-
-    expect(panel).toHaveClass('closed');
-    expect(screen.queryByRole('complementary', { name: 'New job' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New job' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-
-    await fireEvent.click(screen.getByRole('button', { name: 'New job' }));
-
-    expect(panel).not.toHaveClass('closed');
-    expect(screen.getByRole('combobox', { name: 'Library' })).toHaveValue('3');
-    expect(screen.getByRole('textbox', { name: 'Folders' })).toHaveValue('2023');
+    await fireEvent.click(await screen.findByRole('button', { name: 'New automation' }));
+    expect(currentPath()).toBe('/automations/new');
   });
 
-  it('queues a new job once the options form reports valid options', async () => {
-    const calls = stubFetch([]);
+  it('hides New automation from a user who is not an admin', async () => {
+    stubFetch([], { isAdmin: false });
     render(JobsPage, { pollMs: 60_000 });
 
-    const queueButton = screen.getByRole('button', { name: 'Queue job' });
-    expect(queueButton).toBeDisabled();
+    await screen.findByText('No automations are shared with you.');
+    expect(screen.queryByRole('button', { name: 'New automation' })).not.toBeInTheDocument();
+  });
 
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Library' })));
-    await fireEvent.change(screen.getByRole('combobox', { name: 'Library' }), {
-      target: { value: '3' },
-    });
-    await fireEvent.click(screen.getByRole('radio', { name: 'These folders' }));
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Folders' }), {
-      target: { value: '2023' },
-    });
+  it('lists automations and runs one', async () => {
+    const calls = stubFetch([], { automations: [automation({})] });
+    render(JobsPage, { pollMs: 60_000 });
 
-    await waitFor(() => expect(queueButton).not.toBeDisabled());
-    await fireEvent.click(queueButton);
+    expect(await screen.findByRole('link', { name: 'Nightly scan' })).toHaveAttribute(
+      'href',
+      '/automations/a1',
+    );
+    expect(screen.getByText(/Library scan · Photos · Admins/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
-    await waitFor(() => {
-      const post = calls.find((c) => c.init?.method === 'POST');
-      expect(post?.init?.body).toBe(
-        JSON.stringify({
-          jobType: 'library-scan',
-          options: {
-            libraryId: 3,
-            selection: { directories: ['2023'], ignorePaths: [], fileIds: [] },
-          },
-        }),
-      );
-    });
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.url === '/api/automations/a1/run' && c.init?.method === 'POST'),
+      ).toBe(true),
+    );
+  });
+
+  it('disables Run for an automation with no default selection', async () => {
+    stubFetch([], { automations: [automation({ selection: null })] });
+    render(JobsPage, { pollMs: 60_000 });
+
+    expect(await screen.findByRole('button', { name: 'Run' })).toBeDisabled();
+  });
+
+  it('shows the automation name on a job card', async () => {
+    stubFetch([job({ automationId: 'a1', automationName: 'Nightly scan' })]);
+    render(JobsPage, { pollMs: 60_000 });
+
+    expect(await screen.findByText('Automation: Nightly scan')).toBeInTheDocument();
   });
 });

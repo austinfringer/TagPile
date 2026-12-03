@@ -41,6 +41,9 @@
       {#if subtitle}
         <p class="subtitle">{subtitle}</p>
       {/if}
+      {#if job.automationName}
+        <p class="automation">Automation: {job.automationName}</p>
+      {/if}
     </div>
     <div class="actions">
       <Pill label={statusLabel(job.status)} accent={isActiveJob(job)} />
@@ -120,7 +123,8 @@
     color: $color-text-strong;
   }
 
-  .subtitle {
+  .subtitle,
+  .automation {
     margin: 0;
     font-size: 12px;
     color: $color-text-dim;
