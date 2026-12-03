@@ -1,5 +1,5 @@
 /** Tiny pushState router: the app shell is a single-page app whose paths (`/`, `/tag`, `/tags`,
- *  `/tags/:id`, `/libraries`, `/jobs`, `/jobs/:id`, `/settings`, `/settings/users`) the server serves identically in production. */
+ *  `/tags/:id`, `/libraries`, `/jobs`, `/jobs/:id`, `/automations/new`, `/automations/:id`, `/settings`, `/settings/users`) the server serves identically in production. */
 
 let path = $state(typeof window === 'undefined' ? '/' : window.location.pathname);
 
