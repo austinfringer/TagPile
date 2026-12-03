@@ -1,6 +1,9 @@
-import { fetchLibraries, removeTag } from '../api';
-import { navigate } from '../router.svelte';
+import { fetchLibraries, removeTag, runAutomation, type AutomationSummary } from '../api';
+import { loadFileAutomations, fileAutomations } from '../automations.svelte';
+import { currentPath, navigate } from '../router.svelte';
+import { selectionIds } from '../selection.svelte';
 import { clearTagStore } from '../tagStore.svelte';
+import { showToast } from '../toast.svelte';
 
 /** Active library id set by the workspace page, or resolved lazily from `/api/libraries`. */
 let activeLibrary = $state<number | null>(null);
@@ -16,7 +19,9 @@ export function setActiveLibraryId(libraryId: number | null): void {
   if (libraryId === null || (activeLibrary !== null && activeLibrary !== libraryId)) {
     clearTagStore();
   }
+  const changed = activeLibrary !== libraryId;
   activeLibrary = libraryId;
+  if (changed) void loadFileAutomations(libraryId);
 }
 
 export function relationshipStamp(): number {
@@ -34,6 +39,7 @@ export async function resolveLibraryId(explicit?: number | null): Promise<number
   const first = libs[0];
   if (!first) throw new Error('No library selected');
   activeLibrary = first.library_id;
+  void loadFileAutomations(first.library_id);
   return first.library_id;
 }
 
@@ -56,6 +62,8 @@ export interface ContextMenuItem {
   label: string;
   disabled?: boolean;
   onSelect: () => void;
+  /** When set, the item opens a submenu with these entries; onSelect is not called. */
+  children?: ContextMenuEntry[];
 }
 
 export type ContextMenuEntry = ContextMenuItem | 'separator';
@@ -162,10 +170,42 @@ function selectAll(): void {
   else window.getSelection()?.selectAllChildren(document.body);
 }
 
+async function runOnFiles(a: AutomationSummary, fileIds: number[]) {
+  try {
+    await runAutomation(a.id, { fileIds });
+    showToast(
+      `Queued ${a.name} on ${fileIds.length} file${fileIds.length === 1 ? '' : 's'}`,
+      'success',
+    );
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : String(e), 'error');
+  }
+}
+
+/** The Automations entry, or null when it must not show. */
+export function automationsEntry(): ContextMenuItem | null {
+  const path = currentPath();
+  if (activeLibrary === null || (path !== '/' && path !== '/tag')) return null;
+  const automations = fileAutomations();
+  if (automations !== null && automations.length === 0) return null;
+  const fileIds = [...selectionIds()];
+  const noop = () => {};
+  return {
+    label: 'Automations',
+    disabled: fileIds.length === 0,
+    onSelect: noop,
+    children:
+      automations === null
+        ? [{ label: 'Loading…', disabled: true, onSelect: noop }]
+        : automations.map((a) => ({ label: a.name, onSelect: () => void runOnFiles(a, fileIds) })),
+  };
+}
+
 /** The full entry list for a target: context-specific rows, a separator, then the
  *  always-available clipboard rows. */
 export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
   const specific: ContextMenuItem[] = [];
+  const automations = automationsEntry();
   if (target.kind === 'tag') {
     const { tagId, tagName, attachedFileId } = target;
     if (attachedFileId !== null) {
@@ -191,6 +231,7 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
   } else if (target.kind === 'file') {
     specific.push({ label: 'View File', onSelect: () => navigate(`/files/${target.fileId}`) });
   }
+  if (automations) specific.push(automations);
   const global: ContextMenuItem[] = [
     { label: 'Copy', disabled: !copyAvailable(), onSelect: copySelection },
     {

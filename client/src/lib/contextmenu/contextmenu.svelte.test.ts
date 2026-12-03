@@ -1,4 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AutomationSummary } from '../api';
+import { loadFileAutomations } from '../automations.svelte';
+import { navigate } from '../router.svelte';
+import { addToSelection, clearSelection } from '../selection.svelte';
+import { dismissToast, toasts } from '../toast.svelte';
 import {
   closeContextMenu,
   closeStubModal,
@@ -6,8 +11,10 @@ import {
   contextTargetFrom,
   entriesFor,
   openContextMenu,
+  setActiveLibraryId,
   stubModal,
   type ContextMenuEntry,
+  type ContextMenuItem,
 } from './contextmenu.svelte';
 
 function labelsOf(entries: ContextMenuEntry[]): (string | 'separator')[] {
@@ -144,5 +151,109 @@ describe('openContextMenu', () => {
     expect(openContextMenu(event)).toBe(false);
     expect(event.defaultPrevented).toBe(false);
     expect(contextMenuState()).toBeNull();
+  });
+});
+
+describe('automationsEntry', () => {
+  const automation = { id: '9', name: 'Scan it' } as AutomationSummary;
+
+  function listOf(automations: AutomationSummary[]) {
+    return vi.fn(
+      async () =>
+        new Response(JSON.stringify({ automations }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+  }
+
+  async function load(automations: AutomationSummary[]) {
+    setActiveLibraryId(1);
+    await loadFileAutomations(1, listOf(automations) as unknown as typeof fetch);
+  }
+
+  function automationsItem(): ContextMenuItem | undefined {
+    const entry = entriesFor({ kind: 'file', fileId: 1, fileName: 'a.png' }).find(
+      (e) => e !== 'separator' && e.label === 'Automations',
+    );
+    return entry === 'separator' ? undefined : entry;
+  }
+
+  afterEach(() => {
+    clearSelection();
+    setActiveLibraryId(null);
+    for (const t of [...toasts()]) dismissToast(t.id);
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows an enabled item with the automations as children', async () => {
+    window.history.replaceState(null, '', '/tag');
+    navigate('/tag');
+    addToSelection([1, 2]);
+    await load([automation]);
+    const item = automationsItem();
+    expect(item?.disabled).toBe(false);
+    expect(item?.children).toHaveLength(1);
+  });
+
+  it('disables the item for an empty selection', async () => {
+    navigate('/tag');
+    await load([automation]);
+    expect(automationsItem()?.disabled).toBe(true);
+  });
+
+  it('hides the item on other pages and for an empty list', async () => {
+    navigate('/jobs');
+    await load([automation]);
+    expect(automationsItem()).toBeUndefined();
+    navigate('/tag');
+    await load([]);
+    expect(automationsItem()).toBeUndefined();
+  });
+
+  it('shows Loading… while the list loads', () => {
+    navigate('/tag');
+    setActiveLibraryId(1);
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    void loadFileAutomations(1, (() => new Promise(() => {})) as typeof fetch);
+    const children = automationsItem()?.children;
+    expect(children?.map((c) => (c === 'separator' ? c : c.label))).toEqual(['Loading…']);
+  });
+
+  it('runs on the selection from when the menu opened and toasts', async () => {
+    navigate('/tag');
+    addToSelection([1, 2]);
+    await load([automation]);
+    const child = automationsItem()?.children?.[0];
+    addToSelection([3]);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: 'j1' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    if (child && child !== 'separator') child.onSelect();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/automations/9/run');
+    expect(JSON.parse(init.body as string)).toEqual({ fileIds: [1, 2] });
+    expect(toasts()[0]).toMatchObject({ kind: 'success', message: 'Queued Scan it on 2 files' });
+  });
+
+  it('shows an error toast on a 403 reply', async () => {
+    navigate('/tag');
+    addToSelection([1]);
+    await load([automation]);
+    const child = automationsItem()?.children?.[0];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"error":"Forbidden"}', { status: 403 })),
+    );
+    if (child && child !== 'separator') child.onSelect();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.kind).toBe('error');
   });
 });
