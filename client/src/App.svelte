@@ -1,6 +1,7 @@
 <script lang="ts">
   import './lib/jobs'; // registers the built-in job types
   import ContextMenu from './lib/contextmenu/ContextMenu.svelte';
+  import Toasts from './lib/Toasts.svelte';
   import Ribbon from './lib/Ribbon.svelte';
   import { currentPath } from './lib/router.svelte';
   import BrowsePage from './pages/BrowsePage.svelte';
@@ -61,6 +62,7 @@
 </div>
 
 <ContextMenu />
+<Toasts />
 
 <style lang="scss">
   @use './styles/variables' as *;
