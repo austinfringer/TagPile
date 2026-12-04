@@ -1294,7 +1294,7 @@ type tagListRow = {
 };
 
 /** Lists the tags of the library, most used first. `q` keeps tags that have an alias
- *  starting with `q` (case-insensitive). `parentName` is the name of the primary parent,
+ *  starting with `q` (case-insensitive) and puts the closest match (shortest alias) first. `parentName` is the name of the primary parent,
  *  else of any parent, for telling tags with the same name apart. */
 export function listTags(
   db: Db,
@@ -1323,10 +1323,14 @@ export function listTags(
        FROM tags t
        LEFT JOIN aliases pa ON pa.tag_id = t.tag_id AND pa.is_primary = 1
        WHERE ${where}
-       ORDER BY t.file_count DESC, pa.text COLLATE NOCASE, t.tag_id
+       ORDER BY ${
+         prefix === null
+           ? ''
+           : `(SELECT MIN(LENGTH(m.text)) FROM aliases m WHERE m.tag_id = t.tag_id AND m.text LIKE ? ESCAPE '\\'),`
+       } t.file_count DESC, pa.text COLLATE NOCASE, t.tag_id
        LIMIT ? OFFSET ?`,
     )
-    .all(...params, limit, offset) as tagListRow[];
+    .all(...params, ...(prefix === null ? [] : [prefix]), limit, offset) as tagListRow[];
   return { total, tags: rows.map((row) => ({ ...row, isCategory: row.isCategory === 1 })) };
 }
 

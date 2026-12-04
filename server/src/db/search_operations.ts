@@ -855,7 +855,7 @@ function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] |
            AND a.text LIKE ? ESCAPE '\\'${restrict}
        ) r
        WHERE r.rn = 1
-       ORDER BY r.file_count DESC, r.text, r.tag_id
+       ORDER BY LENGTH(r.text), r.file_count DESC, r.text, r.tag_id
        LIMIT ?`,
     )
     .all(...params) as TagRow[];

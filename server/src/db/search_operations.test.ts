@@ -582,12 +582,12 @@ describe('search_operations', () => {
       it('completes only descendants of the earlier segments', () => {
         const result = complete('pet/ma');
         expect(result).toMatchObject({ from: 4, to: 6 });
-        expect(result.completions.map((c) => c.tagId)).toEqual([marmot, mario]);
-        expect(result.completions.map((c) => c.text)).toEqual(['marmot', 'mario']);
+        expect(result.completions.map((c) => c.tagId)).toEqual([mario, marmot]);
+        expect(result.completions.map((c) => c.text)).toEqual(['mario', 'marmot']);
       });
 
       it('includes deeper descendants but not the ancestor itself', () => {
-        expect(complete('pet/').completions.map((c) => c.tagId)).toEqual([marmot, luigi, mario]);
+        expect(complete('pet/').completions.map((c) => c.tagId)).toEqual([luigi, mario, marmot]);
         expect(complete('animal/pet/lu').completions.map((c) => c.tagId)).toEqual([luigi]);
         expect(complete('animal/l')).toMatchObject({ from: 7 });
         expect(complete('animal/l').completions.map((c) => c.tagId)).toEqual([luigi]);
@@ -719,15 +719,15 @@ describe('search_operations', () => {
         tag('a/b');
         tag('bird');
         expect(complete('dog "bi')).toMatchObject({ from: 4, to: 7 });
-        expect(tagTexts('dog "bi')).toEqual(['"big cat"', 'bird']);
+        expect(tagTexts('dog "bi')).toEqual(['bird', '"big cat"']);
         //Inside quotes "/" is part of the name, not a path separator.
         expect(tagTexts('"a/')).toEqual(['"a/b"']);
         expect(() => complete('"')).not.toThrow();
         expect(() => complete('cat:"or \\')).not.toThrow();
         expect(complete('"').completions.map((c) => c.text)).toEqual([
           '"a/b"',
-          '"big cat"',
           'bird',
+          '"big cat"',
         ]);
       });
 
