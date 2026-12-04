@@ -5,7 +5,7 @@ import { getUserById } from '../db/auth_operations.ts';
 import { getMemberRole } from '../db/library_operations.ts';
 import type { JobRecord } from '../db/types.ts';
 import { getAutomation } from '../db/automation_operations.ts';
-import { checkJobStart, libraryIdOf } from './jobPermissions.ts';
+import { ADMIN_ONLY_DIRECT_START, checkJobStart, libraryIdOf } from './jobPermissions.ts';
 import { userIdOf } from './util.ts';
 
 /** API-facing job summary: the persisted record with parsed options plus the job's current
@@ -82,6 +82,9 @@ export function jobRouter({ db, jobManager }: JobDeps) {
   router.post('/jobs', (req, res) => {
     const { jobType, options } = req.body ?? {};
     const userId = userIdOf(req);
+    if (typeof jobType === 'string' && ADMIN_ONLY_DIRECT_START.has(jobType) && !isAdmin(userId)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const check = checkJobStart(db, userId, jobType, options);
     if (!check.ok) return res.status(check.status).json({ error: check.error });
 

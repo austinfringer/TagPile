@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '../lib/Button.svelte';
+  import LlmSettingsForm from '../lib/settings/LlmSettingsForm.svelte';
   import { changePassword, fetchCurrentUser, passwordProblem, type CurrentUser } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
 
@@ -104,6 +105,17 @@
       </div>
       <Button label="User management" accent onclick={() => navigate('/settings/users')} />
     </section>
+
+    <section class="settings-card llm-card">
+      <div class="settings-card-info">
+        <h2>LLM endpoint</h2>
+        <p class="section-subtitle">
+          The Auto-tag job sends images to this OpenAI-compatible endpoint. The server calls it, not
+          the browser.
+        </p>
+      </div>
+      <LlmSettingsForm />
+    </section>
   {/if}
 </div>
 
@@ -169,7 +181,8 @@
     color: $color-text-dim;
   }
 
-  .account-card {
+  .account-card,
+  .llm-card {
     flex-direction: column;
     align-items: stretch;
   }

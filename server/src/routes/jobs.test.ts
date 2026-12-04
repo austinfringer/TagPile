@@ -5,6 +5,7 @@ import { createJobRecord, getJobRecord } from '../db/job_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import { JobManager, type JobCallbacks, type JobModule } from '../services/jobManager.ts';
 import { PreviewService } from '../services/previewService.ts';
+import { createLlmClient } from '../services/llmClient.ts';
 import { openDatabase } from '../db/index.ts';
 import { createTestApp, createTestDb, loginTestUser, type TestUser } from '../test/helpers.ts';
 
@@ -50,6 +51,7 @@ describe('job routes', () => {
   const { app } = createTestApp(db, {
     jobManager,
     previewService: new PreviewService(openDatabase(':memory:')),
+    llmClient: createLlmClient(),
   });
   let cookie: string;
   let user: TestUser;
@@ -125,6 +127,29 @@ describe('job routes', () => {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: 'steps must be a number' });
       expect(jobManager.getJobs()).toEqual([]);
+    });
+
+    it('refuses a non-admin editor who starts auto-tag directly', async () => {
+      const libraryId = libOps.createLibrary(db, 'tagging', '/data/tagging');
+      const { cookie: editorCookie, user: editor } = await loginTestUser(app, db, {
+        username: 'editor',
+        email: 'editor@example.com',
+        isAdmin: false,
+      });
+      libOps.addMember(db, libraryId, editor.id, 'editor');
+      const res = await request(app)
+        .post('/api/jobs')
+        .set('Cookie', editorCookie)
+        .send({ jobType: 'auto-tag', options: { libraryId } });
+      expect(res.status).toBe(403);
+    });
+
+    it('lets an admin pass the auto-tag permission check', async () => {
+      const res = await request(app)
+        .post('/api/jobs')
+        .set('Cookie', cookie)
+        .send({ jobType: 'auto-tag', options: {} });
+      expect(res.status).toBe(400);
     });
 
     it('returns 400 when the body is missing', async () => {

@@ -11,6 +11,7 @@ import type { AutomationVisibility } from '../db/types.ts';
 import { parseSelection, type SelectionSupport } from '../JobModules/selection.ts';
 import { JobManager, type JobCallbacks, type JobModule } from '../services/jobManager.ts';
 import { PreviewService } from '../services/previewService.ts';
+import { createLlmClient } from '../services/llmClient.ts';
 import { createTestApp, createTestDb, loginTestUser, type TestUser } from '../test/helpers.ts';
 import type { AutomationSummary } from './automations.ts';
 
@@ -54,6 +55,7 @@ describe('automation routes', () => {
   const { app } = createTestApp(db, {
     jobManager,
     previewService: new PreviewService(openDatabase(':memory:')),
+    llmClient: createLlmClient(),
   });
 
   let admin: TestUser;

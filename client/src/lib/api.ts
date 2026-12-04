@@ -1249,3 +1249,60 @@ export async function revokeInvitation(
   );
   return res.invitation;
 }
+
+// ---- LLM settings ----------------------------------------------------------
+
+/** The server-wide LLM endpoint. The API key is write-only: the server only says whether
+ *  one is saved. */
+export interface LlmSettings {
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  timeoutSeconds: number;
+}
+
+/** `apiKey` omitted keeps the saved key, `''` clears it, a string replaces it. */
+export interface LlmSettingsInput {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  timeoutSeconds: number;
+}
+
+export interface LlmTestResult {
+  ok: boolean;
+  models?: string[];
+  error?: string;
+}
+
+export async function fetchLlmSettings(fetchFn: typeof fetch = fetch): Promise<LlmSettings> {
+  return (
+    await apiRequest<{ settings: LlmSettings }>(fetchFn, 'fetch LLM settings', '/api/settings/llm')
+  ).settings;
+}
+
+export async function saveLlmSettings(
+  input: LlmSettingsInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<LlmSettings> {
+  return (
+    await apiRequest<{ settings: LlmSettings }>(
+      fetchFn,
+      'save LLM settings',
+      '/api/settings/llm',
+      'PUT',
+      input,
+    )
+  ).settings;
+}
+
+/** Asks the server to call `GET {baseUrl}/models` with the saved settings. */
+export async function testLlmSettings(fetchFn: typeof fetch = fetch): Promise<LlmTestResult> {
+  return apiRequest<LlmTestResult>(
+    fetchFn,
+    'test LLM settings',
+    '/api/settings/llm/test',
+    'POST',
+    {},
+  );
+}

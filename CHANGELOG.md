@@ -13,6 +13,9 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The file content route serves video and audio files that a browser can play.
 - Automations (saved jobs with visibility levels), the automation page, the Automations submenu in the file context menu, toasts, file selections for the JSON import, and scans of more than one folder.
 
+- Auto-tag job: it sends each selected image (resized, with its metadata, its tags, and a list of tags) to an OpenAI-compatible LLM endpoint and applies the tags that the model returns through an `apply_tag` tool call. The job page shows each request and reply.
+- Settings > LLM endpoint (admin only): endpoint URL, model, write-only API key, timeout, and a connection test.
+
 ### Changed
 
 - The Jobs page no longer has the New-job panel. Job options use `selection` (the old `subpath` and `ignorePaths` still work).

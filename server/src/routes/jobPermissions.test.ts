@@ -81,3 +81,20 @@ describe('checkJobStart', () => {
     expect(checkJobStart(db, user.id, 'library-scan', { libraryId: 'bad' })).toEqual({ ok: true });
   });
 });
+
+describe('auto-tag permissions', () => {
+  it('needs can_tag_files in the library', () => {
+    const db = createTestDb();
+    const user = createTestUser(db, { isAdmin: false });
+    const libraryId = createLibrary(db, 'library', '/data/library');
+    addMember(db, libraryId, user.id, 'viewer');
+    expect(checkJobStart(db, user.id, 'auto-tag', { libraryId })).toMatchObject({
+      ok: false,
+      status: 403,
+    });
+    db.prepare('DELETE FROM library_members WHERE user_id = ?').run(user.id);
+    addMember(db, libraryId, user.id, 'editor');
+    expect(checkJobStart(db, user.id, 'auto-tag', { libraryId })).toEqual({ ok: true });
+    db.close();
+  });
+});

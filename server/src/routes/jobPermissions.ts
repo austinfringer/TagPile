@@ -8,7 +8,12 @@ export const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => 
   'library-scan': () => ['can_manage_library'],
   'json-import': (options) =>
     options.createIfMissing === true ? ['can_tag_files', 'can_create_tag'] : ['can_tag_files'],
+  'auto-tag': () => ['can_tag_files'],
 };
+
+/** Job types that only an admin starts by a direct `POST /api/jobs`. An automation run still
+ *  uses `LIBRARY_JOBS`, so the automation visibility decides who runs these. */
+export const ADMIN_ONLY_DIRECT_START = new Set(['auto-tag']);
 
 export const libraryIdOf = (options: unknown): unknown =>
   (options as { libraryId?: unknown } | null)?.libraryId;

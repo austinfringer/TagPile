@@ -17,6 +17,7 @@ import { libraryFilesRouter } from './routes/libraryFiles.ts';
 import { libraryScope } from './routes/libraryScope.ts';
 import { libraryTagsRouter } from './routes/libraryTags.ts';
 import { previewsRouter } from './routes/previews.ts';
+import { settingsRouter } from './routes/settings.ts';
 import { usersRouter } from './routes/users.ts';
 
 export interface StaticAssets {
@@ -108,6 +109,7 @@ export function createApp({
   app.use('/api', accountRouter({ db, config }));
   app.use('/api', invitationsRouter({ db }));
   app.use('/api', usersRouter({ db }));
+  app.use('/api', settingsRouter({ db, llmClient: services.llmClient }));
   app.use('/api', jobRouter({ db, jobManager: services.jobManager }));
   app.use('/api', automationsRouter({ db, jobManager: services.jobManager }));
   app.use('/api', librariesRouter({ db, config }));
