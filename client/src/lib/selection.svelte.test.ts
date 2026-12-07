@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  addDirectoriesToSelection,
   addToSelection,
+  clientSelection,
+  isDirectorySelected,
+  mostRecentEntry,
+  select,
+  selectDirectory,
+  selectedDirectories,
   clearSelection,
   isSelected,
   mostRecentSelection,
@@ -64,5 +71,58 @@ describe('selection', () => {
 
     expect(selectionIds()).toEqual([]);
     expect(mostRecentSelection()).toBeNull();
+  });
+
+  describe('directories', () => {
+    const ctrl = { ctrlKey: true } as MouseEvent;
+
+    it('counts files and directories, but selectionIds stays file-only', () => {
+      select(1);
+      selectDirectory('a', ctrl);
+      expect(selectionCount()).toBe(2);
+      expect(selectionIds()).toEqual([1]);
+      expect(selectedDirectories()).toEqual(['a']);
+      expect(isDirectorySelected('a')).toBe(true);
+      expect(mostRecentSelection()).toBe(1);
+      expect(mostRecentEntry()).toEqual({ kind: 'directory', path: 'a' });
+    });
+
+    it('a plain select clears both lists', () => {
+      selectDirectory('a');
+      select(5);
+      expect(selectedDirectories()).toEqual([]);
+      expect(mostRecentEntry()).toEqual({ kind: 'file', fileId: 5 });
+      selectDirectory('b');
+      expect(selectionIds()).toEqual([]);
+      selectDirectory('b');
+      expect(selectionCount()).toBe(0);
+      expect(mostRecentEntry()).toBeNull();
+    });
+
+    it('ctrl toggles and the most recent entry falls back', () => {
+      select(1);
+      selectDirectory('a', ctrl);
+      selectDirectory('a', ctrl);
+      expect(selectedDirectories()).toEqual([]);
+      expect(mostRecentEntry()).toEqual({ kind: 'file', fileId: 1 });
+    });
+
+    it('addDirectoriesToSelection moves repeats to the end', () => {
+      addDirectoriesToSelection(['a', 'b', 'a']);
+      addDirectoriesToSelection(['a']);
+      expect(selectedDirectories()).toEqual(['b', 'a']);
+      clearSelection();
+      expect(selectedDirectories()).toEqual([]);
+      expect(mostRecentEntry()).toBeNull();
+    });
+
+    it('clientSelection adds the query only with directories', () => {
+      expect(clientSelection('cat')).toEqual({});
+      addToSelection([2, 3]);
+      expect(clientSelection('cat')).toEqual({ fileIds: [2, 3] });
+      addDirectoriesToSelection(['']);
+      expect(clientSelection('cat')).toEqual({ fileIds: [2, 3], directories: [''], query: 'cat' });
+      expect(clientSelection('  ')).toEqual({ fileIds: [2, 3], directories: [''] });
+    });
   });
 });

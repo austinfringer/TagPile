@@ -75,7 +75,7 @@ export function parseFileValue(body: unknown): FileValueInput | string {
 }
 
 /** Checks the shape of one batch op. Returns the op, or an error message. */
-function parseBatchOp(raw: unknown): BatchOp | string {
+export function parseBatchOp(raw: unknown): BatchOp | string {
   if (!isObject(raw)) return 'op must be an object';
   if (!isPositiveInt(raw.tagId)) return 'tagId must be a positive integer';
   const tagId = raw.tagId;

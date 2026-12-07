@@ -14,6 +14,8 @@ import { automationsRouter } from './routes/automations.ts';
 import { filesRouter } from './routes/files.ts';
 import { librariesRouter } from './routes/libraries.ts';
 import { libraryFilesRouter } from './routes/libraryFiles.ts';
+import { libraryFoldersRouter } from './routes/libraryFolders.ts';
+import { librarySelectionRouter } from './routes/librarySelection.ts';
 import { libraryScope } from './routes/libraryScope.ts';
 import { libraryTagsRouter } from './routes/libraryTags.ts';
 import { previewsRouter } from './routes/previews.ts';
@@ -117,6 +119,8 @@ export function createApp({
     '/api/libraries/:libraryId',
     libraryScope({ db }),
     libraryFilesRouter({ db }),
+    libraryFoldersRouter({ db }),
+    librarySelectionRouter({ db }),
     libraryTagsRouter({ db }),
   );
   app.use('/api', filesRouter({ db }));

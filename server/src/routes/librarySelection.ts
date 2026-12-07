@@ -1,0 +1,130 @@
+//Library-scoped routes that act on a client selection: files and folders, with an optional
+//search query for the folders. Mounted under /api/libraries/:libraryId behind libraryScope.
+
+import { Router } from 'express';
+import type { Db } from '../db/index.ts';
+import { getFileSummaries } from '../db/file_operations.ts';
+import { parseApiPath, toStoredPath } from '../db/folder_paths.ts';
+import * as tagOps from '../db/tagging_operations.ts';
+import { DbSelectionWalker } from '../JobModules/dbSelection.ts';
+import { parseSelection, type JobSelection } from '../JobModules/selection.ts';
+import { MAX_BATCH_OPS, parseBatchOp, type BatchOp } from './libraryFiles.ts';
+import { requireCapability, scopeOf } from './libraryScope.ts';
+import { sendError } from './util.ts';
+
+export const MAX_RESOLVE_FILES = 5000;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Reads `{ fileIds?, directories?, query? }` with API paths. Returns the job selection
+ *  (stored paths, '.' for the library root), or an error message. */
+export function parseClientSelection(raw: unknown): JobSelection | string {
+  if (!isObject(raw)) return 'selection must be an object';
+  let directories: string[] = [];
+  if (raw.directories !== undefined) {
+    if (!Array.isArray(raw.directories)) return 'selection.directories must be an array';
+    for (const entry of raw.directories) {
+      const api = parseApiPath(entry);
+      if (api === null) return 'selection.directories must be relative folder paths';
+      directories.push(api === '' ? '.' : toStoredPath(api));
+    }
+  }
+  directories = [...new Set(directories)];
+  try {
+    return parseSelection(
+      { selection: { directories, fileIds: raw.fileIds, query: raw.query } },
+      { directories: true, files: true, source: 'database' },
+      'Selection',
+    );
+  } catch (err) {
+    return err instanceof Error ? err.message : 'Invalid selection';
+  }
+}
+
+export function librarySelectionRouter({ db }: { db: Db }) {
+  const router = Router({ mergeParams: true });
+  const canRead = requireCapability('can_read');
+  const canTag = requireCapability('can_tag_files');
+
+  /** Walks the selection. Keeps at most `keep` ids; returns them with the total. */
+  const walk = (selection: JobSelection, libraryId: number, keep: number) => {
+    const walker = new DbSelectionWalker({ db, libraryId, selection });
+    const fileIds: number[] = [];
+    let total = 0;
+    for (;;) {
+      const { entry, done } = walker.step();
+      if (entry) {
+        total++;
+        if (fileIds.length < keep) fileIds.push(entry.fileId);
+      }
+      if (done) return { fileIds, total };
+    }
+  };
+
+  router.post('/selection/resolve', canRead, (req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    const limit = body.limit;
+    if (
+      typeof limit !== 'number' ||
+      !Number.isInteger(limit) ||
+      limit < 0 ||
+      limit > MAX_RESOLVE_FILES
+    ) {
+      return res
+        .status(400)
+        .json({ error: `limit must be an integer from 0 to ${MAX_RESOLVE_FILES}` });
+    }
+    const selection = parseClientSelection(body.selection);
+    if (typeof selection === 'string') return res.status(400).json({ error: selection });
+    try {
+      const libraryId = scopeOf(res).library.library_id;
+      const { fileIds, total } = walk(selection, libraryId, limit);
+      res.status(200).json({ total, files: getFileSummaries(db, fileIds, libraryId) });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  router.post('/selection/batch', canTag, (req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    const selection = parseClientSelection(body.selection);
+    if (typeof selection === 'string') return res.status(400).json({ error: selection });
+    const rawOps = body.ops;
+    if (!Array.isArray(rawOps) || rawOps.length === 0 || rawOps.length > MAX_BATCH_OPS) {
+      return res.status(400).json({ error: `ops must be an array of 1 to ${MAX_BATCH_OPS} ops` });
+    }
+    const ops: BatchOp[] = [];
+    for (const [opIndex, raw] of rawOps.entries()) {
+      const op = parseBatchOp(raw);
+      if (typeof op === 'string') return res.status(400).json({ error: op, opIndex });
+      if (op.op !== 'tag' && op.op !== 'untag') {
+        return res.status(400).json({ error: "op must be 'tag' or 'untag'", opIndex });
+      }
+      ops.push(op);
+    }
+    const libraryId = scopeOf(res).library.library_id;
+    for (const [opIndex, op] of ops.entries()) {
+      const tag = tagOps.getTag(db, op.tagId);
+      if (!tag || tag.library_id !== libraryId) {
+        return res.status(404).json({ error: 'Tag not found', opIndex, tagId: op.tagId });
+      }
+    }
+    try {
+      const { fileIds } = walk(selection, libraryId, Infinity);
+      db.transaction(() => {
+        for (const op of ops) {
+          for (const fileId of fileIds) {
+            if (op.op === 'tag') tagOps.tagFile(db, fileId, op.tagId, libraryId);
+            else tagOps.untagFile(db, fileId, op.tagId, libraryId);
+          }
+        }
+      })();
+      res.status(200).json({ fileCount: fileIds.length });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  return router;
+}

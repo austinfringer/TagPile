@@ -34,7 +34,9 @@ export interface Job {
 
 export interface JobModule<TOptions = unknown> {
   name: string;
-  /** Which selection kinds this job accepts. `{ directories: false, files: false }` for a job that does not work on files. */
+  /** Which selection kinds this job accepts, and where it finds the files in a directory
+   *  (`source`). `{ directories: false, files: false, source: 'disk' }` for a job that does
+   *  not work on files. */
   selection: SelectionSupport;
   parseOptions(raw: unknown): TOptions;
   createJob(options: TOptions, db: Db, callbacks: JobCallbacks): Job;

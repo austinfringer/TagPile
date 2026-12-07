@@ -235,6 +235,8 @@ export interface AutomationSummary {
   updatedAt: string;
   acceptsFiles: boolean;
   acceptsDirectories: boolean;
+  /** True when the job reads the database, so `query` filters directory contents. */
+  acceptsQuery: boolean;
   canEdit: boolean;
 }
 
@@ -302,12 +304,13 @@ export async function deleteJob(id: string, fetchFn: typeof fetch = fetch): Prom
 }
 
 export async function fetchAutomations(
-  filter: { libraryId?: number; acceptsFiles?: boolean } = {},
+  filter: { libraryId?: number; acceptsFiles?: boolean; acceptsSelection?: boolean } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<AutomationSummary[]> {
   const params = new URLSearchParams();
   if (filter.libraryId !== undefined) params.set('libraryId', String(filter.libraryId));
   if (filter.acceptsFiles) params.set('acceptsFiles', '1');
+  if (filter.acceptsSelection) params.set('acceptsSelection', '1');
   const query = params.toString();
   const url = `/api/automations${query ? `?${query}` : ''}`;
   return (await apiRequest<{ automations: AutomationSummary[] }>(fetchFn, 'fetch automations', url))
@@ -370,7 +373,7 @@ export async function deleteAutomation(id: string, fetchFn: typeof fetch = fetch
 
 export async function runAutomation(
   id: string,
-  selection: { fileIds?: number[]; directories?: string[] } = {},
+  selection: { fileIds?: number[]; directories?: string[]; query?: string } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<string> {
   return (
@@ -744,6 +747,160 @@ export async function batchUpdateFiles(
     { fileIds, ops },
   );
   return res.files;
+}
+
+// ---- Folders and selections -------------------------------------------------
+
+export type DirectoryEntry = {
+  kind: 'directory';
+  /** The API path: relative to the library root, `/` between segments. */
+  path: string;
+  name: string;
+  /** Matching locations below the directory, recursive. */
+  fileCount: number;
+  /** Matching missing locations below the directory, recursive. */
+  missingCount: number;
+  /** The pinned files, or else up to 4 default preview files. */
+  previewFileIds: number[];
+  /** True when `previewFileIds` holds the pins. */
+  pinned: boolean;
+};
+
+export type FileEntry = {
+  kind: 'file';
+  locationId: number;
+  path: string;
+  name: string;
+  missing: boolean;
+  file: FileSummary;
+};
+
+export type FolderEntry = DirectoryEntry | FileEntry;
+
+export interface FolderListing {
+  path: string;
+  /** Directories plus direct files, ignoring limit and offset. */
+  total: number;
+  entries: FolderEntry[];
+}
+
+export interface FolderInfo {
+  path: string;
+  name: string;
+  fileCount: number;
+  directFileCount: number;
+  directoryCount: number;
+  missingCount: number;
+  totalSize: number;
+  earliestCreated: number | null;
+  latestModified: number | null;
+  pinnedFileIds: number[];
+  previewFileIds: number[];
+}
+
+/** A selection the server resolves: explicit files plus folders filtered by `query`. */
+export interface ClientSelection {
+  fileIds?: number[];
+  directories?: string[];
+  query?: string;
+}
+
+export async function listFolder(
+  libraryId: number,
+  path: string,
+  options: { q?: string; limit?: number; offset?: number } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<FolderListing> {
+  const url = withQuery(libraryPath(libraryId, 'folders'), {
+    path,
+    q: options.q,
+    limit: options.limit,
+    offset: options.offset,
+  });
+  return apiRequest<FolderListing>(fetchFn, 'list folder', url);
+}
+
+export async function fetchFolderInfo(
+  libraryId: number,
+  path: string,
+  q = '',
+  fetchFn: typeof fetch = fetch,
+): Promise<FolderInfo> {
+  const url = withQuery(libraryPath(libraryId, 'folders', 'info'), { path, q });
+  return (await apiRequest<{ folder: FolderInfo }>(fetchFn, 'fetch folder info', url)).folder;
+}
+
+/** The names of the subfolders of `path` that start with `prefix`. */
+export async function completeFolders(
+  libraryId: number,
+  path: string,
+  prefix: string,
+  limit?: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<string[]> {
+  const url = withQuery(libraryPath(libraryId, 'folders', 'complete'), { path, prefix, limit });
+  return (await apiRequest<{ directories: string[] }>(fetchFn, 'complete folders', url))
+    .directories;
+}
+
+export async function setFolderPreviews(
+  libraryId: number,
+  path: string,
+  fileIds: number[],
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'set folder previews',
+    libraryPath(libraryId, 'folders', 'previews'),
+    'PUT',
+    { path, fileIds },
+  );
+}
+
+export async function clearFolderPreviews(
+  libraryId: number,
+  path: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'clear folder previews',
+    withQuery(libraryPath(libraryId, 'folders', 'previews'), { path }),
+    'DELETE',
+  );
+}
+
+/** Counts the files of a selection and returns the first `limit` (0 to 5000). */
+export async function resolveSelection(
+  libraryId: number,
+  selection: ClientSelection,
+  limit: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ total: number; files: FileSummary[] }> {
+  return apiRequest<{ total: number; files: FileSummary[] }>(
+    fetchFn,
+    'resolve selection',
+    libraryPath(libraryId, 'selection', 'resolve'),
+    'POST',
+    { selection, limit },
+  );
+}
+
+/** Applies tag and untag ops to every file of a selection as one transaction. */
+export async function batchUpdateSelection(
+  libraryId: number,
+  selection: ClientSelection,
+  ops: BatchOp[],
+  fetchFn: typeof fetch = fetch,
+): Promise<{ fileCount: number }> {
+  return apiRequest<{ fileCount: number }>(
+    fetchFn,
+    'update selection',
+    libraryPath(libraryId, 'selection', 'batch'),
+    'POST',
+    { selection, ops },
+  );
 }
 
 // ---- Tags -----------------------------------------------------------------

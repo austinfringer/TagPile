@@ -6,13 +6,19 @@
   import { ensurePreviews, previewSource } from '../previews.svelte';
   import { tagStore } from '../tagStore.svelte';
   import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
-  import type { FileSummary, FileValue, QueriedFile, TagSummary } from '../api';
+  import FolderPreview from '../folders/FolderPreview.svelte';
+  import Button from '../Button.svelte';
+  import type { FileSummary, FileValue, FolderInfo, QueriedFile, TagSummary } from '../api';
 
   let {
     detail,
     selection,
     filesById,
     tagInfo = tagStore(),
+    folder = null,
+    directories = [],
+    canTag = false,
+    onResetPreview,
   }: {
     /** The most recently selected file, with locations and instances. */
     detail: QueriedFile | null;
@@ -20,6 +26,14 @@
     selection: number[];
     filesById: ReadonlyMap<number, FileSummary>;
     tagInfo?: ReadonlyMap<number, TagSummary>;
+    /** Set when the most recent entry is a folder. It replaces the deck and the file detail. */
+    folder?: FolderInfo | null;
+    /** Selected folder paths, for the selection count. */
+    directories?: string[];
+    /** The user may tag files, so they may reset a custom folder preview. */
+    canTag?: boolean;
+    /** Called when the user resets the custom folder preview. */
+    onResetPreview?: () => void;
   } = $props();
 
   const UNCATEGORIZED = 'Uncategorized';
@@ -143,7 +157,31 @@
 </script>
 
 <aside class="inspector">
-  {#if selection.length === 0}
+  {#if folder}
+    <FolderPreview
+      previewFileIds={folder.pinnedFileIds.length > 0
+        ? folder.pinnedFileIds
+        : folder.previewFileIds}
+      pinned={folder.pinnedFileIds.length > 0}
+      iconSize={96}
+    />
+    <div class="inspector-list">
+      <div class="metadata">
+        {#each [['Name', folder.name], ['Path', folder.path === '' ? '/' : folder.path], ['Files', String(folder.fileCount)], ['Direct files', String(folder.directFileCount)], ['Subfolders', String(folder.directoryCount)], ['Missing', String(folder.missingCount)], ['Total size', formatBytes(folder.totalSize)], ['Earliest created', formatDate(folder.earliestCreated)], ['Latest modified', formatDate(folder.latestModified)], ['Selections', `${selection.length} ${selection.length === 1 ? 'file' : 'files'}, ${directories.length} ${directories.length === 1 ? 'folder' : 'folders'}`]] as [label, value] (label)}
+          <div class="metadata-row">
+            <span class="meta-label">{label}</span>
+            <span class="meta-value">{value}</span>
+          </div>
+        {/each}
+      </div>
+      {#if folder.pinnedFileIds.length > 0 && canTag}
+        <div class="metadata-row">
+          <span class="meta-label">Custom preview: {folder.pinnedFileIds.length} files</span>
+          <Button label="Reset to default" onclick={() => onResetPreview?.()} />
+        </div>
+      {/if}
+    </div>
+  {:else if selection.length === 0}
     <p class="placeholder">Select files in the grid to see their tags and metadata.</p>
   {:else}
     <div class="deck">

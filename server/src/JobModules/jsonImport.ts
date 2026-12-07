@@ -4,8 +4,9 @@ import * as fileOps from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as taggingOps from '../db/tagging_operations.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../db/errors.ts';
-import { parseSelection, SelectionWalker } from './selection.ts';
-import type { JobSelection, ScanFs } from './selection.ts';
+import { DbSelectionWalker } from './dbSelection.ts';
+import { parseSelection } from './selection.ts';
+import type { JobSelection, ScanFs, SelectionSupport } from './selection.ts';
 import * as fs from 'node:fs';
 import * as Path from 'node:path';
 
@@ -86,7 +87,7 @@ function stemOf(name: string): string {
 
 export default class JsonImportModule implements JobModule<JsonImportOptions> {
   name = 'json-import';
-  selection = { directories: true, files: true };
+  selection: SelectionSupport = { directories: true, files: true, source: 'database' };
   private fs: ScanFs;
 
   constructor({ fs: scanFs = fs }: { fs?: ScanFs } = {}) {
@@ -202,10 +203,14 @@ class JsonImportJob implements Job {
   private callbacks: JobCallbacks;
   private fs: ScanFs;
 
-  private walker: SelectionWalker;
+  private walker: DbSelectionWalker;
   private libraryRecord: libOps.LibraryRecord;
   private complete: boolean;
   private applied = new Set<string>();
+  /** Sidecars that importSidecar applied to all their targets. */
+  private importedSidecars = new Set<string>();
+  /** Sidecars read at least one time, so that the counters count each sidecar one time. */
+  private readSidecars = new Set<string>();
   private taggedFiles = new Set<number>();
   /** Direct-mode name → tagId cache; `null` marks a name that must not be created again. */
   private knownTagNames = new Map<string, number | null>();
@@ -252,12 +257,12 @@ class JsonImportJob implements Job {
       taggingOps.requireTagInLibrary(db, options.parentTagId, options.libraryId);
     }
 
-    this.walker = new SelectionWalker({
+    this.walker = new DbSelectionWalker({
       db,
       libraryId: options.libraryId,
-      rootPath: record.root_path,
       selection: options.selection,
-      fs: scanFs,
+      //Two sidecars with the same content are one file, but each one describes other files.
+      eachLocation: true,
     });
     this.complete = false;
     this.counters.pathStats = options.paths.map((path) => ({
@@ -284,11 +289,7 @@ class JsonImportJob implements Job {
         }
         return;
       }
-      if (entry?.source === 'directory' && entry.path.toLowerCase().endsWith('.json')) {
-        this.importSidecar(entry.path);
-      } else if (entry?.source === 'file') {
-        this.importForFile(entry.path, entry.fileId);
-      }
+      if (entry) this.importForFile(entry.path, entry.fileId);
     } catch (error) {
       console.error('Error during JSON import:', error);
       this.counters.message = 'Error during import';
@@ -347,7 +348,9 @@ class JsonImportJob implements Job {
   }
 
   private readSidecar(jsonPath: string): { data: unknown } | null {
-    this.counters.jsonFilesFound++;
+    const firstRead = !this.readSidecars.has(jsonPath);
+    this.readSidecars.add(jsonPath);
+    if (firstRead) this.counters.jsonFilesFound++;
     //Filesystem errors propagate to execute() and fail the job, like the scan; only a parse
     //failure is counted and skipped.
     const text = this.fs.readFileSync(this.absolute(jsonPath)).toString('utf-8');
@@ -355,14 +358,18 @@ class JsonImportJob implements Job {
     try {
       data = JSON.parse(text);
     } catch {
-      this.counters.invalidJson++;
-      this.recordEvent(this.counters.errors, { path: jsonPath, reason: 'Invalid JSON' });
+      if (firstRead) {
+        this.counters.invalidJson++;
+        this.recordEvent(this.counters.errors, { path: jsonPath, reason: 'Invalid JSON' });
+      }
       return null;
     }
     return { data };
   }
 
   private importSidecar(jsonPath: string) {
+    if (this.importedSidecars.has(jsonPath)) return;
+    this.importedSidecars.add(jsonPath);
     const sidecar = this.readSidecar(jsonPath);
     if (sidecar === null) return;
 
@@ -400,6 +407,8 @@ class JsonImportJob implements Job {
       this.counters.filesWithoutSidecar++;
       return;
     }
+    //importSidecar already applied this sidecar to each of its targets.
+    if (this.importedSidecars.has(sidecar)) return;
     const result = this.readSidecar(sidecar);
     if (result === null) return;
     this.applySidecar(sidecar, result.data, [fileId], [path]);

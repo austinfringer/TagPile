@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import * as fs from 'node:fs';
 import * as Path from 'node:path';
 import sharp from 'sharp';
 import type { Job, JobCallbacks, JobModule, JobStatus } from '../services/jobManager.ts';
@@ -13,8 +12,8 @@ import type { LlmClient } from '../services/llmClient.ts';
 import { findContent } from '../routes/content.ts';
 import { MAX_PREVIEW_SOURCE_BYTES } from '../routes/previews.ts';
 import { isPositiveInt } from '../routes/util.ts';
-import { parseSelection, SelectionWalker } from './selection.ts';
-import type { JobSelection, ScanFs } from './selection.ts';
+import { DbSelectionWalker } from './dbSelection.ts';
+import { parseSelection, type JobSelection, type SelectionSupport } from './selection.ts';
 
 export type AutoTagValueKind = 'none' | 'text' | 'number';
 
@@ -46,10 +45,7 @@ const VALUE_KINDS: AutoTagValueKind[] = ['none', 'text', 'number'];
 
 const isInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
-export function parseAutoTagOptions(
-  raw: unknown,
-  support: { directories: boolean; files: boolean },
-): AutoTagOptions {
+export function parseAutoTagOptions(raw: unknown, support: SelectionSupport): AutoTagOptions {
   if (typeof raw !== 'object' || raw === null) {
     throw new Error('Auto-tag options must be an object');
   }
@@ -408,24 +404,19 @@ export const loadResizedImage: ImageLoader = async (db, fileId, libraryId, maxIm
 
 export default class AutoTagModule implements JobModule<AutoTagOptions> {
   name = 'auto-tag';
-  selection = { directories: true, files: true };
+  selection: SelectionSupport = { directories: true, files: true, source: 'database' };
   private llmClient: LlmClient;
   private loadImage: ImageLoader;
-
-  private fs: ScanFs;
 
   constructor({
     llmClient,
     loadImage = loadResizedImage,
-    fs: scanFs = fs,
   }: {
     llmClient: LlmClient;
     loadImage?: ImageLoader;
-    fs?: ScanFs;
   }) {
     this.llmClient = llmClient;
     this.loadImage = loadImage;
-    this.fs = scanFs;
   }
 
   parseOptions(raw: unknown): AutoTagOptions {
@@ -441,7 +432,6 @@ export default class AutoTagModule implements JobModule<AutoTagOptions> {
       settings,
       llmClient: this.llmClient,
       loadImage: this.loadImage,
-      fs: this.fs,
     }) as Job;
   }
 }
@@ -496,7 +486,7 @@ class AutoTagJob implements Job {
   private llmClient: LlmClient;
   private loadImage: ImageLoader;
 
-  private walker: SelectionWalker;
+  private walker: DbSelectionWalker;
   private choices: TagChoice[];
   private tool: ToolDefinition;
   private seen = new Set<number>();
@@ -528,7 +518,7 @@ class AutoTagJob implements Job {
     options: AutoTagOptions,
     db: Db,
     callbacks: JobCallbacks,
-    deps: { settings: LlmSettings; llmClient: LlmClient; loadImage: ImageLoader; fs: ScanFs },
+    deps: { settings: LlmSettings; llmClient: LlmClient; loadImage: ImageLoader },
   ) {
     this.db = db;
     this.options = options;
@@ -553,18 +543,16 @@ class AutoTagJob implements Job {
       }),
     );
     this.tool = buildToolDefinition(this.choices);
-    this.walker = new SelectionWalker({
+    this.walker = new DbSelectionWalker({
       db,
       libraryId: options.libraryId,
-      rootPath: record.root_path,
       selection: options.selection,
-      fs: deps.fs,
     });
   }
 
   execute() {
     if (this.finished) return;
-    let step: ReturnType<SelectionWalker['step']>;
+    let step: ReturnType<DbSelectionWalker['step']>;
     try {
       step = this.walker.step();
     } catch (error) {
@@ -583,7 +571,7 @@ class AutoTagJob implements Job {
       return;
     }
     const entry = step.entry;
-    this.processEntry(entry.path, entry.source === 'file' ? entry.fileId : null)
+    this.processEntry(entry.path, entry.fileId)
       .then(() => {
         if (!this.finished) this.callbacks.stepComplete();
       })

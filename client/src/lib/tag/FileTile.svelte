@@ -5,12 +5,15 @@
   let {
     file,
     selected = false,
+    missing = false,
     size = 'medium',
     onclick,
     ondblclick,
   }: {
     file: FileSummary;
     selected?: boolean;
+    /** Dims the tile: the file is gone from the disk. */
+    missing?: boolean;
     /** Tile size: scales the tile width and preview height. */
     size?: 'small' | 'medium' | 'large';
     onclick?: (event: MouseEvent) => void;
@@ -35,6 +38,7 @@
   type="button"
   class="tile"
   class:selected
+  class:missing
   class:small={size === 'small'}
   class:large={size === 'large'}
   aria-pressed={selected}
@@ -73,6 +77,10 @@
 
     &.selected {
       border-color: $color-jobs-accent;
+    }
+
+    &.missing {
+      opacity: 0.5;
     }
 
     &.small {

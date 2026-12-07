@@ -116,14 +116,14 @@ describe('LibraryScanModule.parseOptions', () => {
   it('accepts a valid options object', () => {
     expect(module.parseOptions({ libraryId: 1, subpath: 'a', ignorePaths: ['b'] })).toEqual({
       libraryId: 1,
-      selection: { directories: ['a'], fileIds: [], ignorePaths: ['b'] },
+      selection: { directories: ['a'], fileIds: [], ignorePaths: ['b'], query: null },
     });
   });
 
   it('uses the whole library when optional fields are omitted', () => {
     expect(module.parseOptions({ libraryId: 1 })).toEqual({
       libraryId: 1,
-      selection: { directories: ['.'], fileIds: [], ignorePaths: [] },
+      selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: null },
     });
   });
 

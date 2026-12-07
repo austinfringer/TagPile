@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as Path from 'node:path';
 import { makeIgnoreMatcher, parseSelection, SelectionWalker } from './selection.ts';
-import type { JobSelection, ScanFs, ScanStats } from './selection.ts';
+import type { JobSelection, ScanFs, ScanStats, SelectionSupport } from './selection.ts';
 
 export { globToRegExp, isSafeSubpath, makeIgnoreMatcher } from './selection.ts';
 export type { ScanFs, ScanStats } from './selection.ts';
@@ -26,7 +26,7 @@ export const HASH_CHUNK_SIZE = 16 * 1024 * 1024;
 
 export default class LibraryScanModule implements JobModule<LibraryScanOptions> {
   name = 'library-scan';
-  selection = { directories: true, files: false };
+  selection: SelectionSupport = { directories: true, files: false, source: 'disk' };
   private fs: ScanFs;
   private chunkSize: number;
 

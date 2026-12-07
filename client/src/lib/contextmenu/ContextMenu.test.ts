@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ContextMenu from './ContextMenu.svelte';
-import { loadFileAutomations } from '../automations.svelte';
+import { loadSelectionAutomations } from '../automations.svelte';
 import { navigate } from '../router.svelte';
 import { addToSelection, clearSelection } from '../selection.svelte';
 import { dismissToast, toasts } from '../toast.svelte';
@@ -159,7 +159,7 @@ describe('ContextMenu automations submenu', () => {
     navigate('/tag');
     addToSelection([4]);
     setActiveLibraryId(1);
-    await loadFileAutomations(
+    await loadSelectionAutomations(
       1,
       (async () =>
         new Response(JSON.stringify({ automations: [{ id: '9', name: 'Scan it' }] }), {

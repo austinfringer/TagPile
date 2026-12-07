@@ -1,6 +1,7 @@
 import * as Path from 'node:path';
 import type { Db } from '../db/index.ts';
 import * as fileOps from '../db/file_operations.ts';
+import { parseQuery, SearchSyntaxError } from '../db/search_operations.ts';
 import { isPositiveInt } from '../routes/util.ts';
 
 //The subset of node:fs.Stats the scan needs (epoch ms); real Stats satisfy this.
@@ -63,8 +64,18 @@ export type JobSelection = {
   directories: string[];
   fileIds: number[];
   ignorePaths: string[];
+  /** A search query that filters the files in `directories`. It does not filter `fileIds`.
+   *  Null when there is no query or no directories. */
+  query: string | null;
 };
-export type SelectionSupport = { directories: boolean; files: boolean };
+/** `source` tells where a job finds the files in a directory: `disk` walks the filesystem
+ *  (SelectionWalker), `database` reads the scanned locations (DbSelectionWalker). Only a
+ *  `database` job accepts a query. */
+export type SelectionSupport = {
+  directories: boolean;
+  files: boolean;
+  source: 'disk' | 'database';
+};
 
 /** One file that the walker found. */
 export type SelectionEntry =
@@ -97,6 +108,7 @@ export function parseSelection(
   let directoriesRaw: unknown;
   let fileIdsRaw: unknown;
   let ignorePathsRaw: unknown;
+  let queryRaw: unknown;
   if (selection === undefined) {
     if (subpath !== undefined && (typeof subpath !== 'string' || !isSafeSubpath(subpath))) {
       throw new Error('subpath must be a relative path inside the library root');
@@ -115,6 +127,7 @@ export function parseSelection(
     directoriesRaw = record.directories ?? [];
     fileIdsRaw = record.fileIds ?? [];
     ignorePathsRaw = record.ignorePaths ?? [];
+    queryRaw = record.query ?? null;
 
     if (!isStringArray(directoriesRaw) || directoriesRaw.some((dir) => !isSafeSubpath(dir))) {
       throw new Error('selection.directories must be relative paths inside the library root');
@@ -124,6 +137,9 @@ export function parseSelection(
     }
     if (!isStringArray(ignorePathsRaw)) {
       throw new Error('selection.ignorePaths must be an array of strings');
+    }
+    if (queryRaw !== null && typeof queryRaw !== 'string') {
+      throw new Error('selection.query must be a string');
     }
   }
 
@@ -143,11 +159,65 @@ export function parseSelection(
   if (fileIds.length > 0 && !support.files) {
     throw new Error(`${jobLabel} does not support file selections`);
   }
-  return { directories, fileIds, ignorePaths: ignoreList };
+  //The query filters directory contents only, so without directories it has no effect.
+  const queryText = typeof queryRaw === 'string' ? queryRaw.trim() : '';
+  let query: string | null = null;
+  if (queryText !== '' && directories.length > 0) {
+    if (support.source !== 'database') {
+      throw new Error(`${jobLabel} does not support a query`);
+    }
+    try {
+      if (parseQuery(queryText).groupBys.length > 0) {
+        throw new SearchSyntaxError('group_by is not supported in a selection');
+      }
+    } catch (error) {
+      if (error instanceof SearchSyntaxError) {
+        throw new Error(`selection.query: ${error.message}`, { cause: error });
+      }
+      throw error;
+    }
+    query = queryText;
+  }
+  return { directories, fileIds, ignorePaths: ignoreList, query };
 }
 
 type PendingStat = { path: string; stat: ScanStats };
-type QueuedFile = { fileId: number; path: string };
+export type QueuedFile = { fileId: number; path: string };
+
+/** The normalized directories without the ones inside another directory of the list. */
+export function selectionRoots(directories: readonly string[]): string[] {
+  return directories.filter(
+    (dir, _, all) =>
+      !all.some((other) => other !== dir && (other === '.' || dir.startsWith(other + Path.sep))),
+  );
+}
+
+/** The first present location of each selected file, in selection order. A file with no
+ *  location in the library adds to `counters.notInLibrary`; a file with only missing
+ *  locations adds to `counters.missing`. */
+export function selectedFileLocations(
+  db: Db,
+  fileIds: readonly number[],
+  libraryId: number,
+  counters: { notInLibrary: number; missing: number },
+): QueuedFile[] {
+  const locations = fileOps.getLocationsInLibrary(db, fileIds, libraryId);
+  const queue: QueuedFile[] = [];
+  for (const fileId of fileIds) {
+    const fileLocations = locations.get(fileId);
+    if (!fileLocations || fileLocations.length === 0) {
+      counters.notInLibrary++;
+      continue;
+    }
+    const location = fileLocations.find((candidate) => candidate.missing === 0);
+    if (!location) {
+      counters.missing++;
+      continue;
+    }
+    queue.push({ fileId, path: location.path });
+  }
+  return queue;
+}
 
 /**
  * Incrementally walks the selected directories, then the selected file IDs. Each step does
@@ -182,10 +252,7 @@ export class SelectionWalker {
     this.rootPath = args.rootPath;
     this.selection = args.selection;
     this.fs = args.fs;
-    this.roots = args.selection.directories.filter(
-      (dir, _, all) =>
-        !all.some((other) => other !== dir && (other === '.' || dir.startsWith(other + Path.sep))),
-    );
+    this.roots = selectionRoots(args.selection.directories);
     this.stack = [...this.roots].reverse();
     this.isIgnored = makeIgnoreMatcher(args.selection.ignorePaths);
   }
@@ -240,25 +307,12 @@ export class SelectionWalker {
   }
 
   private loadFileQueue(): QueuedFile[] {
-    const locations = fileOps.getLocationsInLibrary(
+    this.fileQueue = selectedFileLocations(
       this.db,
       this.selection.fileIds,
       this.libraryId,
+      this.counters,
     );
-    this.fileQueue = [];
-    for (const fileId of this.selection.fileIds) {
-      const fileLocations = locations.get(fileId);
-      if (!fileLocations || fileLocations.length === 0) {
-        this.counters.notInLibrary++;
-        continue;
-      }
-      const location = fileLocations.find((candidate) => candidate.missing === 0);
-      if (!location) {
-        this.counters.missing++;
-        continue;
-      }
-      this.fileQueue.push({ fileId, path: location.path });
-    }
     return this.fileQueue;
   }
 }

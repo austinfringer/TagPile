@@ -16,6 +16,9 @@ export type PreviewSettings = {
  *  or the cleanup deletes previews that the same request just made. */
 export const DEFAULT_PREVIEW_CACHE_SIZE = 2000;
 
+/** Lowercase extensions that get an image preview. Folder tiles use only these files. */
+export const PREVIEWABLE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'webp'];
+
 export class PreviewService {
   private db: Database.Database;
   private settings: PreviewSettings;
@@ -51,7 +54,7 @@ export class PreviewService {
     let type: string;
     let is_original;
 
-    if (ext === 'png' || ext === 'jpeg' || ext === 'jpg' || ext === 'webp') {
+    if (PREVIEWABLE_EXTENSIONS.includes(ext)) {
       type = 'image';
 
       //Check to see if the image needs a preview, or if it's small enough to be used as-is

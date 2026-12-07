@@ -61,7 +61,7 @@ describe('AutoTagModule', () => {
   }) as typeof fetch;
 
   const fs = fakeFs({ 'b.png': 'y', 'a.png': 'x', 'notes.txt': 'z' }, ROOT);
-  const module = () => new AutoTagModule({ llmClient: createLlmClient(fetchFn), loadImage, fs });
+  const module = () => new AutoTagModule({ llmClient: createLlmClient(fetchFn), loadImage });
 
   const options = (extra: Partial<AutoTagOptions> = {}) => ({
     libraryId,
@@ -342,11 +342,28 @@ describe('AutoTagModule', () => {
   it('processes a selected file once even if a directory also holds it', async () => {
     const { finished } = run(
       options({
-        selection: { directories: ['.'], fileIds: [fileId('a.png')], ignorePaths: [] },
+        selection: {
+          directories: ['.'],
+          fileIds: [fileId('a.png')],
+          ignorePaths: [],
+          query: null,
+        },
       }),
     );
     await finished;
     expect(requests).toHaveLength(2);
+  });
+
+  it('reads directory contents from the database and filters them with the query', async () => {
+    fs.tree['unscanned.png'] = 'u';
+    taggingOps.tagFile(db, fileId('b.png'), cat, libraryId);
+    const { finished } = run(
+      options({ selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: 'cat' } }),
+    );
+    await finished;
+    delete fs.tree['unscanned.png'];
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.body.messages[1].content[0].text).toContain('"path": "b.png"');
   });
 });
 

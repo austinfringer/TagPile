@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FileSummary, LibrarySummary, TagSummary } from '../lib/api';
 import { clearPreviews } from '../lib/previews.svelte';
-import { clearSelection, selectionIds } from '../lib/selection.svelte';
+import { setQueryParam, queryParam } from '../lib/router.svelte';
+import { clearSelection, selectedDirectories, selectionIds } from '../lib/selection.svelte';
 import { clearTagStore } from '../lib/tagStore.svelte';
 import BrowsePage from './BrowsePage.svelte';
 
@@ -52,6 +53,8 @@ const FILES = [
   file(12, 'forest.png', 'image'),
 ];
 
+const FOLDER_FILE = file(10, 'alpine-lake.jpg', 'image');
+
 /** Stubs global fetch: one library, the tags, and three files for each search. */
 function stubFetch() {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -61,6 +64,37 @@ function stubFetch() {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === '/api/libraries') return json({ libraries: [PHOTOS] });
     if (url.startsWith('/api/libraries/3/tags')) return json({ total: TAGS.length, tags: TAGS });
+    if (url.startsWith('/api/libraries/3/folders/complete')) return json({ directories: [] });
+    if (url.startsWith('/api/libraries/3/folders')) {
+      const path = new URL(url, 'https://test').searchParams.get('path') ?? '';
+      const entries =
+        path === ''
+          ? [
+              {
+                kind: 'directory',
+                path: 'trips',
+                name: 'trips',
+                fileCount: 4,
+                missingCount: 0,
+                previewFileIds: [],
+                pinned: false,
+              },
+              {
+                kind: 'file',
+                locationId: 1,
+                path: FOLDER_FILE.name,
+                name: FOLDER_FILE.name,
+                missing: false,
+                file: FOLDER_FILE,
+              },
+            ]
+          : [];
+      return json({ path, total: entries.length, entries });
+    }
+    if (url.startsWith('/api/libraries/3/selection/resolve')) {
+      return json({ total: 4, files: [FOLDER_FILE] });
+    }
+    if (url.startsWith('/api/libraries/3/selection/batch')) return json({ fileCount: 4 });
     if (url.startsWith('/api/libraries/3/files/query')) {
       const { ids } = JSON.parse(String(init?.body)) as { ids: number[] };
       return json({
@@ -98,6 +132,14 @@ async function renderLoaded() {
   return fetched;
 }
 
+/** Renders the page in Folders mode (the stored mode). */
+function stubFetch2() {
+  localStorage.setItem('tagpile.viewMode', 'folders');
+  const fetched = stubFetch();
+  render(BrowsePage, { debounceMs: 1 });
+  return fetched;
+}
+
 describe('BrowsePage', () => {
   afterEach(() => {
     cleanup();
@@ -105,6 +147,7 @@ describe('BrowsePage', () => {
     clearPreviews();
     clearTagStore();
     localStorage.clear();
+    setQueryParam('path', null, { replace: true });
     vi.unstubAllGlobals();
   });
 
@@ -274,5 +317,82 @@ describe('BrowsePage', () => {
     await waitFor(() => expect(screen.getByText('alpine-lake.jpg')).toBeInTheDocument());
     expect(tile(/alpine-lake/)).toHaveClass('small');
     expect(screen.getByLabelText('Entries per page')).toHaveValue('48');
+  });
+
+  it('shows the Grid and Folders toggle under the search box', async () => {
+    await renderLoaded();
+    const grid = screen.getByRole('button', { name: 'Grid' });
+    expect(grid).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Folders' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(
+      searchInput().compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('toggles to Folders, sets ?path=, and toggles back', async () => {
+    await renderLoaded();
+    await fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+
+    expect(queryParam('path')).toBe('');
+    expect(localStorage.getItem('tagpile.viewMode')).toBe('folders');
+    expect(await screen.findByRole('button', { name: /trips/ })).toHaveAttribute(
+      'data-context',
+      'directory',
+    );
+    expect(await screen.findByText('2 entries')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Folder path' })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(queryParam('path')).toBeNull();
+    expect(localStorage.getItem('tagpile.viewMode')).toBe('grid');
+    await waitFor(() => expect(screen.getByText('3 files')).toBeInTheDocument());
+  });
+
+  it('starts in Folders mode from the stored mode or from ?path=', async () => {
+    localStorage.setItem('tagpile.viewMode', 'folders');
+    stubFetch();
+    render(BrowsePage, { debounceMs: 1 });
+    expect(await screen.findByRole('button', { name: /trips/ })).toBeInTheDocument();
+    expect(queryParam('path')).toBe('');
+  });
+
+  it('a double-click on a folder opens it and clears the selection', async () => {
+    const { calls } = stubFetch2();
+    await fireEvent.click(await screen.findByRole('button', { name: /trips/ }));
+    expect(selectedDirectories()).toEqual(['trips']);
+    await fireEvent.dblClick(screen.getByRole('button', { name: /trips/ }));
+
+    await waitFor(() => expect(queryParam('path')).toBe('trips'));
+    expect(selectedDirectories()).toEqual([]);
+    await waitFor(() =>
+      expect(calls.some((c) => c.url.includes('/folders?') && c.url.includes('path=trips'))).toBe(
+        true,
+      ),
+    );
+    expect(await screen.findByText('No files match.')).toBeInTheDocument();
+  });
+
+  it('Ctrl+A selects the folders and files of the page', async () => {
+    stubFetch2();
+    await screen.findByRole('button', { name: /trips/ });
+    await fireEvent.keyDown(window, { key: 'a', ctrlKey: true });
+    expect(selectedDirectories()).toEqual(['trips']);
+    expect(selectionIds()).toEqual([10]);
+  });
+
+  it('View selection with a folder selected resolves the files on the server', async () => {
+    const { calls } = stubFetch2();
+    await fireEvent.click(await screen.findByRole('button', { name: /trips/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'View selection' }));
+
+    expect(await screen.findByRole('dialog', { name: 'File viewer' })).toBeInTheDocument();
+    const resolve = calls.find((c) => c.url.includes('/selection/resolve'));
+    expect(JSON.parse(String(resolve?.init?.body))).toEqual({
+      selection: { directories: ['trips'] },
+      limit: 5000,
+    });
   });
 });
