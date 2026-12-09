@@ -27,7 +27,6 @@
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
   import PathBar from '../lib/folders/PathBar.svelte';
-  import ViewModeToggle from '../lib/folders/ViewModeToggle.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
   import {
     clearFolderContext,
@@ -339,8 +338,8 @@
     <section class="center">
       <div class="omnisearch">
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
-        <ViewModeToggle bind:mode={folders.mode} />
         <GridControls
+          bind:mode={folders.mode}
           bind:tileSize
           bind:pageSize
           page={folderMode ? folders.listing.page : files.page}
@@ -352,22 +351,21 @@
               ? null
               : files.pageCount}
           onPage={folderMode ? folders.listing.goToPage : files.goToPage}
-        />
-        {#if folderMode}
-          <div class="folder-bar">
-            <Button
-              label="Select page"
-              disabled={folders.entries.length === 0}
-              onclick={folders.selectPage}
-            />
+        >
+          {#if folderMode}
             {#if folders.listing.results !== null}
               <span class="readout">
                 {folders.listing.results.total}
                 {folders.listing.results.total === 1 ? 'entry' : 'entries'}
               </span>
             {/if}
-          </div>
-        {/if}
+            <Button
+              label="Select page"
+              disabled={folders.entries.length === 0}
+              onclick={folders.selectPage}
+            />
+          {/if}
+        </GridControls>
       </div>
       {#if folderMode}
         <PathBar
@@ -474,12 +472,6 @@
 
   .center > :global(.path-bar) {
     margin: 8px 16px 0;
-  }
-
-  .folder-bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
   }
 
   .readout {

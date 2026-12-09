@@ -212,23 +212,16 @@ describe('BrowsePage', () => {
     );
   });
 
-  it('the file type and sort controls edit the query', async () => {
+  it('the sort control edits the query', async () => {
     const { searches } = await renderLoaded();
 
-    await fireEvent.change(screen.getByLabelText('File type'), { target: { value: 'image' } });
-    expect(searchInput()).toHaveValue('type:image');
-
     await fireEvent.change(screen.getByLabelText('Sort'), { target: { value: '-size' } });
-    expect(searchInput()).toHaveValue('type:image sort:-size');
-    await waitFor(() => expect(searches()).toContain('type:image sort:-size'));
+    expect(searchInput()).toHaveValue('sort:-size');
+    await waitFor(() => expect(searches()).toContain('sort:-size'));
 
-    await fireEvent.change(screen.getByLabelText('File type'), { target: { value: 'video' } });
-    expect(searchInput()).toHaveValue('type:video sort:-size');
-
-    // The controls show a query that the user typed.
+    // The control shows a query that the user typed.
     await fireEvent.input(searchInput(), { target: { value: 'Moody sort:created_at' } });
     await waitFor(() => expect(screen.getByLabelText('Sort')).toHaveValue('created_at'));
-    expect(screen.getByLabelText('File type')).toHaveValue('');
   });
 
   it('selects one file, a range, and the page', async () => {

@@ -8,19 +8,10 @@
     type LibrarySummary,
     type TagSummary,
   } from '../lib/api';
-  import {
-    quoteTagName,
-    setSort,
-    setType,
-    sortOf,
-    termMarks,
-    toggleTag,
-    typeOf,
-  } from '../lib/browse/query';
+  import { quoteTagName, setSort, sortOf, termMarks, toggleTag } from '../lib/browse/query';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
   import PathBar from '../lib/folders/PathBar.svelte';
-  import ViewModeToggle from '../lib/folders/ViewModeToggle.svelte';
   import SlideshowViewer from '../lib/browse/SlideshowViewer.svelte';
   import {
     clearFolderContext,
@@ -210,14 +201,6 @@
   const marks = $derived(termMarks(searchDraft));
   const markOf = (tag: TagSummary) => marks.get(quoteTagName(tag.name));
 
-  const FILE_TYPES = [
-    { value: 'image', label: 'Images' },
-    { value: 'video', label: 'Videos' },
-    { value: 'audio', label: 'Audio' },
-    { value: 'text', label: 'Text' },
-    { value: 'document', label: 'Documents' },
-    { value: 'archive', label: 'Archives' },
-  ];
   const SORTS = [
     { value: '-modified_at', label: 'Newest change first' },
     { value: 'modified_at', label: 'Oldest change first' },
@@ -227,7 +210,6 @@
     { value: 'size', label: 'Smallest first' },
   ];
 
-  const fileType = $derived(typeOf(searchDraft));
   const sort = $derived(sortOf(searchDraft));
 
   // ---- Selection and the viewer ----
@@ -326,8 +308,8 @@
     <section class="center">
       <div class="omnisearch">
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
-        <ViewModeToggle bind:mode={folders.mode} />
         <GridControls
+          bind:mode={folders.mode}
           bind:tileSize
           bind:pageSize
           page={folderMode ? folders.listing.page : files.page}
@@ -339,23 +321,7 @@
               ? null
               : files.pageCount}
           onPage={folderMode ? folders.listing.goToPage : files.goToPage}
-        />
-        <div class="browse-bar">
-          <label class="field">
-            <span class="label">File type</span>
-            <select
-              value={fileType}
-              onchange={(event) => setQuery(setType(searchDraft, event.currentTarget.value))}
-            >
-              <option value="">All</option>
-              {#each FILE_TYPES as option (option.value)}
-                <option value={option.value}>{option.label}</option>
-              {/each}
-              {#if fileType && !FILE_TYPES.some((option) => option.value === fileType)}
-                <option value={fileType}>{fileType}</option>
-              {/if}
-            </select>
-          </label>
+        >
           <label class="field">
             <span class="label">Sort</span>
             <select
@@ -381,28 +347,26 @@
               {files.results.total === 1 ? 'file' : 'files'}
             </span>
           {/if}
-          <div class="selection">
-            {#if selectionCount() > 0}
-              <span class="readout selected">{selectionCount()} selected</span>
-            {/if}
-            <Button
-              label="Select page"
-              disabled={folderMode ? folders.entries.length === 0 : pageFiles.length === 0}
-              onclick={selectPage}
-            />
-            <Button
-              label="Clear selection"
-              disabled={selectionCount() === 0}
-              onclick={clearSelection}
-            />
-            <Button
-              accent
-              label={selectionCount() > 0 ? 'View selection' : 'View page'}
-              disabled={selectionCount() === 0 && pageFiles.length === 0}
-              onclick={() => void view()}
-            />
-          </div>
-        </div>
+          {#if selectionCount() > 0}
+            <span class="readout selected">{selectionCount()} selected</span>
+          {/if}
+          <Button
+            label="Select page"
+            disabled={folderMode ? folders.entries.length === 0 : pageFiles.length === 0}
+            onclick={selectPage}
+          />
+          <Button
+            label="Clear selection"
+            disabled={selectionCount() === 0}
+            onclick={clearSelection}
+          />
+          <Button
+            accent
+            label={selectionCount() > 0 ? 'View selection' : 'View page'}
+            disabled={selectionCount() === 0 && pageFiles.length === 0}
+            onclick={() => void view()}
+          />
+        </GridControls>
       </div>
       {#if folderMode}
         <PathBar
@@ -515,13 +479,6 @@
     background: $color-sidebar-bg;
   }
 
-  .browse-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 16px;
-  }
-
   .field {
     display: flex;
     align-items: center;
@@ -550,13 +507,6 @@
     &.selected {
       color: $color-jobs-accent;
     }
-  }
-
-  .selection {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
   }
 
   .center > :global(.path-bar) {
