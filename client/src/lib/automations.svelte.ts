@@ -4,13 +4,13 @@ let libraryId = $state<number | null>(null);
 let list = $state<AutomationSummary[] | null>(null);
 let request = 0;
 
-/** File-accepting automations of the active library; null while loading. */
-export function fileAutomations(): AutomationSummary[] | null {
+/** Automations that accept a selection (files or folders) of the active library; null while loading. */
+export function selectionAutomations(): AutomationSummary[] | null {
   return list;
 }
 
 /** Loads the list for `id`. A newer call wins; older replies are dropped. An error gives []. */
-export async function loadFileAutomations(
+export async function loadSelectionAutomations(
   id: number | null,
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
@@ -20,7 +20,7 @@ export async function loadFileAutomations(
   if (id === null) return;
   let result: AutomationSummary[];
   try {
-    result = await fetchAutomations({ libraryId: id, acceptsFiles: true }, fetchFn);
+    result = await fetchAutomations({ libraryId: id, acceptsSelection: true }, fetchFn);
   } catch {
     result = [];
   }
@@ -28,6 +28,6 @@ export async function loadFileAutomations(
 }
 
 /** Loads the list again for the current library (after a save or a delete). */
-export function refreshFileAutomations(): Promise<void> {
-  return loadFileAutomations(libraryId);
+export function refreshSelectionAutomations(): Promise<void> {
+  return loadSelectionAutomations(libraryId);
 }

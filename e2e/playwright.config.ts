@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
@@ -18,6 +18,18 @@ const LIBRARY_ROOT =
 if (!process.env.E2E_LIBRARY_ROOT) {
   writeFileSync(join(LIBRARY_ROOT, 'note.txt'), 'hello');
   writeFileSync(join(LIBRARY_ROOT, 'note.txt.json'), JSON.stringify({ tags: ['e2e-auto'] }));
+  // A subfolder with 2 different 1x1 PNG files, for the folder view test.
+  mkdirSync(join(LIBRARY_ROOT, 'photos'));
+  const png = (rgb: string) =>
+    Buffer.from(`iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42${rgb}`, 'base64');
+  writeFileSync(
+    join(LIBRARY_ROOT, 'photos', 'a.png'),
+    png('mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='),
+  );
+  writeFileSync(
+    join(LIBRARY_ROOT, 'photos', 'b.png'),
+    png('NgYGD4DwABBAEAcCBlCgAAAABJRU5ErkJggg=='),
+  );
   process.env.E2E_LIBRARY_ROOT = LIBRARY_ROOT;
 }
 process.env.E2E_BASE_URL = BASE_URL;

@@ -8,17 +8,17 @@
     type LibrarySummary,
     type TagSummary,
   } from '../lib/api';
-  import {
-    quoteTagName,
-    setSort,
-    setType,
-    sortOf,
-    termMarks,
-    toggleTag,
-    typeOf,
-  } from '../lib/browse/query';
+  import { quoteTagName, setSort, sortOf, termMarks, toggleTag } from '../lib/browse/query';
+  import { createFolderMode } from '../lib/folders/folderMode.svelte';
+  import FolderView from '../lib/folders/FolderView.svelte';
+  import PathBar from '../lib/folders/PathBar.svelte';
   import SlideshowViewer from '../lib/browse/SlideshowViewer.svelte';
-  import { relationshipStamp, setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
+  import {
+    clearFolderContext,
+    relationshipStamp,
+    setActiveLibraryId,
+    setFolderContext,
+  } from '../lib/contextmenu/contextmenu.svelte';
   import { createFileSearch } from '../lib/fileSearch.svelte';
   import {
     addToSelection,
@@ -26,6 +26,7 @@
     isSelected,
     mostRecentSelection,
     select,
+    selectedDirectories,
     selectionCount,
     selectionIds,
   } from '../lib/selection.svelte';
@@ -74,6 +75,7 @@
     previousLibraryId = library.library_id;
     tags = null;
     files.reset();
+    folders.reset();
     knownFiles.clear();
   });
 
@@ -164,24 +166,42 @@
     libraryId: () => library?.library_id ?? null,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    enabled: () => folders.mode === 'grid',
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },
   });
 
-  const pageFiles = $derived(files.results?.files ?? []);
+  const folders = createFolderMode({
+    libraryId: () => library?.library_id ?? null,
+    query: () => searchQuery,
+    pageSize: () => pageSize,
+    onFiles: (loaded) => {
+      for (const file of loaded) knownFiles.set(file.fileId, file);
+    },
+  });
+
+  const folderMode = $derived(folders.mode === 'folders');
+
+  // The context menu reads the folder view through this module state.
+  $effect(() => {
+    const lib = library;
+    if (!folderMode || !lib) return;
+    setFolderContext({
+      libraryId: lib.library_id,
+      path: folders.path,
+      query: searchQuery,
+      canTag: lib.permissions.canTagFiles,
+      navigate: folders.navigate,
+      refresh: folders.refresh,
+    });
+    return clearFolderContext;
+  });
+  const pageFiles = $derived(folderMode ? folders.pageFiles : (files.results?.files ?? []));
 
   const marks = $derived(termMarks(searchDraft));
   const markOf = (tag: TagSummary) => marks.get(quoteTagName(tag.name));
 
-  const FILE_TYPES = [
-    { value: 'image', label: 'Images' },
-    { value: 'video', label: 'Videos' },
-    { value: 'audio', label: 'Audio' },
-    { value: 'text', label: 'Text' },
-    { value: 'document', label: 'Documents' },
-    { value: 'archive', label: 'Archives' },
-  ];
   const SORTS = [
     { value: '-modified_at', label: 'Newest change first' },
     { value: 'modified_at', label: 'Oldest change first' },
@@ -191,7 +211,6 @@
     { value: 'size', label: 'Smallest first' },
   ];
 
-  const fileType = $derived(typeOf(searchDraft));
   const sort = $derived(sortOf(searchDraft));
 
   // ---- Selection and the viewer ----
@@ -215,12 +234,13 @@
   }
 
   function selectPage() {
-    addToSelection(pageFiles.map((f) => f.fileId));
+    if (folderMode) folders.selectPage();
+    else addToSelection(pageFiles.map((f) => f.fileId));
   }
 
   /** Opens the viewer on the files of the current page. */
   function viewPage(fileId?: number) {
-    const fileIds = pageFiles.map((f) => f.fileId);
+    const fileIds = pageFiles.map((f) => f.fileId).filter((id, i, all) => all.indexOf(id) === i);
     if (fileIds.length === 0) return;
     viewer = {
       fileIds,
@@ -229,7 +249,13 @@
   }
 
   /** Opens the viewer on the selection, or on the page when no file is selected. */
-  function view() {
+  async function view() {
+    if (folderMode && selectedDirectories().length > 0) {
+      // Folders in the selection: the server lists their files.
+      const fileIds = await folders.resolveFileIds();
+      if (fileIds.length > 0) viewer = { fileIds, startIndex: 0 };
+      return;
+    }
     const ids = selectionIds();
     if (ids.length > 0) viewer = { fileIds: [...ids], startIndex: 0 };
     else viewPage();
@@ -284,28 +310,19 @@
       <div class="omnisearch">
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
         <GridControls
+          bind:mode={folders.mode}
           bind:tileSize
           bind:pageSize
-          page={files.page}
-          pageCount={files.results === null ? null : files.pageCount}
-          onPage={files.goToPage}
-        />
-        <div class="browse-bar">
-          <label class="field">
-            <span class="label">File type</span>
-            <select
-              value={fileType}
-              onchange={(event) => setQuery(setType(searchDraft, event.currentTarget.value))}
-            >
-              <option value="">All</option>
-              {#each FILE_TYPES as option (option.value)}
-                <option value={option.value}>{option.label}</option>
-              {/each}
-              {#if fileType && !FILE_TYPES.some((option) => option.value === fileType)}
-                <option value={fileType}>{fileType}</option>
-              {/if}
-            </select>
-          </label>
+          page={folderMode ? folders.listing.page : files.page}
+          pageCount={folderMode
+            ? folders.listing.results === null
+              ? null
+              : folders.listing.pageCount
+            : files.results === null
+              ? null
+              : files.pageCount}
+          onPage={folderMode ? folders.listing.goToPage : files.goToPage}
+        >
           <label class="field">
             <span class="label">Sort</span>
             <select
@@ -318,32 +335,63 @@
               {/each}
             </select>
           </label>
-          {#if files.results !== null}
+          {#if folderMode}
+            {#if folders.listing.results !== null}
+              <span class="readout">
+                {folders.listing.results.total}
+                {folders.listing.results.total === 1 ? 'entry' : 'entries'}
+              </span>
+            {/if}
+          {:else if files.results !== null}
             <span class="readout">
               {files.results.total}
               {files.results.total === 1 ? 'file' : 'files'}
             </span>
           {/if}
-          <div class="selection">
-            {#if selectionCount() > 0}
-              <span class="readout selected">{selectionCount()} selected</span>
-            {/if}
-            <Button label="Select page" disabled={pageFiles.length === 0} onclick={selectPage} />
-            <Button
-              label="Clear selection"
-              disabled={selectionCount() === 0}
-              onclick={clearSelection}
-            />
-            <Button
-              accent
-              label={selectionCount() > 0 ? 'View selection' : 'View page'}
-              disabled={selectionCount() === 0 && pageFiles.length === 0}
-              onclick={view}
-            />
-          </div>
-        </div>
+          {#if selectionCount() > 0}
+            <span class="readout selected">{selectionCount()} selected</span>
+          {/if}
+          <Button
+            label="Select page"
+            disabled={folderMode ? folders.entries.length === 0 : pageFiles.length === 0}
+            onclick={selectPage}
+          />
+          <Button
+            label="Clear selection"
+            disabled={selectionCount() === 0}
+            onclick={clearSelection}
+          />
+          <Button
+            accent
+            label={selectionCount() > 0 ? 'View selection' : 'View page'}
+            disabled={selectionCount() === 0 && pageFiles.length === 0}
+            onclick={() => void view()}
+          />
+        </GridControls>
       </div>
-      {#if files.error && files.results === null}
+      {#if folderMode}
+        <PathBar
+          rootLabel={library.name}
+          path={folders.path}
+          libraryId={library.library_id}
+          onNavigate={folders.navigate}
+        />
+        {#if folders.listing.error && folders.listing.results === null}
+          <p class="error">{folders.listing.error}</p>
+        {:else if folders.listing.results === null}
+          <p class="placeholder">Loading folder…</p>
+        {:else}
+          {#if folders.listing.error}
+            <p class="error">{folders.listing.error}</p>
+          {/if}
+          <FolderView
+            entries={folders.entries}
+            {tileSize}
+            onNavigate={folders.navigate}
+            onOpenFile={viewPage}
+          />
+        {/if}
+      {:else if files.error && files.results === null}
         <p class="error">{files.error}</p>
       {:else if files.results === null}
         <p class="placeholder">Loading files…</p>
@@ -432,13 +480,6 @@
     background: $color-sidebar-bg;
   }
 
-  .browse-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 16px;
-  }
-
   .field {
     display: flex;
     align-items: center;
@@ -469,11 +510,8 @@
     }
   }
 
-  .selection {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
+  .center > :global(.path-bar) {
+    margin: 8px 16px 0;
   }
 
   .grid {

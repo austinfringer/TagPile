@@ -317,4 +317,30 @@ export const migrations: Migration[] = [
         REFERENCES automations (id) ON DELETE SET NULL;
     `,
   },
+  {
+    name: '0003_folder_previews',
+    sql: `
+      -- Files a user pinned as the preview of a folder. path is root-relative in the stored
+      -- form (Path.sep), '' for the library root. Pins replace the default previews.
+      CREATE TABLE folder_previews (
+        library_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        file_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (library_id, path, file_id),
+        FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE,
+        FOREIGN KEY (file_id) REFERENCES files (file_id) ON DELETE CASCADE
+      );
+    `,
+  },
+  {
+    name: '0004_location_indexes',
+    sql: `
+      -- Covering index for the folder view: counts, missing sums and preview scans read it
+      -- without a lookup in the locations table.
+      CREATE INDEX idx_locations_folder ON locations (library_id, path, missing, extension);
+      -- Counts the files of a library and checks that a file has a location in it.
+      CREATE INDEX idx_locations_library_file ON locations (library_id, file_id);
+    `,
+  },
 ];

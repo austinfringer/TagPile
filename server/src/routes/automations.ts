@@ -37,6 +37,8 @@ export interface AutomationSummary {
   updatedAt: string;
   acceptsFiles: boolean;
   acceptsDirectories: boolean;
+  /** True when a run accepts `query` (the job reads directories from the database). */
+  acceptsQuery: boolean;
   canEdit: boolean;
 }
 
@@ -71,7 +73,7 @@ function parseSavedSelection(raw: unknown): SavedAutomationSelection | null {
     try {
       const parsed = parseSelection(
         { selection: { directories: directoriesRaw, ignorePaths: ignorePathsRaw } },
-        { directories: true, files: false },
+        { directories: true, files: false, source: 'disk' },
         'Automation',
       );
       return { directories: parsed.directories, ignorePaths: parsed.ignorePaths };
@@ -145,6 +147,7 @@ export function automationsRouter({ db, jobManager }: AutomationDeps) {
       updatedAt: record.updated_at,
       acceptsFiles: support?.files ?? false,
       acceptsDirectories: support?.directories ?? false,
+      acceptsQuery: (support?.directories ?? false) && support?.source === 'database',
       canEdit: admin,
     };
   }
@@ -210,6 +213,11 @@ export function automationsRouter({ db, jobManager }: AutomationDeps) {
         .map((record) => present(record, admin));
       if (req.query.acceptsFiles === '1') {
         automations = automations.filter((automation) => automation.acceptsFiles);
+      }
+      if (req.query.acceptsSelection === '1') {
+        automations = automations.filter(
+          (automation) => automation.acceptsFiles || automation.acceptsDirectories,
+        );
       }
       res.status(200).json({ automations });
     } catch (error) {
@@ -299,8 +307,8 @@ export function automationsRouter({ db, jobManager }: AutomationDeps) {
         ? (JSON.parse(record.selection) as SavedAutomationSelection)
         : null;
       const body = isObject(req.body) ? req.body : {};
-      const { fileIds, directories } = body;
-      const selection =
+      const { fileIds, directories, query } = body;
+      const base =
         fileIds !== undefined || directories !== undefined
           ? {
               directories: directories ?? [],
@@ -310,6 +318,8 @@ export function automationsRouter({ db, jobManager }: AutomationDeps) {
           : saved && saved.directories.length > 0
             ? { ...saved, fileIds: [] }
             : null;
+      //parseSelection checks the query, and rejects it for a job that reads the disk.
+      const selection = base && query !== undefined ? { ...base, query } : base;
       if (!selection) {
         return res.status(400).json({ error: 'This automation needs a selection' });
       }

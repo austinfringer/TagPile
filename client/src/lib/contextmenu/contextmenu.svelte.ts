@@ -1,7 +1,14 @@
-import { fetchLibraries, removeTag, runAutomation, type AutomationSummary } from '../api';
-import { loadFileAutomations, fileAutomations } from '../automations.svelte';
+import {
+  fetchLibraries,
+  removeTag,
+  runAutomation,
+  setFolderPreviews,
+  type AutomationSummary,
+  type ClientSelection,
+} from '../api';
+import { loadSelectionAutomations, selectionAutomations } from '../automations.svelte';
 import { currentPath, navigate } from '../router.svelte';
-import { selectionIds } from '../selection.svelte';
+import { clientSelection, selectionIds } from '../selection.svelte';
 import { clearTagStore } from '../tagStore.svelte';
 import { showToast } from '../toast.svelte';
 
@@ -21,7 +28,7 @@ export function setActiveLibraryId(libraryId: number | null): void {
   }
   const changed = activeLibrary !== libraryId;
   activeLibrary = libraryId;
-  if (changed) void loadFileAutomations(libraryId);
+  if (changed) void loadSelectionAutomations(libraryId);
 }
 
 export function relationshipStamp(): number {
@@ -39,7 +46,7 @@ export async function resolveLibraryId(explicit?: number | null): Promise<number
   const first = libs[0];
   if (!first) throw new Error('No library selected');
   activeLibrary = first.library_id;
-  void loadFileAutomations(first.library_id);
+  void loadSelectionAutomations(first.library_id);
   return first.library_id;
 }
 
@@ -57,6 +64,33 @@ export async function deleteRelationship(
   }
 }
 
+/** The folder view the page shows, or null in grid mode. The page sets it in folders mode
+ *  and clears it on mode exit and destroy. */
+export interface FolderContext {
+  libraryId: number;
+  /** The folder on show (API path form, '' for the root). */
+  path: string;
+  /** The search query that filters folder contents. */
+  query: string;
+  canTag: boolean;
+  navigate(path: string): void;
+  refresh(): void;
+}
+
+let folderContext: FolderContext | null = null;
+
+export function getFolderContext(): FolderContext | null {
+  return folderContext;
+}
+
+export function setFolderContext(context: FolderContext): void {
+  folderContext = context;
+}
+
+export function clearFolderContext(): void {
+  folderContext = null;
+}
+
 /** One clickable row in the context menu. */
 export interface ContextMenuItem {
   label: string;
@@ -72,6 +106,7 @@ export type ContextMenuEntry = ContextMenuItem | 'separator';
 export type ContextTarget =
   | { kind: 'tag'; tagId: number; tagName: string; attachedFileId: number | null }
   | { kind: 'file'; fileId: number; fileName: string }
+  | { kind: 'directory'; path: string; name: string }
   | { kind: 'generic' };
 
 interface MenuState {
@@ -132,6 +167,11 @@ export function contextTargetFrom(target: EventTarget | null): ContextTarget {
     if (Number.isNaN(fileId)) return { kind: 'generic' };
     return { kind: 'file', fileId, fileName: el.dataset.fileName ?? `#${fileId}` };
   }
+  if (el.dataset.context === 'directory') {
+    const path = el.dataset.directoryPath;
+    if (path === undefined) return { kind: 'generic' };
+    return { kind: 'directory', path, name: el.dataset.directoryName ?? path };
+  }
   return { kind: 'generic' };
 }
 
@@ -170,13 +210,30 @@ function selectAll(): void {
   else window.getSelection()?.selectAllChildren(document.body);
 }
 
-async function runOnFiles(a: AutomationSummary, fileIds: number[]) {
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Names what the selection holds, for the toast. */
+function describeSelection(selection: ClientSelection, currentFolder: boolean): string {
+  if (currentFolder) return 'the current folder';
+  const parts: string[] = [];
+  if (selection.fileIds?.length) parts.push(plural(selection.fileIds.length, 'file'));
+  if (selection.directories?.length) parts.push(plural(selection.directories.length, 'folder'));
+  return parts.join(' and ');
+}
+
+async function runOnSelection(
+  a: AutomationSummary,
+  selection: ClientSelection,
+  currentFolder: boolean,
+) {
+  // `query` filters directory contents for a job that reads the database only.
+  const body = { ...selection };
+  if (!a.acceptsQuery) delete body.query;
   try {
-    await runAutomation(a.id, { fileIds });
-    showToast(
-      `Queued ${a.name} on ${fileIds.length} file${fileIds.length === 1 ? '' : 's'}`,
-      'success',
-    );
+    await runAutomation(a.id, body);
+    showToast(`Queued ${a.name} on ${describeSelection(selection, currentFolder)}`, 'success');
   } catch (e) {
     showToast(e instanceof Error ? e.message : String(e), 'error');
   }
@@ -186,19 +243,42 @@ async function runOnFiles(a: AutomationSummary, fileIds: number[]) {
 export function automationsEntry(): ContextMenuItem | null {
   const path = currentPath();
   if (activeLibrary === null || (path !== '/' && path !== '/tag')) return null;
-  const automations = fileAutomations();
+  const automations = selectionAutomations();
   if (automations !== null && automations.length === 0) return null;
-  const fileIds = [...selectionIds()];
+  const folder = folderContext;
+  let selection = clientSelection(folder?.query ?? '');
+  let currentFolder = false;
+  if (folder && !selection.fileIds && !selection.directories) {
+    selection = { directories: [folder.path] };
+    currentFolder = true;
+  }
+  const empty = !selection.fileIds && !selection.directories;
   const noop = () => {};
   return {
     label: 'Automations',
-    disabled: fileIds.length === 0,
+    disabled: empty,
     onSelect: noop,
     children:
       automations === null
         ? [{ label: 'Loading…', disabled: true, onSelect: noop }]
-        : automations.map((a) => ({ label: a.name, onSelect: () => void runOnFiles(a, fileIds) })),
+        : automations.map((a) => ({
+            label: a.name,
+            disabled:
+              (selection.fileIds !== undefined && !a.acceptsFiles) ||
+              (selection.directories !== undefined && !a.acceptsDirectories),
+            onSelect: () => void runOnSelection(a, selection, currentFolder),
+          })),
   };
+}
+
+async function setPreview(context: FolderContext, fileIds: number[]) {
+  try {
+    await setFolderPreviews(context.libraryId, context.path, fileIds);
+    showToast(`Set ${plural(fileIds.length, 'file')} as the folder preview`, 'success');
+    context.refresh();
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : String(e), 'error');
+  }
 }
 
 /** The full entry list for a target: context-specific rows, a separator, then the
@@ -230,6 +310,21 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
     specific.push({ label: 'View Tag', onSelect: () => navigate(`/tags/${tagId}`) });
   } else if (target.kind === 'file') {
     specific.push({ label: 'View File', onSelect: () => navigate(`/files/${target.fileId}`) });
+    const context = folderContext;
+    if (context?.canTag) {
+      const selected = selectionIds();
+      const ids = selected.length > 0 ? [...selected] : [target.fileId];
+      specific.push({
+        label: 'Set to folder preview',
+        onSelect: () => void setPreview(context, ids),
+      });
+    }
+  } else if (target.kind === 'directory') {
+    const context = folderContext;
+    specific.push({
+      label: 'Open folder',
+      onSelect: () => (context ? context.navigate(target.path) : undefined),
+    });
   }
   if (automations) specific.push(automations);
   const global: ContextMenuItem[] = [

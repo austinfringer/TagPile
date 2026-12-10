@@ -50,8 +50,12 @@ function selectionModule(name: string, support: SelectionSupport): JobModule<unk
 describe('automation routes', () => {
   const db = createTestDb();
   const jobManager = new JobManager(db);
-  jobManager.registerModule(selectionModule('json-import', { directories: true, files: true }));
-  jobManager.registerModule(selectionModule('library-scan', { directories: true, files: false }));
+  jobManager.registerModule(
+    selectionModule('json-import', { directories: true, files: true, source: 'database' }),
+  );
+  jobManager.registerModule(
+    selectionModule('library-scan', { directories: true, files: false, source: 'disk' }),
+  );
   const { app } = createTestApp(db, {
     jobManager,
     previewService: new PreviewService(openDatabase(':memory:')),
@@ -161,6 +165,7 @@ describe('automation routes', () => {
         createdBy: admin.id,
         acceptsFiles: true,
         acceptsDirectories: true,
+        acceptsQuery: true,
         canEdit: true,
       });
       const record = getAutomation(db, res.body.automation.id)!;
@@ -312,6 +317,15 @@ describe('automation routes', () => {
       expect(filesOnly.body.automations.map((a: AutomationSummary) => a.name)).toEqual([
         'Import files',
       ]);
+
+      const anySelection = await request(app)
+        .get('/api/automations?acceptsSelection=1')
+        .set('Cookie', adminCookie);
+      const summaries = anySelection.body.automations as AutomationSummary[];
+      expect(summaries.map((a) => [a.name, a.acceptsQuery]).sort()).toEqual([
+        ['Import files', true],
+        ['Scan library', false],
+      ]);
     });
   });
 
@@ -420,6 +434,7 @@ describe('automation routes', () => {
         directories: ['sub'],
         fileIds: [],
         ignorePaths: ['*.tmp'],
+        query: null,
       });
     });
 
@@ -435,7 +450,28 @@ describe('automation routes', () => {
         directories: [],
         fileIds: [42],
         ignorePaths: ['*.tmp'],
+        query: null,
       });
+    });
+
+    it('passes the query of the run to the job', async () => {
+      const automation = await createViaApi();
+      const res = await runAutomation(automation.id, { directories: ['sub'], query: ' cat ' });
+      expect(res.status).toBe(201);
+      const job = await jobSummary(res.body.id);
+      expect(job.options.selection).toEqual({
+        directories: ['sub'],
+        fileIds: [],
+        ignorePaths: ['*.tmp'],
+        query: 'cat',
+      });
+    });
+
+    it('rejects a query for a job that reads the disk', async () => {
+      const automation = await createViaApi({ name: 'Scan', jobType: 'library-scan' });
+      const res = await runAutomation(automation.id, { directories: ['sub'], query: 'cat' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('does not support a query');
     });
 
     it('requires a selection when the automation has no default', async () => {
@@ -457,6 +493,7 @@ describe('automation routes', () => {
         directories: [],
         fileIds: [7],
         ignorePaths: ['*.tmp'],
+        query: null,
       });
     });
 

@@ -1,0 +1,120 @@
+import Path from 'node:path';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createFile, createLocation } from '../db/file_operations.ts';
+import * as libOps from '../db/library_operations.ts';
+import * as tagOps from '../db/tagging_operations.ts';
+import { createTestApp, loginTestUser } from '../test/helpers.ts';
+
+describe('library selection routes', () => {
+  const { app, db } = createTestApp();
+  let alice: string;
+  let carol: string; //viewer
+  let libA: number;
+  let ids: Record<string, number>;
+  let cat: number;
+  let dog: number;
+  let foreign: number;
+
+  const post = (path: string, body: object, cookie = alice) =>
+    request(app).post(`/api/libraries/${libA}${path}`).set('Cookie', cookie).send(body);
+  const hasTag = (fileId: number, tagId: number) =>
+    tagOps
+      .getFileInstances(db, [fileId], libA)
+      .get(fileId)
+      ?.some((i) => i.tagId === tagId) ?? false;
+
+  beforeAll(async () => {
+    const a = await loginTestUser(app, db);
+    const c = await loginTestUser(app, db, { username: 'carol', email: 'carol@example.com' });
+    alice = a.cookie;
+    carol = c.cookie;
+    libA = libOps.createLibrary(db, 'A', '/data/a');
+    const libB = libOps.createLibrary(db, 'B', '/data/b');
+    libOps.addMember(db, libA, a.user.id, 'owner');
+    libOps.addMember(db, libA, c.user.id, 'viewer');
+    ids = {};
+    for (const api of ['p/a.png', 'p/b.png', 'q/c.png']) {
+      const id = createFile(db, `h-${api}`, 1);
+      createLocation(db, Path.join(...api.split('/')), libA, id);
+      ids[api] = id;
+    }
+    cat = tagOps.createTag(db, { alias: 'cat', libraryId: libA });
+    tagOps.tagFile(db, ids['p/a.png']!, cat, libA);
+    foreign = tagOps.createTag(db, { alias: 'x', libraryId: libB });
+    dog = tagOps.createTag(db, { alias: 'dog', libraryId: libA });
+  });
+  afterAll(() => db.close());
+
+  describe('POST /selection/resolve', () => {
+    it('counts and lists the files of a folder', async () => {
+      const res = await post('/selection/resolve', {
+        selection: { directories: ['p'] },
+        limit: 1,
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(2);
+      expect(res.body.files).toHaveLength(1);
+      expect(res.body.files[0].fileId).toBe(ids['p/a.png']);
+    });
+
+    it('applies the query to folders only and accepts the root as ""', async () => {
+      const res = await post('/selection/resolve', {
+        selection: { directories: [''], fileIds: [ids['q/c.png']], query: 'cat' },
+        limit: 0,
+      });
+      expect(res.body).toEqual({ total: 2, files: [] });
+    });
+
+    it('rejects bad input', async () => {
+      const bad = async (body: object) => (await post('/selection/resolve', body)).status;
+      expect(await bad({ selection: { directories: ['../x'] }, limit: 1 })).toBe(400);
+      expect(await bad({ selection: { directories: ['p'] }, limit: 5001 })).toBe(400);
+      expect(await bad({ selection: { directories: ['p'] } })).toBe(400);
+      expect(await bad({ selection: {}, limit: 1 })).toBe(400);
+      expect(await bad({ selection: { directories: ['p'], query: '(' }, limit: 1 })).toBe(400);
+    });
+
+    it('lets a viewer read', async () => {
+      const res = await post(
+        '/selection/resolve',
+        { selection: { fileIds: [1] }, limit: 0 },
+        carol,
+      );
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('POST /selection/batch', () => {
+    it('tags and untags a selection in one call', async () => {
+      const res = await post('/selection/batch', {
+        selection: { directories: ['p'] },
+        ops: [{ op: 'tag', tagId: dog }],
+      });
+      expect(res.body).toEqual({ fileCount: 2 });
+      expect(hasTag(ids['p/a.png']!, dog)).toBe(true);
+      expect(hasTag(ids['p/b.png']!, dog)).toBe(true);
+      const undo = await post('/selection/batch', {
+        selection: { directories: ['p'], query: 'cat' },
+        ops: [{ op: 'untag', tagId: dog }],
+      });
+      expect(undo.body).toEqual({ fileCount: 1 });
+      expect(hasTag(ids['p/a.png']!, dog)).toBe(false);
+      expect(hasTag(ids['p/b.png']!, dog)).toBe(true);
+    });
+
+    it('rejects other ops, foreign tags and viewers', async () => {
+      const selection = { directories: ['p'] };
+      const addValue = { op: 'addValue', tagId: dog, value: { kind: 'text', text: 'x' } };
+      expect((await post('/selection/batch', { selection, ops: [addValue] })).status).toBe(400);
+      expect(
+        (await post('/selection/batch', { selection, ops: [{ op: 'tag', tagId: foreign }] }))
+          .status,
+      ).toBe(404);
+      expect(
+        (await post('/selection/batch', { selection, ops: [{ op: 'tag', tagId: dog }] }, carol))
+          .status,
+      ).toBe(403);
+    });
+  });
+});

@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibrarySummary, QueriedFile, TagSummary } from '../lib/api';
 import { clearPreviews } from '../lib/previews.svelte';
-import { clearSelection } from '../lib/selection.svelte';
+import { setQueryParam, queryParam } from '../lib/router.svelte';
+import { clearSelection, selectedDirectories } from '../lib/selection.svelte';
 import { clearTagStore } from '../lib/tagStore.svelte';
 import TagPage from './TagPage.svelte';
 
@@ -76,12 +77,15 @@ const DETAIL: QueriedFile = {
   ],
 };
 
+const FOLDER_FILE = LAKE;
+
 /** Stubs global fetch: libraries, tags, files, file queries, batch/tag writes recorded. */
 function stubFetch(
   options: {
     tags?: TagSummary[];
     queryTags?: Record<number, TagSummary>;
     filesTotal?: number;
+    pinned?: number[];
   } = {},
 ) {
   const tags = options.tags ?? TAGS;
@@ -107,6 +111,56 @@ function stubFetch(
         201,
       );
     }
+    if (url.startsWith('/api/libraries/3/folders/info')) {
+      return json({
+        folder: {
+          path: 'trips',
+          name: 'trips',
+          fileCount: 4,
+          directFileCount: 3,
+          directoryCount: 1,
+          missingCount: 0,
+          totalSize: 2048,
+          earliestCreated: null,
+          latestModified: null,
+          pinnedFileIds: options.pinned ?? [],
+          previewFileIds: [],
+        },
+      });
+    }
+    if (url.startsWith('/api/libraries/3/folders/previews'))
+      return new Response(null, { status: 204 });
+    if (url.startsWith('/api/libraries/3/folders/complete')) return json({ directories: [] });
+    if (url.startsWith('/api/libraries/3/folders')) {
+      const path = new URL(url, 'https://test').searchParams.get('path') ?? '';
+      const entries =
+        path === ''
+          ? [
+              {
+                kind: 'directory',
+                path: 'trips',
+                name: 'trips',
+                fileCount: 4,
+                missingCount: 0,
+                previewFileIds: [],
+                pinned: false,
+              },
+              {
+                kind: 'file',
+                locationId: 1,
+                path: FOLDER_FILE.name,
+                name: FOLDER_FILE.name,
+                missing: false,
+                file: FOLDER_FILE,
+              },
+            ]
+          : [];
+      return json({ path, total: entries.length, entries });
+    }
+    if (url.startsWith('/api/libraries/3/selection/resolve')) {
+      return json({ total: 4, files: [FOLDER_FILE] });
+    }
+    if (url.startsWith('/api/libraries/3/selection/batch')) return json({ fileCount: 4 });
     if (url.startsWith('/api/libraries/3/files/query') && init?.method === 'POST') {
       const { ids } = JSON.parse(String(init.body)) as { ids: number[] };
       return json({
@@ -138,6 +192,8 @@ describe('TagPage', () => {
     clearSelection();
     clearPreviews();
     clearTagStore();
+    localStorage.clear();
+    setQueryParam('path', null, { replace: true });
     vi.unstubAllGlobals();
   });
 
@@ -390,5 +446,76 @@ describe('TagPage', () => {
 
     const landscapeRow = screen.getByText('Landscape').closest<HTMLElement>('.tag-value');
     expect(landscapeRow?.style.backgroundColor).toBe('rgb(16, 185, 129)');
+  });
+
+  it('shows the view toggle and switches to the folder view', async () => {
+    stubFetch();
+    render(TagPage, { debounceMs: 1 });
+    await waitFor(() => expect(screen.getByText('alpine-lake.jpg')).toBeInTheDocument());
+    await fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+
+    expect(queryParam('path')).toBe('');
+    expect(await screen.findByRole('button', { name: /trips/ })).toBeInTheDocument();
+    expect(await screen.findByText('2 entries')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(queryParam('path')).toBeNull();
+    expect(await screen.findByText('release-notes.txt')).toBeInTheDocument();
+  });
+
+  it('a palette tag click with a folder selected asks first, then tags the selection', async () => {
+    localStorage.setItem('tagpile.viewMode', 'folders');
+    const calls = stubFetch();
+    render(TagPage, { debounceMs: 1 });
+    await fireEvent.click(await screen.findByRole('button', { name: /trips/ }));
+    expect(selectedDirectories()).toEqual(['trips']);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Landscape' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Tag files' });
+    expect(dialog).toHaveTextContent('Tag 4 files in 1 folder with Landscape?');
+    const resolve = calls.find((c) => c.url.includes('/selection/resolve'));
+    expect(JSON.parse(String(resolve?.init?.body))).toEqual({
+      selection: { directories: ['trips'] },
+      limit: 0,
+    });
+    const batch = () => calls.filter((c) => c.url.includes('/selection/batch'));
+    expect(batch()).toHaveLength(0);
+
+    const digits = dialog.querySelector('.digits')!.textContent!;
+    await fireEvent.input(screen.getByLabelText('Confirmation digits'), {
+      target: { value: digits },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Tag files' }));
+
+    await waitFor(() => expect(batch()).toHaveLength(1));
+    expect(JSON.parse(String(batch()[0]?.init?.body))).toEqual({
+      selection: { directories: ['trips'] },
+      ops: [{ op: 'tag', tagId: 6 }],
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Tag files' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('shows folder info in the inspector for a selected folder and resets a custom preview', async () => {
+    localStorage.setItem('tagpile.viewMode', 'folders');
+    const calls = stubFetch({ pinned: [10, 11] });
+    render(TagPage, { debounceMs: 1 });
+    await fireEvent.click(await screen.findByRole('button', { name: /trips/ }));
+
+    expect(await screen.findByText('Direct files')).toBeInTheDocument();
+    expect(screen.getByText('Selections').nextElementSibling).toHaveTextContent(
+      '0 files, 1 folder',
+    );
+    expect(screen.getByText('Custom preview: 2 files')).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('/folders/info?path=trips'))).toBe(true);
+    expect(calls.some((c) => c.url.includes('/files/query'))).toBe(false);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.init?.method === 'DELETE' && c.url.includes('/folders/previews')),
+      ).toBe(true),
+    );
   });
 });

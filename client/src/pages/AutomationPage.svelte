@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { refreshFileAutomations } from '../lib/automations.svelte';
+  import { refreshSelectionAutomations } from '../lib/automations.svelte';
   import Button from '../lib/Button.svelte';
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import {
@@ -139,12 +139,12 @@
     void act(async () => {
       if (id === null) {
         const created = await createAutomation(d.libraryId, input(d));
-        void refreshFileAutomations();
+        void refreshSelectionAutomations();
         showToast('Saved', 'success');
         navigate(`/automations/${created.id}`);
       } else {
         apply(await updateAutomation(id, input(d)));
-        void refreshFileAutomations();
+        void refreshSelectionAutomations();
         showToast('Saved', 'success');
       }
     });
@@ -172,7 +172,7 @@
   async function onDelete() {
     if (id === null) return;
     await deleteAutomation(id);
-    void refreshFileAutomations();
+    void refreshSelectionAutomations();
     navigate('/jobs');
   }
 

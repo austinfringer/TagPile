@@ -7,15 +7,21 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Button from '../Button.svelte';
+  import ViewModeToggle from '../folders/ViewModeToggle.svelte';
+  import type { ViewMode } from '../folders/folderMode.svelte';
 
   let {
+    mode = $bindable('grid'),
     tileSize = $bindable(),
     pageSize = $bindable(),
     page,
     pageCount,
     onPage,
+    children,
   }: {
+    mode?: ViewMode;
     tileSize: TileSize;
     /** Entries per grid page. */
     pageSize: number;
@@ -24,26 +30,24 @@
     /** Total page count, or null to hide the paging buttons (no results loaded). */
     pageCount: number | null;
     onPage: (page: number) => void;
+    /** Extra controls on the same line, before the paging buttons. */
+    children?: Snippet;
   } = $props();
 </script>
 
 <div class="grid-controls">
-  <label class="size-field">
-    <span class="label">Preview size</span>
-    <select bind:value={tileSize}>
-      <option value="small">Small</option>
-      <option value="medium">Medium</option>
-      <option value="large">Large</option>
-    </select>
-  </label>
-  <label class="size-field">
-    <span class="label">Entries per page</span>
-    <select bind:value={pageSize}>
-      {#each PAGE_SIZES as size (size)}
-        <option value={size}>{size}</option>
-      {/each}
-    </select>
-  </label>
+  <ViewModeToggle bind:mode />
+  <select aria-label="Preview size" bind:value={tileSize}>
+    <option value="small">Small preview</option>
+    <option value="medium">Medium preview</option>
+    <option value="large">Large preview</option>
+  </select>
+  <select aria-label="Entries per page" bind:value={pageSize}>
+    {#each PAGE_SIZES as size (size)}
+      <option value={size}>{size} per page</option>
+    {/each}
+  </select>
+  {@render children?.()}
   {#if pageCount !== null}
     <div class="paging">
       <Button label="Prev" disabled={page === 0} onclick={() => onPage(page - 1)} />
@@ -58,29 +62,19 @@
 
   .grid-controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
   }
 
-  .size-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .label {
-      font-size: 11px;
-      color: $color-text-dim;
-    }
-
-    select {
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-    }
+  select {
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    color: $color-text-strong;
+    background: $color-chip-bg;
+    border: 0;
+    border-radius: 2px;
   }
 
   .paging {

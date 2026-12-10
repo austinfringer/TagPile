@@ -205,7 +205,7 @@ describe('automation_operations', () => {
       insertJob.run('job-1', now, now);
       insertJob.run('job-2', now, now);
 
-      expect(runMigrations(upgradeDb)).toEqual(['0002_automations']);
+      expect(runMigrations(upgradeDb, migrations.slice(0, 2))).toEqual(['0002_automations']);
       expect(upgradeDb.prepare('SELECT id, automation_id FROM jobs ORDER BY id').all()).toEqual([
         { id: 'job-1', automation_id: null },
         { id: 'job-2', automation_id: null },

@@ -96,7 +96,7 @@ describe('JsonImportModule.parseOptions', () => {
   it('accepts a valid non-direct options object', () => {
     expect(module.parseOptions({ libraryId: 1, path: 'author.name', tagId: 7 })).toEqual({
       libraryId: 1,
-      selection: { directories: ['.'], fileIds: [], ignorePaths: [] },
+      selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: null },
       paths: [{ path: 'author.name', tagId: 7, direct: undefined }],
       createIfMissing: undefined,
     });
@@ -302,7 +302,14 @@ describe('JsonImportJob', () => {
     });
     const module = new JsonImportModule({ fs });
     //Scan before the data file appears, so "known.json" has a sibling on disk but no location row.
-    scanIntoDb(db, libraryId, fakeFs({ 'known.json': JSON.stringify({ a: 'x' }) }));
+    scanIntoDb(
+      db,
+      libraryId,
+      fakeFs({
+        'known.json': JSON.stringify({ a: 'x' }),
+        'lonely.json': JSON.stringify({ a: 'x' }),
+      }),
+    );
     const { status } = runJob(module, db, { libraryId, path: 'a', tagId: authorTag });
 
     expect(status).toMatchObject({
@@ -706,6 +713,7 @@ describe('JsonImportJob', () => {
 
   it('reports failure when the filesystem throws', () => {
     const fs = fakeFs({ 'a.jpg.json': JSON.stringify({ a: 1 }) });
+    scanIntoDb(db, libraryId, fs);
     fs.readFileSync = () => {
       throw new Error('EACCES');
     };

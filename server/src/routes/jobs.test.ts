@@ -20,7 +20,7 @@ type TestOptions = { steps: number };
 /** Runs `steps` steps then completes; `steps: Infinity` keeps it running until halted. */
 const testModule: JobModule<TestOptions> = {
   name: 'test-job',
-  selection: { directories: false, files: false },
+  selection: { directories: false, files: false, source: 'disk' },
   parseOptions(raw) {
     if (typeof raw !== 'object' || raw === null || typeof (raw as TestOptions).steps !== 'number') {
       throw new Error('steps must be a number');

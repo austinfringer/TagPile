@@ -33,6 +33,44 @@ Client wrappers are in `client/src/lib/api.ts`.
 
 Batch ops: `{ op: 'tag', tagId }`, `{ op: 'untag', tagId }`, `{ op: 'addValue', tagId, value }` (applies the tag first), `{ op: 'clearValues', tagId }`. The server checks every id and op first, then runs all ops in one transaction. One failure rolls back everything, and the error body names `opIndex` and `fileId`.
 
+## Selections
+
+A selection is `{ fileIds?: number[], directories?: string[], query?: string }`. A directory is an API folder path (`''` is the library root). The `query` filters the files in `directories` only, not `fileIds`. The server reads the scanned locations (not the disk), skips missing locations, and counts each file one time.
+
+| Method | Path                 | Capability      | Request and response                                                                                                                                                                          |
+| ------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/selection/resolve` | `can_read`      | Body `{ selection, limit }` (`limit` 0 to 5000). Reply `{ total, files: FileSummary[] }`. `files` holds the first `limit` files. `limit: 0` counts only.                                      |
+| POST   | `/selection/batch`   | `can_tag_files` | Body `{ selection, ops }`. Only `tag` and `untag` ops (max 50). Every tag must belong to the library. One transaction. Reply `{ fileCount }`. Bad input gets `400`; a foreign tag gets `404`. |
+
+Automations: `POST /api/automations/:id/run` also accepts `query`. `AutomationSummary.acceptsQuery` is true for a job that reads the database (auto-tag, json-import). `GET /api/automations?acceptsSelection=1` lists the automations that accept files or directories.
+
+## Folders
+
+The folder view comes from the paths of the locations (`server/src/db/folder_operations.ts`). There is no folder table. A folder exists when at least one location, missing or not, is below it. The root always exists. A folder with no files below it does not show.
+
+A folder path is relative to the library root. It uses `/` between segments and has no leading or trailing `/`. `''` is the root. The server reads `\` as `/` and removes repeated, leading, and trailing `/`. It rejects `.` and `..` segments and drive letters with `400`. Replies give paths in this form.
+
+Each location is one entry. A file with 2 locations in a folder shows 2 times and counts 2 times. Missing locations show and count. The search query `q` filters the locations below the folder by their file, recursively.
+
+| Method | Path                                     | Capability      | Response                                                                                                                                                                                                             |
+| ------ | ---------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/folders?path=&q=&limit=&offset=`       | `can_read`      | `{ path, total, entries: FolderEntry[] }`. Directories by name come first, then the direct files (by the `sort:` commands of `q`, then by path). `total` counts both. `limit` defaults to 100 and is clamped to 500. |
+| GET    | `/folders/info?path=&q=`                 | `can_read`      | `{ folder: FolderInfo }`                                                                                                                                                                                             |
+| GET    | `/folders/complete?path=&prefix=&limit=` | `can_read`      | `{ directories: string[] }`: the names of the subfolders that start with `prefix` (case-insensitive). It ignores `q`. `limit` defaults to 10, max 50. An unknown folder gives an empty list.                         |
+| PUT    | `/folders/previews`                      | `can_tag_files` | Body `{ path, fileIds (1–500) }`. Replaces the pinned preview files of the folder. Each file must have a location in the library, else `404 { error: 'File not found', fileId }`. `204`.                             |
+| DELETE | `/folders/previews?path=`                | `can_tag_files` | `204`. Removes the pins. It does not check that the folder exists.                                                                                                                                                   |
+
+An unknown folder gets `404 { error: 'Folder not found' }` (except for `complete` and `DELETE /folders/previews`). Bad query syntax gets `400`.
+
+`FolderEntry` is one of:
+
+- `{ kind: 'directory', path, name, fileCount, missingCount, previewFileIds, pinned }`. `fileCount` and `missingCount` are recursive.
+- `{ kind: 'file', locationId, path, name, missing, file: FileSummary }`. `missing` is the state of this location. `file.path`, `file.name`, and `file.missing` also come from this location.
+
+`FolderInfo` = `{ path, name, fileCount, directFileCount, directoryCount, missingCount, totalSize, earliestCreated, latestModified, pinnedFileIds, previewFileIds }`. `totalSize` adds the file size one time for each location. `earliestCreated` and `latestModified` are epoch milliseconds or `null`.
+
+Preview files: when a folder has pins, `previewFileIds` holds all of them (in pin order) and `pinned` is `true`. A pin whose file has no location in the library left is ignored. Without pins, `previewFileIds` holds up to 4 present direct files of the folder with a `png`, `jpg`, `jpeg`, or `webp` extension that match `q`, by path. The query does not filter pins.
+
 ## Tags
 
 Reads need `can_read`. Writes need `can_create_tag`.

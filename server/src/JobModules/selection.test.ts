@@ -15,7 +15,8 @@ import {
 } from './selection.ts';
 
 const ROOT = '/library';
-const fullSupport: SelectionSupport = { directories: true, files: true };
+const fullSupport: SelectionSupport = { directories: true, files: true, source: 'database' };
+const diskSupport: SelectionSupport = { directories: true, files: true, source: 'disk' };
 
 function drain(walker: SelectionWalker): SelectionEntry[] {
   const entries: SelectionEntry[] = [];
@@ -45,6 +46,7 @@ describe('parseSelection', () => {
       directories: ['.'],
       fileIds: [],
       ignorePaths: [],
+      query: null,
     });
   });
 
@@ -53,6 +55,7 @@ describe('parseSelection', () => {
       directories: ['a'],
       fileIds: [],
       ignorePaths: ['*.tmp'],
+      query: null,
     });
   });
 
@@ -115,7 +118,7 @@ describe('parseSelection', () => {
         fullSupport,
         'X',
       ),
-    ).toEqual({ directories: ['a'], fileIds: [3, 4], ignorePaths: [] });
+    ).toEqual({ directories: ['a'], fileIds: [3, 4], ignorePaths: [], query: null });
   });
 
   it('trims ignore patterns and drops empty ones', () => {
@@ -139,7 +142,7 @@ describe('parseSelection', () => {
     expect(() =>
       parseSelection(
         { selection: { directories: ['a'] } },
-        { directories: false, files: true },
+        { directories: false, files: true, source: 'database' },
         'X',
       ),
     ).toThrow('X does not support directory selections');
@@ -147,8 +150,35 @@ describe('parseSelection', () => {
 
   it('enforces file selection support', () => {
     expect(() =>
-      parseSelection({ selection: { fileIds: [1] } }, { directories: true, files: false }, 'X'),
+      parseSelection(
+        { selection: { fileIds: [1] } },
+        { directories: true, files: false, source: 'database' },
+        'X',
+      ),
     ).toThrow('X does not support file selections');
+  });
+
+  it('reads a trimmed query for a database selection with directories', () => {
+    const parse = (query: unknown) =>
+      parseSelection({ selection: { directories: ['a'], query } }, fullSupport, 'X').query;
+    expect(parse('  cat  ')).toBe('cat');
+    expect(parse('   ')).toBeNull();
+    expect(parse(null)).toBeNull();
+    expect(() => parse(5)).toThrow('selection.query must be a string');
+    expect(() => parse('(cat')).toThrow(/^selection\.query: /);
+    expect(() => parse('group_by:artist')).toThrow('group_by is not supported in a selection');
+  });
+
+  it('ignores a query when the selection has no directories', () => {
+    expect(
+      parseSelection({ selection: { fileIds: [1], query: 'cat' } }, diskSupport, 'X').query,
+    ).toBeNull();
+  });
+
+  it('rejects a query for a job that reads the disk', () => {
+    expect(() =>
+      parseSelection({ selection: { directories: ['a'], query: 'cat' } }, diskSupport, 'X'),
+    ).toThrow('X does not support a query');
   });
 
   it('limits the number of selected files', () => {
@@ -173,8 +203,14 @@ describe('SelectionWalker', () => {
     vi.restoreAllMocks();
   });
 
-  function walker(selection: JobSelection, fs = fakeFs({})): SelectionWalker {
-    return new SelectionWalker({ db, libraryId, rootPath: ROOT, selection, fs });
+  function walker(selection: Omit<JobSelection, 'query'>, fs = fakeFs({})): SelectionWalker {
+    return new SelectionWalker({
+      db,
+      libraryId,
+      rootPath: ROOT,
+      selection: { ...selection, query: null },
+      fs,
+    });
   }
 
   function insertLocation(path: string, missing = 0, library = libraryId): number {

@@ -2,6 +2,9 @@
   import { SvelteMap } from 'svelte/reactivity';
   import {
     batchUpdateFiles,
+    clearFolderPreviews,
+    fetchFolderInfo,
+    type FolderInfo,
     createTag,
     fetchLibraries,
     listTags,
@@ -14,13 +17,24 @@
   import {
     clearSelection,
     isSelected,
-    mostRecentSelection,
+    mostRecentEntry,
     select,
+    selectedDirectories,
     selectionIds,
   } from '../lib/selection.svelte';
   import { createFileSearch } from '../lib/fileSearch.svelte';
+  import ConfirmationModal from '../lib/ConfirmationModal.svelte';
+  import { createFolderMode } from '../lib/folders/folderMode.svelte';
+  import FolderView from '../lib/folders/FolderView.svelte';
+  import PathBar from '../lib/folders/PathBar.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
-  import { relationshipStamp, setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
+  import {
+    clearFolderContext,
+    relationshipStamp,
+    setActiveLibraryId,
+    setFolderContext,
+  } from '../lib/contextmenu/contextmenu.svelte';
+  import Button from '../lib/Button.svelte';
   import FileSearchInput from '../lib/tag/FileSearchInput.svelte';
   import FileTile from '../lib/tag/FileTile.svelte';
   import GridControls, { type TileSize } from '../lib/tag/GridControls.svelte';
@@ -63,6 +77,7 @@
     previousLibraryId = library.library_id;
     tags = null;
     files.reset();
+    folders.reset();
     knownFiles.clear();
   });
 
@@ -123,9 +138,36 @@
     libraryId: () => library?.library_id ?? null,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    enabled: () => folders.mode === 'grid',
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },
+  });
+
+  const folders = createFolderMode({
+    libraryId: () => library?.library_id ?? null,
+    query: () => searchQuery,
+    pageSize: () => pageSize,
+    onFiles: (loaded) => {
+      for (const file of loaded) knownFiles.set(file.fileId, file);
+    },
+  });
+
+  const folderMode = $derived(folders.mode === 'folders');
+
+  // The context menu reads the folder view through this module state.
+  $effect(() => {
+    const lib = library;
+    if (!folderMode || !lib) return;
+    setFolderContext({
+      libraryId: lib.library_id,
+      path: folders.path,
+      query: searchQuery,
+      canTag: lib.permissions.canTagFiles,
+      navigate: folders.navigate,
+      refresh: folders.refresh,
+    });
+    return clearFolderContext;
   });
 
   // ---- Selection detail: the inspector describes the most recently selected file ----
@@ -136,7 +178,8 @@
 
   $effect(() => {
     const lib = library;
-    const id = mostRecentSelection();
+    const recent = mostRecentEntry();
+    const id = recent?.kind === 'file' ? recent.fileId : null;
     const stamp = detailStamp + relationshipStamp();
     if (!lib || id === null) {
       detail = null;
@@ -159,16 +202,76 @@
     };
   });
 
+  // ---- Folder detail: the inspector describes a folder when it is the most recent entry ----
+
+  let folderInfo = $state<FolderInfo | null>(null);
+
+  $effect(() => {
+    const lib = library;
+    const recent = mostRecentEntry();
+    const query = searchQuery;
+    // Read the stamps so a tag change or a pin reset loads the info again.
+    const stamp = detailStamp + relationshipStamp();
+    if (!lib || recent?.kind !== 'directory') {
+      folderInfo = null;
+      return;
+    }
+    let cancelled = false;
+    fetchFolderInfo(lib.library_id, recent.path, query)
+      .then((info) => {
+        if (!cancelled && stamp === detailStamp + relationshipStamp()) {
+          folderInfo = info;
+          detailError = null;
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) detailError = errorMessage(e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  async function resetFolderPreview(): Promise<void> {
+    const lib = library;
+    const info = folderInfo;
+    if (!lib || !info) return;
+    try {
+      await clearFolderPreviews(lib.library_id, info.path);
+      folders.refresh();
+      detailStamp++;
+    } catch (e) {
+      actionError = errorMessage(e);
+    }
+  }
+
   // ---- Actions ----
 
   let actionError = $state<string | null>(null);
   let applying = $state(false);
   let quickTagOpen = $state(false);
 
+  /** A tag click with folders selected waits here for the user to confirm. */
+  let pendingTag = $state<{ tag: TagSummary; files: number; folders: number } | null>(null);
+
   async function onTagClick(tag: TagSummary) {
     const lib = library;
     const ids = selectionIds();
-    if (!lib || ids.length === 0 || applying) return;
+    if (!lib || applying) return;
+    if (folderMode && selectedDirectories().length > 0) {
+      applying = true;
+      actionError = null;
+      try {
+        const count = await folders.countSelectionFiles();
+        pendingTag = { tag, files: count, folders: selectedDirectories().length };
+      } catch (e) {
+        actionError = errorMessage(e);
+      } finally {
+        applying = false;
+      }
+      return;
+    }
+    if (ids.length === 0) return;
     applying = true;
     actionError = null;
     try {
@@ -181,6 +284,14 @@
     }
   }
 
+  async function confirmTag(): Promise<void> {
+    const pending = pendingTag;
+    if (!pending) return;
+    await folders.tagSelection(pending.tag.tagId);
+    pendingTag = null;
+    detailStamp++;
+  }
+
   async function onCreateTag(alias: string, color: string): Promise<void> {
     const lib = library;
     if (!lib) throw new Error('No library selected');
@@ -188,7 +299,25 @@
     quickTagOpen = false;
     await refreshTags();
   }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (!folderMode || !library) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    ) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      folders.selectPage();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <div class="tag-layout">
   {#if librariesError}
@@ -211,14 +340,52 @@
       <div class="omnisearch">
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
         <GridControls
+          bind:mode={folders.mode}
           bind:tileSize
           bind:pageSize
-          page={files.page}
-          pageCount={files.results === null ? null : files.pageCount}
-          onPage={files.goToPage}
-        />
+          page={folderMode ? folders.listing.page : files.page}
+          pageCount={folderMode
+            ? folders.listing.results === null
+              ? null
+              : folders.listing.pageCount
+            : files.results === null
+              ? null
+              : files.pageCount}
+          onPage={folderMode ? folders.listing.goToPage : files.goToPage}
+        >
+          {#if folderMode}
+            {#if folders.listing.results !== null}
+              <span class="readout">
+                {folders.listing.results.total}
+                {folders.listing.results.total === 1 ? 'entry' : 'entries'}
+              </span>
+            {/if}
+            <Button
+              label="Select page"
+              disabled={folders.entries.length === 0}
+              onclick={folders.selectPage}
+            />
+          {/if}
+        </GridControls>
       </div>
-      {#if files.error && files.results === null}
+      {#if folderMode}
+        <PathBar
+          rootLabel={library.name}
+          path={folders.path}
+          libraryId={library.library_id}
+          onNavigate={folders.navigate}
+        />
+        {#if folders.listing.error && folders.listing.results === null}
+          <p class="error">{folders.listing.error}</p>
+        {:else if folders.listing.results === null}
+          <p class="placeholder">Loading folder…</p>
+        {:else}
+          {#if folders.listing.error}
+            <p class="error">{folders.listing.error}</p>
+          {/if}
+          <FolderView entries={folders.entries} {tileSize} onNavigate={folders.navigate} />
+        {/if}
+      {:else if files.error && files.results === null}
         <p class="error">{files.error}</p>
       {:else if files.results === null}
         <p class="placeholder">Loading files…</p>
@@ -241,12 +408,31 @@
       {/if}
     </section>
 
-    <SelectionInspector {detail} selection={selectionIds()} filesById={knownFiles} {tagInfo} />
+    <SelectionInspector
+      detail={folderInfo ? null : detail}
+      folder={folderInfo}
+      directories={selectedDirectories()}
+      canTag={library.permissions.canTagFiles}
+      onResetPreview={() => void resetFolderPreview()}
+      selection={selectionIds()}
+      filesById={knownFiles}
+      {tagInfo}
+    />
   {/if}
 </div>
 
 {#if (tagsError || actionError || detailError) && library}
   <p class="sticky-error">{tagsError ?? actionError ?? detailError}</p>
+{/if}
+
+{#if pendingTag}
+  <ConfirmationModal
+    title="Tag files"
+    message={`Tag ${pendingTag.files} ${pendingTag.files === 1 ? 'file' : 'files'} in ${pendingTag.folders} ${pendingTag.folders === 1 ? 'folder' : 'folders'} with ${pendingTag.tag.name}?`}
+    confirmLabel="Tag files"
+    onConfirm={confirmTag}
+    onCancel={() => (pendingTag = null)}
+  />
 {/if}
 
 {#if quickTagOpen}
@@ -283,6 +469,15 @@
     gap: 12px;
     padding: 12px 16px;
     background: $color-sidebar-bg;
+  }
+
+  .center > :global(.path-bar) {
+    margin: 8px 16px 0;
+  }
+
+  .readout {
+    font-size: 12px;
+    color: $color-text-dim;
   }
 
   .grid {

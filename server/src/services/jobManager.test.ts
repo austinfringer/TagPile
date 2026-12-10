@@ -58,7 +58,7 @@ function scriptedModule(name = 'scripted') {
   const jobs: ScriptedJob[] = [];
   const module: JobModule<ScriptedOptions> = {
     name,
-    selection: { directories: false, files: false },
+    selection: { directories: false, files: false, source: 'disk' },
     parseOptions(raw) {
       if (
         typeof raw !== 'object' ||
