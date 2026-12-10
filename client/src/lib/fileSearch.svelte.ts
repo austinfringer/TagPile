@@ -13,6 +13,8 @@ export interface FileSearchOptions {
   query: () => string;
   /** Entries per page. */
   pageSize: () => number;
+  /** False pauses searching, for a page that is not in grid mode. */
+  enabled?: () => boolean;
   /** Receives the files of each loaded page. */
   onFiles?: (files: FileSummary[]) => void;
 }
@@ -59,10 +61,12 @@ export function createFileSearch(options: FileSearchOptions): FileSearch {
     const q = options.query();
     const current = page;
     const size = options.pageSize();
+    const enabled = options.enabled ? options.enabled() : true;
     if (libraryId === null) {
       results = null;
       return;
     }
+    if (!enabled) return;
     void recount;
     const id = ++request;
     // The server counts all matches only for a new search; other pages use the kept total.

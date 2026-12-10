@@ -720,13 +720,13 @@ export function search(
   const orderParams = compiled.orderParams;
 
   const where = whereParts.join(' AND ');
-  const total = count
-    ? (
-        db.prepare(`SELECT COUNT(*) AS total FROM files WHERE ${where}`).get(...params) as {
-          total: number;
-        }
-      ).total
-    : null;
+  //With no set terms, every file of the library matches. The (library_id, file_id) index
+  //counts them without a pass over `files`.
+  const countSql =
+    compiled.where === null
+      ? 'SELECT COUNT(DISTINCT file_id) AS total FROM locations WHERE library_id = ?'
+      : `SELECT COUNT(*) AS total FROM files WHERE ${where}`;
+  const total = count ? (db.prepare(countSql).get(...params) as { total: number }).total : null;
 
   const pageParams: SqlValue[] = [];
   let page = '';

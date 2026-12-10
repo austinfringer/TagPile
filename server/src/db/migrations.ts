@@ -333,4 +333,14 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    name: '0004_location_indexes',
+    sql: `
+      -- Covering index for the folder view: counts, missing sums and preview scans read it
+      -- without a lookup in the locations table.
+      CREATE INDEX idx_locations_folder ON locations (library_id, path, missing, extension);
+      -- Counts the files of a library and checks that a file has a location in it.
+      CREATE INDEX idx_locations_library_file ON locations (library_id, file_id);
+    `,
+  },
 ];

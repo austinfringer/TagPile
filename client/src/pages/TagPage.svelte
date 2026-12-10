@@ -138,6 +138,7 @@
     libraryId: () => library?.library_id ?? null,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    enabled: () => folders.mode === 'grid',
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },

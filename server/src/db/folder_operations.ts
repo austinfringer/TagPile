@@ -82,6 +82,10 @@ type Scope = {
   /** `locations l JOIN files ... WHERE ...`, without the word FROM. */
   from: string;
   params: SqlValue[];
+  /** `locations l WHERE ...` with the library and the directory range only: no join, no
+   *  query terms. It reads the covering index alone. */
+  plainFrom: string;
+  plainParams: SqlValue[];
   named: { sep: string; offset: number };
   compiled: CompiledSearch;
 };
@@ -101,6 +105,8 @@ function scopeOf(
     parts.push('l.path < ?');
     params.push(range.hi);
   }
+  const plainFrom = `locations l WHERE ${parts.join(' AND ')}`;
+  const plainParams = [...params];
   if (compiled.where !== null) {
     parts.push(compiled.where.sql);
     params.push(...compiled.where.params);
@@ -108,6 +114,8 @@ function scopeOf(
   return {
     from: `locations l JOIN files ON files.file_id = l.file_id WHERE ${parts.join(' AND ')}`,
     params,
+    plainFrom,
+    plainParams,
     named: { sep, offset: range.offset },
     compiled,
   };
@@ -122,16 +130,93 @@ const DIRECT = `instr(${REST}, @sep) = 0`;
 
 const joinDir = (dir: string, name: string, sep: string) => (dir === '' ? name : dir + sep + name);
 
-type DirRow = { name: string; file_count: number; missing_count: number };
+type DirCounts = { file_count: number; missing_count: number };
 
-function directoryRows(db: Db, scope: Scope): DirRow[] {
+/** SQLite's NOCASE folds ASCII letters only. */
+const foldAscii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const byName = (a: string, b: string) => {
+  const x = foldAscii(a);
+  const y = foldAscii(b);
+  return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
+};
+
+type DirectoryScan = {
+  /** The subdirectory names, in listing order. */
+  names: string[];
+  /** The matching locations that are direct children of the directory. */
+  directFiles: number;
+  /** Counts for each name, when the scan already has them. */
+  counts: Map<string, DirCounts> | null;
+};
+
+/** The counts of the locations in the subtree of the stored directory `child`. It reads the
+ *  covering index only. */
+function subtreeCounts(db: Db, libraryId: number, child: string, sep: string): DirCounts {
+  const { lo, hi } = childRange(child, sep);
   return db
     .prepare(
-      `SELECT ${SEGMENT} AS name, COUNT(*) AS file_count, SUM(l.missing) AS missing_count
-       FROM ${scope.from} AND ${IN_SUBDIRECTORY}
-       GROUP BY name ORDER BY name COLLATE NOCASE, name`,
+      `SELECT COUNT(*) AS file_count, COALESCE(SUM(missing), 0) AS missing_count
+       FROM locations WHERE library_id = ? AND path >= ? AND path < ?`,
     )
-    .all(...scope.params, scope.named) as DirRow[];
+    .get(libraryId, lo, hi) as DirCounts;
+}
+
+/** The subdirectories and the direct file count of a directory. A query with terms groups the
+ *  matching locations in one pass. Without terms, no row of the subtrees is read: the scan
+ *  finds the first location of a subdirectory, then jumps to the end of that subtree, so the
+ *  cost follows the number of subdirectories and direct files, not the size of the tree. */
+function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): DirectoryScan {
+  const { sep, offset } = scope.named;
+  if (scope.compiled.where !== null) {
+    const rows = db
+      .prepare(
+        `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
+           COUNT(*) AS file_count, SUM(l.missing) AS missing_count
+         FROM ${scope.from} GROUP BY name ORDER BY name COLLATE NOCASE, name`,
+      )
+      .all(...scope.params, scope.named) as ({ name: string | null } & DirCounts)[];
+    const subdirectories = rows.filter((r) => r.name !== null);
+    return {
+      names: subdirectories.map((r) => r.name!),
+      directFiles: rows.find((r) => r.name === null)?.file_count ?? 0,
+      counts: new Map(subdirectories.map((r) => [r.name!, r])),
+    };
+  }
+
+  const { hi } = childRange(dir, sep);
+  const upper = hi === null ? '' : 'AND path < @hi';
+  const bounds = hi === null ? {} : { hi };
+  const next = db.prepare(
+    `SELECT l.path, ${SEGMENT} AS name FROM locations l
+     WHERE l.library_id = @lib AND l.path >= @from ${upper.replace('path', 'l.path')}
+       AND ${IN_SUBDIRECTORY}
+     ORDER BY l.path LIMIT 1`,
+  );
+  const countTo = db.prepare(
+    'SELECT COUNT(*) AS n FROM locations WHERE library_id = @lib AND path >= @from AND path < @to',
+  );
+  const countFrom = db.prepare(
+    'SELECT COUNT(*) AS n FROM locations WHERE library_id = @lib AND path >= @from',
+  );
+  const direct = (from: string, to: string | null) =>
+    (to === null
+      ? (countFrom.get({ lib: libraryId, from }) as { n: number })
+      : (countTo.get({ lib: libraryId, from, to }) as { n: number })
+    ).n;
+
+  const names: string[] = [];
+  let directFiles = 0;
+  let cursor = childRange(dir, sep).lo;
+  for (;;) {
+    const row = next.get({ lib: libraryId, from: cursor, offset, sep, ...bounds }) as
+      { path: string; name: string } | undefined;
+    //The rows from the cursor up to the first subdirectory row are direct files.
+    directFiles += direct(cursor, row?.path ?? hi);
+    if (!row) break;
+    names.push(row.name);
+    cursor = childRange(joinDir(dir, row.name, sep), sep).hi!;
+  }
+  return { names: names.sort(byName), directFiles, counts: null };
 }
 
 /** The pinned files of each stored directory path that still have a location in the library,
@@ -169,13 +254,17 @@ function defaultPreviews(
   sep: string,
 ): number[] {
   const scope = scopeOf(db, libraryId, dir, '', sep, compiled);
+  //With no query terms the join is not needed, and the covering index holds every column.
+  const plain = compiled.where === null;
   const rows = db
     .prepare(
-      `SELECT l.file_id FROM ${scope.from}
+      `SELECT l.file_id FROM ${plain ? scope.plainFrom : scope.from}
          AND ${DIRECT} AND l.missing = 0 AND l.extension IN (${PREVIEWABLE.sql})
        ORDER BY l.path LIMIT ${DEFAULT_PREVIEW_COUNT}`,
     )
-    .all(...scope.params, ...PREVIEWABLE.params, scope.named) as { file_id: number }[];
+    .all(...(plain ? scope.plainParams : scope.params), ...PREVIEWABLE.params, scope.named) as {
+    file_id: number;
+  }[];
   return rows.map((r) => r.file_id);
 }
 
@@ -190,28 +279,24 @@ export function listFolder(
   sep: string = Path.sep,
 ): FolderListing {
   const scope = scopeOf(db, libraryId, dir, query, sep);
-  const dirs = directoryRows(db, scope);
-  const directFiles = (
-    db
-      .prepare(`SELECT COUNT(*) AS total FROM ${scope.from} AND ${DIRECT}`)
-      .get(...scope.params, scope.named) as { total: number }
-  ).total;
+  const { names, directFiles, counts } = scanDirectory(db, libraryId, dir, scope);
 
-  const dirPage = dirs.slice(offset, offset + limit);
+  const dirPage = names.slice(offset, offset + limit);
   const fileLimit = limit - dirPage.length;
-  const fileOffset = Math.max(0, offset - dirs.length);
+  const fileOffset = Math.max(0, offset - names.length);
 
-  const dirPaths = dirPage.map((d) => joinDir(dir, d.name, sep));
+  const dirPaths = dirPage.map((name) => joinDir(dir, name, sep));
   const pins = pinnedFiles(db, libraryId, dirPaths);
-  const entries: FolderEntry[] = dirPage.map((d, i): DirectoryEntry => {
+  const entries: FolderEntry[] = dirPage.map((name, i): DirectoryEntry => {
     const stored = dirPaths[i]!;
     const pinned = pins.get(stored);
+    const count = counts?.get(name) ?? subtreeCounts(db, libraryId, stored, sep);
     return {
       kind: 'directory',
       path: toApiPath(stored, sep),
-      name: d.name,
-      fileCount: d.file_count,
-      missingCount: d.missing_count,
+      name,
+      fileCount: count.file_count,
+      missingCount: count.missing_count,
       previewFileIds: pinned ?? defaultPreviews(db, libraryId, stored, scope.compiled, sep),
       pinned: pinned !== undefined,
     };
@@ -219,12 +304,20 @@ export function listFolder(
 
   if (fileLimit > 0 && fileOffset < directFiles) {
     const { orderBy, orderParams } = scope.compiled;
+    const plain = scope.compiled.where === null && orderBy.length === 0;
     const rows = db
       .prepare(
-        `SELECT l.location_id, l.file_id, l.path, l.missing FROM ${scope.from} AND ${DIRECT}
+        `SELECT l.location_id, l.file_id, l.path, l.missing
+         FROM ${plain ? scope.plainFrom : scope.from} AND ${DIRECT}
          ORDER BY ${[...orderBy, 'l.path'].join(', ')} LIMIT ? OFFSET ?`,
       )
-      .all(...scope.params, ...orderParams, fileLimit, fileOffset, scope.named) as {
+      .all(
+        ...(plain ? scope.plainParams : scope.params),
+        ...orderParams,
+        fileLimit,
+        fileOffset,
+        scope.named,
+      ) as {
       location_id: number;
       file_id: number;
       path: string;
@@ -254,7 +347,7 @@ export function listFolder(
     }
   }
 
-  return { total: dirs.length + directFiles, entries };
+  return { total: names.length + directFiles, entries };
 }
 
 /** True for the root, and for a stored directory with at least one location below it. */

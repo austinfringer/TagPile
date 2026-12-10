@@ -367,7 +367,7 @@ describe('0003_folder_previews migration', () => {
          VALUES (1, 1, 'a/x.png', 0, 'png')`,
       ).run();
 
-      expect(runMigrations(db)).toEqual(['0003_folder_previews']);
+      expect(runMigrations(db)).toEqual(['0003_folder_previews', '0004_location_indexes']);
       expect(listFolder(db, 1, 'a', {}, '/').entries).toMatchObject([
         { kind: 'file', path: 'a/x.png' },
       ]);
