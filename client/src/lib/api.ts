@@ -1304,13 +1304,23 @@ export async function deleteTagValue(
 
 // ---- Previews --------------------------------------------------------------
 
+/** An extra file of a preview, for example the hover strip of a video (`strip`, with
+ *  `info.frames`). Load it from `url`. */
+export interface PreviewAsset {
+  url: string;
+  mime: string;
+  info: Record<string, unknown>;
+}
+
 export interface PreviewEntry {
   fileId: number;
-  type: string;
+  /** The server subsystem that made the preview: `image`, `video`. */
+  kind: string;
   /** Content type of the preview bytes, for building data URLs. */
   mime: string;
   /** Base64-encoded preview bytes. */
   data: string;
+  assets: Record<string, PreviewAsset>;
 }
 
 /** Direct URL for the file's full content as a displayable image. The endpoint serves
@@ -1319,12 +1329,14 @@ export interface PreviewEntry {
  *  Used as an `img src` — the session cookie rides along, no store needed. */
 export const fileContentUrl = (fileId: number) => `/api/files/${fileId}/content`;
 
-/** Fetches previews for many files in one request. Files with no preview are left out of the
- *  result; ids not visible to the caller come back in `notFound`. */
+/** Fetches previews for many files in one request. The server does not wait for previews it
+ *  must make: it queues them and lists their ids in `pending`, so ask again for those later.
+ *  Files with no preview are left out of the result; ids not visible to the caller come back
+ *  in `notFound`. */
 export async function fetchPreviews(
   ids: number[],
   fetchFn: typeof fetch = fetch,
-): Promise<{ previews: PreviewEntry[]; notFound: number[] }> {
+): Promise<{ previews: PreviewEntry[]; pending: number[]; notFound: number[] }> {
   return apiRequest(fetchFn, 'fetch previews', '/api/previews', 'POST', { ids });
 }
 

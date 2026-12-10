@@ -119,7 +119,7 @@ export function createApp({
     '/api/libraries/:libraryId',
     libraryScope({ db }),
     libraryFilesRouter({ db }),
-    libraryFoldersRouter({ db }),
+    libraryFoldersRouter({ db, previewService: services.previewService }),
     librarySelectionRouter({ db }),
     libraryTagsRouter({ db }),
   );

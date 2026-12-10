@@ -5,7 +5,6 @@
 
 import { untrack } from 'svelte';
 import { ApiError, listFolder, type FileSummary, type FolderListing } from '../api';
-import { ensurePreviews } from '../previews.svelte';
 
 export interface FolderListingOptions {
   /** The library to list, or null while there is none. */
@@ -91,17 +90,12 @@ export function createFolderListing(options: FolderListingOptions): FolderListin
         results = listing;
         error = null;
         const files: FileSummary[] = [];
-        const previewIds: number[] = [];
         for (const entry of listing.entries) {
           if (entry.kind === 'file') {
             files.push(entry.file);
-            previewIds.push(entry.file.fileId);
-          } else {
-            previewIds.push(...entry.previewFileIds);
           }
         }
         options.onFiles?.(files);
-        ensurePreviews(previewIds);
       })
       .catch((e) => {
         if (id !== request) return;

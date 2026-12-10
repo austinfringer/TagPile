@@ -4,7 +4,6 @@
 
 import { untrack } from 'svelte';
 import { searchFiles, type FileSummary } from './api';
-import { ensurePreviews } from './previews.svelte';
 
 export interface FileSearchOptions {
   /** The library to search, or null while there is none. */
@@ -98,8 +97,6 @@ export function createFileSearch(options: FileSearchOptions): FileSearch {
         results = { total, files: res.files };
         error = null;
         options.onFiles?.(res.files);
-        // Fetch the grid's previews in one batch; the tiles read them from the store.
-        ensurePreviews(res.files.map((file) => file.fileId));
       })
       .catch((e) => {
         if (id === request) error = e instanceof Error ? e.message : String(e);

@@ -19,6 +19,8 @@ describe('preview routes', () => {
   let small: TestFile; //100x100 -> served as the original
   let text: TestFile; //txt -> no preview
   let secret: TestFile; //in B, invisible to alice
+  let fresh: TestFile; //only requested by one batch test, so it is not cached before it
+  let broken: TestFile; //png extension, bytes that do not decode
 
   const getBinary = async (path: string, cookie = alice) =>
     request(app)
@@ -60,6 +62,12 @@ describe('preview routes', () => {
       })
         .png()
         .toBuffer(),
+      'fresh.png': await sharp({
+        create: { width: 32, height: 32, channels: 3, background: { r: 90, g: 90, b: 90 } },
+      })
+        .png()
+        .toBuffer(),
+      'broken.png': Buffer.from('this is not really a PNG'),
     };
 
     const addFile = (root: string, libraryId: number, path: string): TestFile => {
@@ -74,6 +82,8 @@ describe('preview routes', () => {
     small = addFile(rootA, libA, 'small.png');
     text = addFile(rootA, libA, 'doc.txt');
     secret = addFile(rootB, libB, 'secret.png');
+    fresh = addFile(rootA, libA, 'fresh.png');
+    broken = addFile(rootA, libA, 'broken.png');
   });
 
   afterAll(() => {
@@ -130,7 +140,36 @@ describe('preview routes', () => {
     });
   });
 
+  describe('GET /api/previews/:id/assets/:name', () => {
+    it('returns 404 for a file the caller cannot see', async () => {
+      const res = await request(app)
+        .get(`/api/previews/${secret.fileId}/assets/strip`)
+        .set('Cookie', alice);
+      expect(res.status).toBe(404);
+    });
+
+    it('returns 404 for an asset that the preview does not have', async () => {
+      const res = await request(app)
+        .get(`/api/previews/${large.fileId}/assets/strip`)
+        .set('Cookie', alice);
+      expect(res.status).toBe(404);
+    });
+  });
+
   describe('POST /api/previews', () => {
+    const postPreviews = (ids: number[]) =>
+      request(app).post('/api/previews').set('Cookie', alice).send({ ids });
+
+    /** Asks again while the server reports pending ids, as the client does. */
+    async function pollPreviews(ids: number[]) {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const res = await postPreviews(ids);
+        if (res.status !== 200 || (res.body.pending as number[]).length === 0) return res;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('Previews stayed pending');
+    }
+
     it('rejects malformed id lists', async () => {
       for (const ids of [[], 'nope', ['1'], [1.5], [-3]]) {
         const res = await request(app).post('/api/previews').set('Cookie', alice).send({ ids });
@@ -138,22 +177,40 @@ describe('preview routes', () => {
       }
     });
 
+    it('reports an uncached preview as pending and returns it when it is ready', async () => {
+      const first = await postPreviews([fresh.fileId]);
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({ previews: [], pending: [fresh.fileId], notFound: [] });
+
+      const done = await pollPreviews([fresh.fileId]);
+      expect((done.body.previews as { fileId: number }[]).map((p) => p.fileId)).toEqual([
+        fresh.fileId,
+      ]);
+    });
+
+    it('omits a file whose preview cannot be generated, after it was pending', async () => {
+      const first = await postPreviews([broken.fileId]);
+      expect(first.body.pending).toEqual([broken.fileId]);
+
+      const done = await pollPreviews([broken.fileId]);
+      expect(done.body).toEqual({ previews: [], pending: [], notFound: [] });
+    });
+
     it('returns previews for image files and omits files without a preview', async () => {
-      const res = await request(app)
-        .post('/api/previews')
-        .set('Cookie', alice)
-        .send({ ids: [large.fileId, small.fileId, text.fileId] });
+      const res = await pollPreviews([large.fileId, small.fileId, text.fileId]);
       expect(res.status).toBe(200);
       const previews = res.body.previews as {
         fileId: number;
-        type: string;
+        kind: string;
         mime: string;
         data: string;
+        assets: Record<string, unknown>;
       }[];
       const byId = new Map(previews.map((p) => [p.fileId, p]));
       expect(byId.has(large.fileId)).toBe(true);
       expect(byId.has(small.fileId)).toBe(true);
-      expect(byId.get(large.fileId)!.type).toBe('image');
+      expect(byId.get(large.fileId)!.kind).toBe('image');
+      expect(byId.get(large.fileId)!.assets).toEqual({});
       expect(byId.get(large.fileId)!.mime).toBe('image/webp');
       expect(byId.get(small.fileId)!.mime).toBe('image/png');
       expect(byId.has(text.fileId)).toBe(false);
@@ -163,10 +220,7 @@ describe('preview routes', () => {
     });
 
     it('lists files invisible to the caller in notFound', async () => {
-      const res = await request(app)
-        .post('/api/previews')
-        .set('Cookie', alice)
-        .send({ ids: [large.fileId, secret.fileId, 9999] });
+      const res = await pollPreviews([large.fileId, secret.fileId, 9999]);
       expect(res.status).toBe(200);
       expect(res.body.notFound).toEqual([secret.fileId, 9999]);
       const ids = (res.body.previews as { fileId: number }[]).map((p) => p.fileId);

@@ -4,7 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
-import { createTestApp, loginTestUser } from '../test/helpers.ts';
+import { openDatabase } from '../db/index.ts';
+import { createServices } from '../services/index.ts';
+import { PreviewService, type PreviewGenerator } from '../services/previewService.ts';
+import { createTestApp, createTestDb, loginTestUser } from '../test/helpers.ts';
 
 describe('library folder routes', () => {
   const { app, db } = createTestApp();
@@ -235,5 +238,38 @@ describe('library folder routes', () => {
       await send('put', '/folders/previews', body, carol).expect(403);
       await send('delete', '/folders/previews?path=photos', undefined, carol).expect(403);
     });
+  });
+});
+
+describe('default folder previews', () => {
+  it('come from every file type that the preview service supports', async () => {
+    const db = createTestDb();
+    const services = createServices(db, openDatabase(':memory:'));
+    const textPreviews: PreviewGenerator = {
+      kind: 'text',
+      extensions: ['txt'],
+      generate: async () => null,
+    };
+    services.previewService = new PreviewService(openDatabase(':memory:'), {
+      generators: [textPreviews],
+    });
+    const { app } = createTestApp(db, services);
+    const user = await loginTestUser(app, db);
+    const libraryId = libOps.createLibrary(db, 'A', '/data/a');
+    libOps.addMember(db, libraryId, user.user.id, 'owner');
+    const add = (api: string) => {
+      const stored = Path.join(...api.split('/'));
+      const id = createFile(db, `hash-${api}`, 10);
+      createLocation(db, stored, libraryId, id, locationMetadata(stored, 0, 0));
+      return id;
+    };
+    add('d/a.png');
+    const text = add('d/b.txt');
+
+    const res = await request(app)
+      .get(`/api/libraries/${libraryId}/folders`)
+      .set('Cookie', user.cookie);
+    expect(res.body.entries[0]).toMatchObject({ path: 'd', previewFileIds: [text] });
+    db.close();
   });
 });

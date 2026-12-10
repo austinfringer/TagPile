@@ -38,9 +38,7 @@
     Array.isArray(job.statusData?.exchanges) ? (job.statusData.exchanges as Exchange[]) : [],
   );
 
-  $effect(() => {
-    ensurePreviews(exchanges.map((exchange) => exchange.fileId));
-  });
+  $effect(() => ensurePreviews(exchanges.map((exchange) => exchange.fileId)));
 
   const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { FileSummary } from '../api';
-  import { ensurePreviews, previewSource } from '../previews.svelte';
+  import { ensurePreviews, previewAsset, previewSource } from '../previews.svelte';
 
   let {
     file,
@@ -26,6 +26,46 @@
 
   $effect(() => ensurePreviews([file.fileId]));
 
+  /** Hover animation. A preview can have a `strip` asset (a video has one): square frames side
+   *  by side in one image, with the count in `info.frames`. The tile loads it on the first
+   *  hover, then moves the background to the next frame on a timer. */
+  const FRAME_MS = 450;
+  const strip = $derived(previewAsset(file.fileId, 'strip'));
+  const frames = $derived(Number(strip?.info.frames) || 0);
+  let stripUrl = $state<string | null>(null);
+  let frame = $state(0);
+  let hovering = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  function stop() {
+    hovering = false;
+    clearInterval(timer);
+    timer = undefined;
+    frame = 0;
+  }
+
+  function play() {
+    if (frames > 1 && hovering && timer === undefined) {
+      frame = 0;
+      timer = setInterval(() => (frame = (frame + 1) % frames), FRAME_MS);
+    }
+  }
+
+  function onenter() {
+    if (!strip || frames < 2) return;
+    hovering = true;
+    if (stripUrl === strip.url) return play();
+    const url = strip.url;
+    const image = new Image();
+    image.onload = () => {
+      stripUrl = url;
+      play();
+    };
+    image.src = url;
+  }
+
+  $effect(() => stop);
+
   /** Uppercase extension for the preview placeholder: from the record first, else the
    *  filename suffix. */
   const extension = $derived.by(() => {
@@ -46,12 +86,22 @@
   data-context="file"
   data-file-id={file.fileId}
   data-file-name={file.name}
+  onmouseenter={onenter}
+  onmouseleave={stop}
   onclick={(e) => onclick?.(e)}
   ondblclick={(e) => ondblclick?.(e)}
 >
   <span class="preview">
     {#if preview}
       <img src={preview} alt="" />
+      {#if stripUrl && frame > 0}
+        <span
+          class="strip"
+          style:background-image="url({stripUrl})"
+          style:background-size="{frames * 100}% 100%"
+          style:background-position="{(frame / (frames - 1)) * 100}% 0"
+        ></span>
+      {/if}
     {:else if extension}
       <span class="extension">{extension}</span>
     {/if}
@@ -93,6 +143,7 @@
   }
 
   .preview {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -105,6 +156,13 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  .strip {
+    position: absolute;
+    inset: 0;
+    background-repeat: no-repeat;
+    pointer-events: none;
   }
 
   .extension {

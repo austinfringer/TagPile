@@ -13,6 +13,7 @@ import {
   setFolderPreviews,
 } from '../db/folder_operations.ts';
 import { parseApiPath, toStoredPath } from '../db/folder_paths.ts';
+import type { PreviewService } from '../services/previewService.ts';
 import { MAX_PAGE } from './libraryFiles.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import { isPositiveInt, parseQueryInt, parseQueryString, sendError } from './util.ts';
@@ -20,8 +21,16 @@ import { isPositiveInt, parseQueryInt, parseQueryString, sendError } from './uti
 export const MAX_FOLDER_COMPLETIONS = 50;
 export const MAX_FOLDER_PREVIEWS = 500;
 
-export function libraryFoldersRouter({ db }: { db: Db }) {
+export function libraryFoldersRouter({
+  db,
+  previewService,
+}: {
+  db: Db;
+  previewService: PreviewService;
+}) {
   const router = Router({ mergeParams: true });
+  //Any file type that the preview service can make a preview for can be a folder preview.
+  const { extensions: previewExtensions } = previewService;
   const canRead = requireCapability('can_read');
   const canTag = requireCapability('can_tag_files');
 
@@ -57,6 +66,7 @@ export function libraryFoldersRouter({ db }: { db: Db }) {
         query: q,
         limit,
         offset,
+        previewExtensions,
       });
       res.status(200).json({ path, ...listing });
     } catch (err) {
@@ -70,7 +80,11 @@ export function libraryFoldersRouter({ db }: { db: Db }) {
     const path = resolveFolder(req.query.path, res);
     if (path === null) return;
     try {
-      res.status(200).json({ folder: folderInfo(db, libraryIdOf(res), toStoredPath(path), q) });
+      const folder = folderInfo(db, libraryIdOf(res), toStoredPath(path), {
+        query: q,
+        previewExtensions,
+      });
+      res.status(200).json({ folder });
     } catch (err) {
       sendError(res, err);
     }

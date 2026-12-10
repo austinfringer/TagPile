@@ -5,6 +5,8 @@ import LibraryScanModule from '../JobModules/libraryScan.ts';
 import { JobManager } from './jobManager.ts';
 import { createLlmClient, type FetchFn, type LlmClient } from './llmClient.ts';
 import { PreviewService } from './previewService.ts';
+import { ImagePreviews } from './previews/image.ts';
+import { VideoPreviews } from './previews/video.ts';
 
 export interface AppServices {
   jobManager: JobManager;
@@ -17,12 +19,15 @@ export interface AppServices {
 export function createServices(
   db: Db,
   previewsDb: Db,
-  { fetch: fetchFn }: { fetch?: FetchFn } = {},
+  { fetch: fetchFn, ffmpegPath }: { fetch?: FetchFn; ffmpegPath?: string | null } = {},
 ): AppServices {
   const llmClient = createLlmClient(fetchFn);
   const jobManager = new JobManager(db);
   jobManager.registerModule(new LibraryScanModule());
   jobManager.registerModule(new JsonImportModule());
   jobManager.registerModule(new AutoTagModule({ llmClient }));
-  return { jobManager, previewService: new PreviewService(previewsDb), llmClient };
+  const previewService = new PreviewService(previewsDb, {
+    generators: [new ImagePreviews(), new VideoPreviews(ffmpegPath)],
+  });
+  return { jobManager, previewService, llmClient };
 }

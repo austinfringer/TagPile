@@ -1,10 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import type { FileSummary, FolderEntry } from '../api';
 import { createFolderListing } from './folderListing.svelte';
-
-const ensurePreviews = vi.hoisted(() => vi.fn());
-vi.mock('../previews.svelte', () => ({ ensurePreviews }));
 
 const file = (fileId: number): FileSummary => ({ fileId, name: `f${fileId}.png` }) as FileSummary;
 const fileEntry = (fileId: number): FolderEntry => ({
@@ -30,7 +27,6 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('createFolderListing', () => {
   let cleanup: () => void;
-  beforeEach(() => ensurePreviews.mockClear());
   afterEach(() => cleanup?.());
 
   function setup(fetchFn: typeof fetch, extra: Record<string, unknown> = {}) {
@@ -53,7 +49,7 @@ describe('createFolderListing', () => {
     return { state, listing, onFiles, onMissingFolder };
   }
 
-  it('loads a page and fetches previews for files and directories', async () => {
+  it('loads a page of files and directories', async () => {
     const fetchFn = vi
       .fn()
       .mockResolvedValue(
@@ -67,7 +63,6 @@ describe('createFolderListing', () => {
     expect(listing.results?.total).toBe(3);
     expect(listing.pageCount).toBe(2);
     expect(onFiles).toHaveBeenCalledWith([file(1)]);
-    expect(ensurePreviews).toHaveBeenCalledWith([7, 8, 1]);
   });
 
   it('goes back to page 0 on a new path and reloads on request', async () => {

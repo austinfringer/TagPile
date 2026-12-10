@@ -8,6 +8,7 @@ import {
   folderInfo,
   listFolder,
   setFolderPreviews,
+  SKIP_WINDOW,
   type DirectoryEntry,
   type FileEntry,
   type FolderEntry,
@@ -16,6 +17,9 @@ import { openDatabase, runMigrations, type Db } from './index.ts';
 import * as libOps from './library_operations.ts';
 import { migrations } from './migrations.ts';
 import * as tagOps from './tagging_operations.ts';
+
+/** Extensions that can have a preview, as `PreviewService.extensions` gives them. */
+const previewExtensions = ['png', 'jpg', 'jpeg', 'webp', 'mp4'];
 
 describe('folder_operations', () => {
   let db: Db;
@@ -48,7 +52,8 @@ describe('folder_operations', () => {
     return id;
   };
 
-  const list = (dir: string, options = {}) => listFolder(db, libraryId, dir, options, '/');
+  const list = (dir: string, options = {}) =>
+    listFolder(db, libraryId, dir, { previewExtensions, ...options }, '/');
   const names = (entries: FolderEntry[]) => entries.map((e) => `${e.kind[0]}:${e.name}`);
   const dirsOf = (entries: FolderEntry[]) =>
     entries.filter((e): e is DirectoryEntry => e.kind === 'directory');
@@ -153,15 +158,43 @@ describe('folder_operations', () => {
       expect(list('', { offset: 2, limit: 2 }).total).toBe(6);
     });
 
-    it('gives default previews from present direct images that match the query', () => {
+    it('lists many small subdirectories after the scan changes to one grouped pass', () => {
+      const count = SKIP_WINDOW * 2 + 10;
+      const pad = (i: number) => String(i).padStart(4, '0');
+      for (let i = 0; i < count; i++) {
+        add(`d/s${pad(i)}/x.png`);
+        if (i % 100 === 0) add(`d/s${pad(i)}.txt`, { missing: i === 0 });
+      }
+      add(`d/s${pad(count - 1)}/deep/y.png`, { missing: true });
+      add('d/z.txt');
+      const { total, entries } = list('d', { offset: count - 2, limit: 10 });
+      const directFiles = Math.ceil(count / 100) + 1;
+      expect(total).toBe(count + directFiles);
+      expect(dirsOf(entries).map((d) => [d.name, d.fileCount, d.missingCount])).toEqual([
+        [`s${pad(count - 2)}`, 1, 0],
+        [`s${pad(count - 1)}`, 2, 1],
+      ]);
+      expect(filesOf(entries).map((f) => f.name)).toEqual([
+        's0000.txt',
+        's0100.txt',
+        's0200.txt',
+        's0300.txt',
+        's0400.txt',
+        's0500.txt',
+        'z.txt',
+      ]);
+      expect(list('d', { limit: 1 }).entries).toMatchObject([{ name: 's0000', fileCount: 1 }]);
+    });
+
+    it('gives default previews from present direct files that can have a preview', () => {
       const cat = tagOps.createTag(db, { alias: 'cat', libraryId });
-      const p = ['p/e.png', 'p/a.jpg', 'p/c.webp', 'p/b.jpeg', 'p/d.png'].map((path) => add(path));
+      const p = ['p/e.png', 'p/a.jpg', 'p/c.webp', 'p/b.mp4', 'p/d.png'].map((path) => add(path));
       add('p/0.txt');
       add('p/00.png', { missing: true });
       add('p/sub/aa.png');
       const dir = () => list('').entries[0] as DirectoryEntry;
       expect(dir().pinned).toBe(false);
-      //By path: a.jpg, b.jpeg, c.webp, d.png
+      //By path: a.jpg, b.mp4, c.webp, d.png
       expect(dir().previewFileIds).toEqual([p[1], p[3], p[2], p[4]]);
 
       tagOps.tagFile(db, p[0]!, cat, libraryId);
@@ -215,12 +248,12 @@ describe('folder_operations', () => {
       add('a\\b\\x.png');
       add('a\\y.png');
       add('ab\\z.png');
-      const root = listFolder(db, libraryId, '', {}, '\\');
+      const root = listFolder(db, libraryId, '', { previewExtensions }, '\\');
       expect(root.entries.map((e) => [e.path, e.kind])).toEqual([
         ['a', 'directory'],
         ['ab', 'directory'],
       ]);
-      const a = listFolder(db, libraryId, 'a', {}, '\\');
+      const a = listFolder(db, libraryId, 'a', { previewExtensions }, '\\');
       expect(a.entries.map((e) => [e.path, e.name])).toEqual([
         ['a/b', 'b'],
         ['a/y.png', 'y.png'],
@@ -229,7 +262,7 @@ describe('folder_operations', () => {
       expect(filesOf(a.entries)[0]!.file).toMatchObject({ path: 'a/y.png', name: 'y.png' });
       expect(folderExists(db, libraryId, 'a\\b', '\\')).toBe(true);
       expect(childDirectoryNames(db, libraryId, 'a', '', 10, '\\')).toEqual(['b']);
-      expect(folderInfo(db, libraryId, 'a', '', '\\')).toMatchObject({
+      expect(folderInfo(db, libraryId, 'a', { query: '', previewExtensions }, '\\')).toMatchObject({
         path: 'a',
         fileCount: 2,
         directFileCount: 1,
@@ -260,7 +293,7 @@ describe('folder_operations', () => {
       add('other.png', { size: 100 });
       tagOps.tagFile(db, x, cat, libraryId);
 
-      const info = folderInfo(db, libraryId, 'a', '', '/');
+      const info = folderInfo(db, libraryId, 'a', { query: '', previewExtensions }, '/');
       expect(info).toMatchObject({
         path: 'a',
         name: 'a',
@@ -275,12 +308,14 @@ describe('folder_operations', () => {
       expect(info.earliestCreated).toBeTypeOf('number');
       expect(info.latestModified).toBeGreaterThan(info.earliestCreated!);
 
-      expect(folderInfo(db, libraryId, 'a', 'cat', '/')).toMatchObject({
+      expect(
+        folderInfo(db, libraryId, 'a', { query: 'cat', previewExtensions }, '/'),
+      ).toMatchObject({
         fileCount: 2,
         directoryCount: 0,
         totalSize: 20,
       });
-      expect(folderInfo(db, libraryId, '', '', '/')).toMatchObject({
+      expect(folderInfo(db, libraryId, '', { query: '', previewExtensions }, '/')).toMatchObject({
         path: '',
         name: '',
         fileCount: 5,
@@ -291,7 +326,9 @@ describe('folder_operations', () => {
 
     it('gives zeros and nulls for a folder with no match', () => {
       add('a/x.png');
-      expect(folderInfo(db, libraryId, 'a', 'size:>100', '/')).toMatchObject({
+      expect(
+        folderInfo(db, libraryId, 'a', { query: 'size:>100', previewExtensions }, '/'),
+      ).toMatchObject({
         fileCount: 0,
         directFileCount: 0,
         directoryCount: 0,
@@ -307,7 +344,7 @@ describe('folder_operations', () => {
       const x = add('a/x.png');
       const y = add('a/y.png');
       setFolderPreviews(db, libraryId, 'a', [y, x]);
-      expect(folderInfo(db, libraryId, 'a', '', '/')).toMatchObject({
+      expect(folderInfo(db, libraryId, 'a', { query: '', previewExtensions }, '/')).toMatchObject({
         pinnedFileIds: [y, x],
         previewFileIds: [y, x],
       });
@@ -368,11 +405,11 @@ describe('0003_folder_previews migration', () => {
       ).run();
 
       expect(runMigrations(db)).toEqual(['0003_folder_previews', '0004_location_indexes']);
-      expect(listFolder(db, 1, 'a', {}, '/').entries).toMatchObject([
+      expect(listFolder(db, 1, 'a', { previewExtensions }, '/').entries).toMatchObject([
         { kind: 'file', path: 'a/x.png' },
       ]);
       setFolderPreviews(db, 1, 'a', [1]);
-      expect(listFolder(db, 1, '', {}, '/').entries).toMatchObject([
+      expect(listFolder(db, 1, '', { previewExtensions }, '/').entries).toMatchObject([
         { kind: 'directory', path: 'a', pinned: true, previewFileIds: [1] },
       ]);
 

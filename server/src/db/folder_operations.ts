@@ -8,7 +8,6 @@
 //matching location below it does not show.
 
 import Path from 'node:path';
-import { PREVIEWABLE_EXTENSIONS } from '../services/previewService.ts';
 import { getFileSummaries, type FileSummary } from './file_operations.ts';
 import { baseName, childRange, toApiPath } from './folder_paths.ts';
 import type { Db } from './index.ts';
@@ -74,7 +73,16 @@ export type FolderInfo = {
   previewFileIds: number[];
 };
 
-export type ListFolderOptions = { query?: string; limit?: number; offset?: number };
+/** The lowercase extensions that can have a preview: `PreviewService.extensions`. Default
+ *  folder previews come only from these files. */
+export type PreviewOptions = { previewExtensions: readonly string[] };
+
+export type ListFolderOptions = PreviewOptions & {
+  query?: string;
+  limit?: number;
+  offset?: number;
+};
+export type FolderInfoOptions = PreviewOptions & { query?: string };
 
 /** The FROM and WHERE parts that select the locations below `dir` that match the query.
  *  `@sep` and `@offset` are named parameters; the other parameters are positional. */
@@ -145,9 +153,16 @@ type DirectoryScan = {
   names: string[];
   /** The matching locations that are direct children of the directory. */
   directFiles: number;
-  /** Counts for each name, when the scan already has them. */
-  counts: Map<string, DirCounts> | null;
+  /** Counts for the names that the scan already has counts for. */
+  counts: Map<string, DirCounts>;
 };
+
+/** The skip scan checks its progress after this number of subdirectories. */
+export const SKIP_WINDOW = 256;
+/** One skip costs about the same time as reading this number of index rows. When the
+ *  subdirectories of a window hold fewer rows than this on average, the scan reads the
+ *  rest of the range in one grouped pass. */
+const ROWS_PER_SKIP = 40;
 
 /** The counts of the locations in the subtree of the stored directory `child`. It reads the
  *  covering index only. */
@@ -161,34 +176,48 @@ function subtreeCounts(db: Db, libraryId: number, child: string, sep: string): D
     .get(libraryId, lo, hi) as DirCounts;
 }
 
+type GroupRow = { name: string | null } & DirCounts;
+
+/** Adds grouped rows (a null name holds the direct files) to a scan. */
+function addGroups(scan: DirectoryScan, rows: readonly GroupRow[]) {
+  for (const row of rows) {
+    if (row.name === null) scan.directFiles += row.file_count;
+    else {
+      scan.names.push(row.name);
+      scan.counts.set(row.name, row);
+    }
+  }
+}
+
 /** The subdirectories and the direct file count of a directory. A query with terms groups the
- *  matching locations in one pass. Without terms, no row of the subtrees is read: the scan
- *  finds the first location of a subdirectory, then jumps to the end of that subtree, so the
- *  cost follows the number of subdirectories and direct files, not the size of the tree. */
+ *  matching locations in one pass. Without terms, the scan first skips: it finds the first
+ *  location of a subdirectory, then jumps to the end of that subtree, so it does not read the
+ *  rows of the subtrees. This is fast for a few large subdirectories. For many small
+ *  subdirectories one statement for each skip costs more than reading the rows, so after each
+ *  window of skips the scan counts the rows it skipped, and when they are few it reads the
+ *  rest of the range in one grouped pass. */
 function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): DirectoryScan {
   const { sep, offset } = scope.named;
+  const scan: DirectoryScan = { names: [], directFiles: 0, counts: new Map() };
+  const group = (from: string, where: string) =>
+    `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
+       COUNT(*) AS file_count, COALESCE(SUM(l.missing), 0) AS missing_count
+     FROM ${from} ${where} GROUP BY name`;
   if (scope.compiled.where !== null) {
-    const rows = db
-      .prepare(
-        `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
-           COUNT(*) AS file_count, SUM(l.missing) AS missing_count
-         FROM ${scope.from} GROUP BY name ORDER BY name COLLATE NOCASE, name`,
-      )
-      .all(...scope.params, scope.named) as ({ name: string | null } & DirCounts)[];
-    const subdirectories = rows.filter((r) => r.name !== null);
-    return {
-      names: subdirectories.map((r) => r.name!),
-      directFiles: rows.find((r) => r.name === null)?.file_count ?? 0,
-      counts: new Map(subdirectories.map((r) => [r.name!, r])),
-    };
+    addGroups(
+      scan,
+      db.prepare(group(scope.from, '')).all(...scope.params, scope.named) as GroupRow[],
+    );
+    scan.names.sort(byName);
+    return scan;
   }
 
-  const { hi } = childRange(dir, sep);
-  const upper = hi === null ? '' : 'AND path < @hi';
+  const { lo, hi } = childRange(dir, sep);
+  const upper = hi === null ? '' : 'AND l.path < @hi';
   const bounds = hi === null ? {} : { hi };
   const next = db.prepare(
     `SELECT l.path, ${SEGMENT} AS name FROM locations l
-     WHERE l.library_id = @lib AND l.path >= @from ${upper.replace('path', 'l.path')}
+     WHERE l.library_id = @lib AND l.path >= @from ${upper}
        AND ${IN_SUBDIRECTORY}
      ORDER BY l.path LIMIT 1`,
   );
@@ -198,25 +227,37 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
   const countFrom = db.prepare(
     'SELECT COUNT(*) AS n FROM locations WHERE library_id = @lib AND path >= @from',
   );
-  const direct = (from: string, to: string | null) =>
+  const count = (from: string, to: string | null) =>
     (to === null
       ? (countFrom.get({ lib: libraryId, from }) as { n: number })
       : (countTo.get({ lib: libraryId, from, to }) as { n: number })
     ).n;
 
-  const names: string[] = [];
-  let directFiles = 0;
-  let cursor = childRange(dir, sep).lo;
+  let cursor = lo;
+  let windowStart = cursor;
+  let skips = 0;
   for (;;) {
     const row = next.get({ lib: libraryId, from: cursor, offset, sep, ...bounds }) as
       { path: string; name: string } | undefined;
     //The rows from the cursor up to the first subdirectory row are direct files.
-    directFiles += direct(cursor, row?.path ?? hi);
+    scan.directFiles += count(cursor, row?.path ?? hi);
     if (!row) break;
-    names.push(row.name);
+    scan.names.push(row.name);
     cursor = childRange(joinDir(dir, row.name, sep), sep).hi!;
+    if (++skips % SKIP_WINDOW !== 0) continue;
+    if (count(windowStart, cursor) >= SKIP_WINDOW * ROWS_PER_SKIP) {
+      windowStart = cursor;
+      continue;
+    }
+    //The cursor is at the end of a subtree, so no subdirectory is split between the parts.
+    const rows = db
+      .prepare(group('locations l', `WHERE l.library_id = @lib AND l.path >= @from ${upper}`))
+      .all({ lib: libraryId, from: cursor, offset, sep, ...bounds }) as GroupRow[];
+    addGroups(scan, rows);
+    break;
   }
-  return { names: names.sort(byName), directFiles, counts: null };
+  scan.names.sort(byName);
+  return scan;
 }
 
 /** The pinned files of each stored directory path that still have a location in the library,
@@ -242,8 +283,6 @@ function pinnedFiles(db: Db, libraryId: number, dirs: readonly string[]): Map<st
   return out;
 }
 
-const PREVIEWABLE = inClause(PREVIEWABLE_EXTENSIONS);
-
 /** Up to 4 direct-child files of `dir` that are present, have a previewable extension and
  *  match the query, by path. The scan follows the index order, so it stops at the 4th match. */
 function defaultPreviews(
@@ -251,8 +290,11 @@ function defaultPreviews(
   libraryId: number,
   dir: string,
   compiled: CompiledSearch,
+  previewExtensions: readonly string[],
   sep: string,
 ): number[] {
+  if (previewExtensions.length === 0) return [];
+  const PREVIEWABLE = inClause(previewExtensions);
   const scope = scopeOf(db, libraryId, dir, '', sep, compiled);
   //With no query terms the join is not needed, and the covering index holds every column.
   const plain = compiled.where === null;
@@ -275,7 +317,7 @@ export function listFolder(
   db: Db,
   libraryId: number,
   dir: string,
-  { query = '', limit = 100, offset = 0 }: ListFolderOptions = {},
+  { query = '', limit = 100, offset = 0, previewExtensions }: ListFolderOptions,
   sep: string = Path.sep,
 ): FolderListing {
   const scope = scopeOf(db, libraryId, dir, query, sep);
@@ -290,14 +332,15 @@ export function listFolder(
   const entries: FolderEntry[] = dirPage.map((name, i): DirectoryEntry => {
     const stored = dirPaths[i]!;
     const pinned = pins.get(stored);
-    const count = counts?.get(name) ?? subtreeCounts(db, libraryId, stored, sep);
+    const count = counts.get(name) ?? subtreeCounts(db, libraryId, stored, sep);
     return {
       kind: 'directory',
       path: toApiPath(stored, sep),
       name,
       fileCount: count.file_count,
       missingCount: count.missing_count,
-      previewFileIds: pinned ?? defaultPreviews(db, libraryId, stored, scope.compiled, sep),
+      previewFileIds:
+        pinned ?? defaultPreviews(db, libraryId, stored, scope.compiled, previewExtensions, sep),
       pinned: pinned !== undefined,
     };
   });
@@ -372,7 +415,7 @@ export function folderInfo(
   db: Db,
   libraryId: number,
   dir: string,
-  query = '',
+  { query = '', previewExtensions }: FolderInfoOptions,
   sep: string = Path.sep,
 ): FolderInfo {
   const scope = scopeOf(db, libraryId, dir, query, sep);
@@ -411,7 +454,7 @@ export function folderInfo(
     previewFileIds:
       pinnedFileIds.length > 0
         ? pinnedFileIds
-        : defaultPreviews(db, libraryId, dir, scope.compiled, sep),
+        : defaultPreviews(db, libraryId, dir, scope.compiled, previewExtensions, sep),
   };
 }
 

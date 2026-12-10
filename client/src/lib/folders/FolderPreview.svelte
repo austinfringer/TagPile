@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
-  import { ensurePreviews, previewSource } from '../previews.svelte';
+  import { ensurePreviews, previewPending, previewSource } from '../previews.svelte';
   import { pickPreviews } from './path';
 
   let {
@@ -15,13 +15,16 @@
   } = $props();
 
   const ids = $derived(pickPreviews(previewFileIds, pinned));
-  const sources = $derived(ids.map((id) => previewSource(id)));
+  /** The loaded previews fill the first slots, so a file with no preview leaves no gap. */
+  const sources = $derived(ids.map((id) => previewSource(id)).filter((src) => src !== null));
+  /** No file has a preview: every answer is in, and none has one. */
+  const none = $derived(sources.length === 0 && ids.every((id) => !previewPending(id)));
 
   $effect(() => ensurePreviews(ids));
 </script>
 
 <span class="preview">
-  {#if ids.length === 0}
+  {#if ids.length === 0 || none}
     <span class="empty"><Icon name="folder" size={iconSize} /></span>
   {:else}
     <span class="quad" data-testid="folder-previews">

@@ -10,7 +10,7 @@ import { getLlmSettings, type LlmSettings } from '../db/settings_operations.ts';
 import { ValidationError } from '../db/errors.ts';
 import type { LlmClient } from '../services/llmClient.ts';
 import { findContent } from '../routes/content.ts';
-import { MAX_PREVIEW_SOURCE_BYTES } from '../routes/previews.ts';
+import { MAX_IMAGE_SOURCE_BYTES } from '../services/previews/image.ts';
 import { isPositiveInt } from '../routes/util.ts';
 import { DbSelectionWalker } from './dbSelection.ts';
 import { parseSelection, type JobSelection, type SelectionSupport } from './selection.ts';
@@ -383,7 +383,7 @@ export type ImageLoader = (
 
 export const loadResizedImage: ImageLoader = async (db, fileId, libraryId, maxImageSize) => {
   const location = await findContent(db, { fileId }, [libraryId]);
-  if (!location || location.size > MAX_PREVIEW_SOURCE_BYTES) return null;
+  if (!location || location.size > MAX_IMAGE_SOURCE_BYTES) return null;
   const buffer = await readFile(location.fullPath);
   const source = await sharp(buffer).metadata();
   const { data, info } = await sharp(buffer)

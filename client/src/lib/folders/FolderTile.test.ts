@@ -53,6 +53,21 @@ describe('FolderTile', () => {
     expect(screen.getByTestId('folder-previews').children).toHaveLength(4);
   });
 
+  it('packs the previews into the first slots and skips files with no preview', async () => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ previews: [{ fileId: 2, mime: 'image/jpeg', data: 'AAAA' }], notFound: [] }),
+    );
+    const { container } = render(FolderTile, { entry: entry() });
+    await vi.waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(1));
+    expect(container.querySelector('.slot img')).toBe(container.querySelector('.slot')!.firstChild);
+  });
+
+  it('shows the folder icon when no preview file has a preview', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ previews: [], notFound: [] }));
+    render(FolderTile, { entry: entry() });
+    await vi.waitFor(() => expect(screen.queryByTestId('folder-previews')).not.toBeInTheDocument());
+  });
+
   it('shows the folder icon when there are no previews, and dims a missing-only folder', () => {
     render(FolderTile, { entry: entry({ previewFileIds: [], fileCount: 2, missingCount: 2 }) });
     expect(screen.queryByTestId('folder-previews')).not.toBeInTheDocument();
