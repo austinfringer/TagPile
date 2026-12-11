@@ -152,7 +152,12 @@ describe('library file routes', () => {
       tagOps.tagFile(db, files[2]!, t, libA);
       const res = await get(`/files/${files[2]}`);
       expect(res.status).toBe(200);
-      expect(res.body.file).toMatchObject({ fileId: files[2], name: 'c.txt', locationCount: 1 });
+      expect(res.body.file).toMatchObject({
+        fileId: files[2],
+        name: 'c.txt',
+        locationCount: 1,
+        hash: 'hash-c.txt',
+      });
       expect(res.body.locations).toEqual([expect.objectContaining({ path: 'c.txt' })]);
       expect(res.body.instances).toContainEqual({ tagId: t, name: `tag${seq}`, values: [] });
       expect(res.body.tags[t]).toMatchObject({ tagId: t, name: `tag${seq}` });

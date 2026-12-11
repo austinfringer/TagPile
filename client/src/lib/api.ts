@@ -537,7 +537,8 @@ export interface FileInstance {
 }
 
 export interface FileDetail {
-  file: { file_id: number; file_hash: string; size: number };
+  /** The summary as seen from the library, with the content hash. */
+  file: FileSummary & { hash: string };
   locations: FileLocation[];
   instances: FileInstance[];
   tags?: Record<number, TagSummary>;

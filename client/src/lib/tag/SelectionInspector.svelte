@@ -2,7 +2,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import TagChip from '../TagChip.svelte';
   import StackViewerModal from './StackViewerModal.svelte';
-  import { formatBytes, formatDate } from '../format';
+  import { fileValueText, formatBytes, formatDate } from '../format';
   import { ensurePreviews, previewSource } from '../previews.svelte';
   import { tagStore } from '../tagStore.svelte';
   import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
@@ -108,34 +108,6 @@
     const name = file?.name ?? `#${fileId}`;
     const raw = file?.extension ?? /\.([^.]+)$/.exec(name)?.[1] ?? null;
     return raw ? raw.toUpperCase() : 'FILE';
-  }
-
-  function formatTime(seconds: number): string {
-    const whole = Math.round(seconds);
-    const h = Math.floor(whole / 3600);
-    const m = Math.floor((whole % 3600) / 60);
-    const s = whole % 60;
-    const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-    return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
-  }
-
-  function valueText(value: FileValue): string {
-    if (value.kind === 'text') return value.text;
-    if (value.kind === 'number') return String(value.number);
-    if (value.kind !== 'anchor') return '';
-    const parts: string[] = [];
-    if (value.tStart !== null || value.tEnd !== null) {
-      const start = value.tStart === null ? '' : formatTime(value.tStart);
-      const end = value.tEnd === null ? '' : formatTime(value.tEnd);
-      parts.push(value.tEnd === null ? start || end : `${start}–${end}`);
-    }
-    if (value.rx !== null || value.ry !== null || value.rw !== null || value.rh !== null) {
-      const region = [value.rx, value.ry, value.rw, value.rh]
-        .map((v) => (v === null ? '-' : v.toFixed(2)))
-        .join(', ');
-      parts.push(`region (${region})`);
-    }
-    return parts.join(' ') || 'anchor';
   }
 
   function tagChipsOf(values: FileValue[]): { valueId: number; tagId: number }[] {
@@ -260,7 +232,7 @@
                 <span class="tag-value-name">{inst.name}</span>
                 <span class="tag-value-values">
                   {#each textValuesOf(inst.values) as value (value.valueId)}
-                    <p>{valueText(value)}</p>
+                    <p>{fileValueText(value)}</p>
                   {/each}
                   {#if chips.length > 0}
                     <span class="tag-value-chips">

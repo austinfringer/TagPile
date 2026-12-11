@@ -433,7 +433,7 @@ describe('autocompleteQuery', () => {
 
 describe('fetchFile', () => {
   it('GETs the file detail endpoint', async () => {
-    const payload = { file: { file_id: 4, file_hash: 'h', size: 1 }, locations: [], instances: [] };
+    const payload = { file: { fileId: 4, hash: 'h', size: 1 }, locations: [], instances: [] };
     const fetchFn = mockFetch(200, payload);
 
     await expect(fetchFile(2, 4, fetchFn)).resolves.toEqual(payload);

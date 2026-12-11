@@ -6,11 +6,11 @@
   import { currentPath } from './lib/router.svelte';
   import AutomationPage from './pages/AutomationPage.svelte';
   import BrowsePage from './pages/BrowsePage.svelte';
+  import FileDetailPage from './pages/FileDetailPage.svelte';
   import JobDetailPage from './pages/JobDetailPage.svelte';
   import JobsPage from './pages/JobsPage.svelte';
   import LibrariesPage from './pages/LibrariesPage.svelte';
   import ManageTagsPage from './pages/ManageTagsPage.svelte';
-  import PlaceholderPage from './pages/PlaceholderPage.svelte';
   import SettingsPage from './pages/SettingsPage.svelte';
   import TagDetailPage from './pages/TagDetailPage.svelte';
   import TagPage from './pages/TagPage.svelte';
@@ -61,7 +61,9 @@
         <TagDetailPage id={tagIdFromPath(path)!} />
       {/key}
     {:else if fileIdFromPath(path) !== null}
-      <PlaceholderPage label="File #{fileIdFromPath(path)}" />
+      {#key fileIdFromPath(path)}
+        <FileDetailPage id={fileIdFromPath(path)!} />
+      {/key}
     {:else if path === '/settings/users'}
       <UserManagementPage />
     {:else if path === '/settings'}

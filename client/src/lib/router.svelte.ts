@@ -1,5 +1,5 @@
 /** Tiny pushState router: the app shell is a single-page app whose paths (`/`, `/tag`, `/tags`,
- *  `/tags/:id`, `/libraries`, `/jobs`, `/jobs/:id`, `/automations/new`, `/automations/:id`, `/settings`, `/settings/users`) the server serves identically in production.
+ *  `/tags/:id`, `/files/:id`, `/libraries`, `/jobs`, `/jobs/:id`, `/automations/new`, `/automations/:id`, `/settings`, `/settings/users`) the server serves identically in production.
  *  `currentPath()` is the pathname only. The query string is separate state: read it with
  *  `queryParam(name)` and change it with `setQueryParam(name, value)`. A page can keep its
  *  state in the URL this way, such as the folder path in `?path=`. */

@@ -142,11 +142,15 @@ type DirCounts = { file_count: number; missing_count: number };
 
 /** SQLite's NOCASE folds ASCII letters only. */
 const foldAscii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-const byName = (a: string, b: string) => {
-  const x = foldAscii(a);
-  const y = foldAscii(b);
-  return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
-};
+/** Sorts names in place by NOCASE, then by the exact name. It folds each name one time:
+ *  folding in the comparator costs more than the sort for a large directory. */
+function sortByName(names: string[]) {
+  const keyed = names.map((name) => ({ name, key: foldAscii(name) }));
+  keyed.sort((a, b) =>
+    a.key < b.key ? -1 : a.key > b.key ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  for (let i = 0; i < keyed.length; i++) names[i] = keyed[i]!.name;
+}
 
 type DirectoryScan = {
   /** The subdirectory names, in listing order. */
@@ -208,7 +212,7 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
       scan,
       db.prepare(group(scope.from, '')).all(...scope.params, scope.named) as GroupRow[],
     );
-    scan.names.sort(byName);
+    sortByName(scan.names);
     return scan;
   }
 
@@ -256,7 +260,7 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
     addGroups(scan, rows);
     break;
   }
-  scan.names.sort(byName);
+  sortByName(scan.names);
   return scan;
 }
 
