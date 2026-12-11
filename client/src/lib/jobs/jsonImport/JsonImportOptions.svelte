@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { fetchLibraries, type LibrarySummary } from '../../api';
+  import { untrack } from 'svelte';
   import TagAutocompleteInput, { type SelectedTag } from '../../tag/TagAutocompleteInput.svelte';
   import type { JobOptionProps } from '../registry';
 
-  let { onChange }: JobOptionProps = $props();
+  let { libraryId, initial, onChange }: JobOptionProps = $props();
 
   interface PathDraft {
     path: string;
@@ -11,46 +11,66 @@
     tag: SelectedTag | null;
   }
 
-  let libraries = $state<LibrarySummary[] | null>(null);
-  let loadError = $state<string | null>(null);
-  let libraryId = $state('');
-  let subpath = $state('');
-  let ignoreText = $state('');
-  const ignorePlaceholder = 'One pattern per line, e.g.\n*.tmp\nThumbs.db\nnode_modules';
-  let paths = $state<PathDraft[]>([{ path: '', direct: false, tag: null }]);
-  let createIfMissing = $state(false);
-  let parent = $state<SelectedTag | null>(null);
-  let color = $state('#e74c3c');
+  const initialOptions = untrack(() => initial ?? {});
+
+  function emptyPath(): PathDraft {
+    return { path: '', direct: false, tag: null };
+  }
+
+  function tagFrom(entry: Record<string, unknown>): SelectedTag | null {
+    if (typeof entry.tagId !== 'number') return null;
+    return {
+      tagId: entry.tagId,
+      name: typeof entry.tagName === 'string' ? entry.tagName : `#${entry.tagId}`,
+      color: null,
+    };
+  }
+
+  function pathDrafts(value: unknown): PathDraft[] {
+    if (!Array.isArray(value)) return [emptyPath()];
+    const drafts = value
+      .filter((entry): entry is Record<string, unknown> =>
+        Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
+      )
+      .map((entry) => ({
+        path: typeof entry.path === 'string' ? entry.path : '',
+        direct: entry.direct === true,
+        tag: tagFrom(entry),
+      }));
+    return drafts.length > 0 ? drafts : [emptyPath()];
+  }
+
+  function initialParent(): SelectedTag | null {
+    const tagId = initialOptions.parentTagId;
+    if (typeof tagId !== 'number') return null;
+    return {
+      tagId,
+      name: typeof initialOptions.parentName === 'string' ? initialOptions.parentName : `#${tagId}`,
+      color: null,
+    };
+  }
+
+  let paths = $state<PathDraft[]>(pathDrafts(initialOptions.paths));
+  let createIfMissing = $state(initialOptions.createIfMissing === true);
+  let parent = $state<SelectedTag | null>(initialParent());
+  let color = $state(typeof initialOptions.color === 'string' ? initialOptions.color : '#e74c3c');
   const hasDirect = $derived(paths.some((draft) => draft.direct));
 
   $effect(() => {
-    fetchLibraries()
-      .then((libs) => (libraries = libs))
-      .catch((e: unknown) => (loadError = e instanceof Error ? e.message : String(e)));
-  });
-
-  $effect(() => {
-    const ignorePaths = ignoreText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '');
     const valid =
-      libraryId !== '' &&
+      paths.length > 0 &&
       paths.every((draft) => draft.path.trim() !== '' && (draft.direct || draft.tag !== null));
     if (!valid) {
       onChange(null);
       return;
     }
     onChange({
-      libraryId: Number(libraryId),
       paths: paths.map((draft) => ({
         path: draft.path.trim(),
         ...(draft.direct
           ? { direct: true }
           : { tagId: draft.tag!.tagId, tagName: draft.tag!.name }),
       })),
-      ...(subpath.trim() !== '' ? { subpath: subpath.trim() } : {}),
-      ...(ignorePaths.length > 0 ? { ignorePaths } : {}),
       ...(hasDirect && createIfMissing
         ? {
             createIfMissing: true,
@@ -71,23 +91,6 @@
 </script>
 
 <div class="fields">
-  <label>
-    <span class="label">Library</span>
-    {#if loadError}
-      <p class="error">Libraries unavailable: {loadError}</p>
-    {:else if libraries === null}
-      <p class="loading">Loading libraries…</p>
-    {:else if libraries.length === 0}
-      <p class="error">No libraries yet — create one under Settings.</p>
-    {:else}
-      <select bind:value={libraryId} disabled={libraries.length === 0}>
-        <option value="" disabled>Select a library</option>
-        {#each libraries as lib (lib.library_id)}
-          <option value={String(lib.library_id)}>{lib.name}</option>
-        {/each}
-      </select>
-    {/if}
-  </label>
   <table class="path-table" aria-label="JSON paths">
     <thead>
       <tr>
@@ -113,7 +116,7 @@
           <td>
             <div class:greyed={draft.direct}>
               <TagAutocompleteInput
-                libraryId={libraryId === '' ? null : Number(libraryId)}
+                {libraryId}
                 bind:selected={draft.tag}
                 disabled={draft.direct}
                 placeholder="Search tags"
@@ -146,14 +149,6 @@
   </table>
   <p class="hint">Direct: extracted values are tag names, applied as tags.</p>
   <button type="button" class="text-button add-path" onclick={addPath}>+ Add JSON path</button>
-  <label>
-    <span class="label">Subfolder</span>
-    <input type="text" bind:value={subpath} placeholder="Leave empty to scan the whole library" />
-  </label>
-  <label>
-    <span class="label">Ignore list</span>
-    <textarea rows="3" bind:value={ignoreText} placeholder={ignorePlaceholder}></textarea>
-  </label>
   {#if hasDirect}
     <label class="checkbox-row">
       <input type="checkbox" bind:checked={createIfMissing} />
@@ -164,7 +159,7 @@
       <label>
         <span class="label">Parent for created tags</span>
         <TagAutocompleteInput
-          libraryId={libraryId === '' ? null : Number(libraryId)}
+          {libraryId}
           bind:selected={parent}
           placeholder="No parent"
           ariaLabel="Parent for created tags"
@@ -199,9 +194,7 @@
     color: $color-text-dim;
   }
 
-  select,
-  input[type='text'],
-  textarea {
+  input[type='text'] {
     width: 100%;
     padding: 10px 12px;
     font-size: 13px;
@@ -212,12 +205,7 @@
     font-family: inherit;
   }
 
-  textarea {
-    resize: vertical;
-  }
-
-  input::placeholder,
-  textarea::placeholder {
+  input::placeholder {
     color: $color-text-dim;
   }
 
@@ -318,17 +306,5 @@
   .greyed {
     opacity: 0.45;
     pointer-events: none;
-  }
-
-  .error {
-    margin: 0;
-    font-size: 12px;
-    color: $color-error;
-  }
-
-  .loading {
-    margin: 0;
-    font-size: 12px;
-    color: $color-text-dim;
   }
 </style>

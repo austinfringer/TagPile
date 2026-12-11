@@ -4,6 +4,24 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Browse page: a file grid with large previews, the same preview size and page size controls as the Tag page, and file type and sort controls. The browser keeps the view settings.
+- Tag shortcuts on the Browse page: a click on a tag adds it to the search, and a shift-click excludes it.
+- Full-screen file viewer for the selection or the page: zoom and pan for images, the web player for video and audio, a slideshow, a filmstrip, and a file information panel.
+- Range selection with shift-click, Select page, and Ctrl+A on the Browse page.
+- The file content route serves video and audio files that a browser can play.
+- Automations (saved jobs with visibility levels), the automation page, the Automations submenu in the file context menu, toasts, file selections for the JSON import, and scans of more than one folder.
+
+- Folder view on the Browse and Tag pages: a Folders toggle, folder tiles with file counts and previews, a path bar with autocomplete, the folder in the URL (`?path=`), pinned folder previews, and automations that run on a folder. Folder and selection routes are in `docs/TagSearchAPI.md`.
+- Auto-tag job: it sends each selected image (resized, with its metadata, its tags, and a list of tags) to an OpenAI-compatible LLM endpoint and applies the tags that the model returns through an `apply_tag` tool call. The job page shows each request and reply.
+- Settings > LLM endpoint (admin only): endpoint URL, model, write-only API key, timeout, and a connection test.
+
+### Changed
+
+- The Jobs page no longer has the New-job panel. Job options use `selection` (the old `subpath` and `ignorePaths` still work).
+- Auto-tag and JSON import select files from the database, so they skip files that no scan found yet.
+
 ## [0.1.0] - 2026-11-24
 
 The first public release.

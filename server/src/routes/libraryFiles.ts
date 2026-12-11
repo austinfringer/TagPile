@@ -5,6 +5,7 @@ import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import {
   filesInLibrary,
+  getFileById,
   getFileSummaries,
   getLocationsInLibrary,
   type FileSummary,
@@ -75,7 +76,7 @@ export function parseFileValue(body: unknown): FileValueInput | string {
 }
 
 /** Checks the shape of one batch op. Returns the op, or an error message. */
-function parseBatchOp(raw: unknown): BatchOp | string {
+export function parseBatchOp(raw: unknown): BatchOp | string {
   if (!isObject(raw)) return 'op must be an object';
   if (!isPositiveInt(raw.tagId)) return 'tagId must be a positive integer';
   const tagId = raw.tagId;
@@ -299,7 +300,10 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     const libraryId = libraryIdOf(res);
     const instances = tagOps.getFileInstances(db, [fileId], libraryId).get(fileId) ?? [];
     res.status(200).json({
-      file: getFileSummaries(db, [fileId], libraryId)[0],
+      file: {
+        ...getFileSummaries(db, [fileId], libraryId)[0],
+        hash: getFileById(db, fileId)?.file_hash,
+      },
       locations: getLocationsInLibrary(db, [fileId], libraryId).get(fileId) ?? [],
       instances,
       tags: tagOps.getFileInstanceTags(db, [instances], libraryId),

@@ -14,6 +14,8 @@ export interface Config {
   jwtSecret: string;
   /** Directories that may hold library roots. When empty, no library can be created or relinked. */
   libraryRoots: string[];
+  /** Path of the ffmpeg binary, or null to use the bundled one. */
+  ffmpegPath: string | null;
   /** Certificate and key files for built-in HTTPS. Null means plain HTTP. */
   tls: TlsFiles | null;
   /** Adds the `Secure` attribute to session cookies. Defaults to true in HTTPS mode. */
@@ -74,6 +76,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     isProduction: env.NODE_ENV === 'production',
     jwtSecret: env.JWT_SECRET ?? '',
     libraryRoots: parseLibraryRoots(env.LIBRARY_ROOTS),
+    ffmpegPath: env.FFMPEG_PATH || null,
     tls,
     cookieSecure: parseBoolean('COOKIE_SECURE', env.COOKIE_SECURE) ?? tls !== null,
     trustProxy: parseTrustProxy(env.TRUST_PROXY),

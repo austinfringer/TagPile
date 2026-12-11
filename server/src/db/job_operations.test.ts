@@ -39,6 +39,7 @@ describe('job_operations', () => {
       type: 'test',
       status: 'queued',
       user_id: user.id,
+      automation_id: null,
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
       started_at: null,

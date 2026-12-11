@@ -1,19 +1,22 @@
-//Routes for the preview cache: one preview per request, or a batch for grids. Previews are
-//content-addressed, but both endpoints resolve their inputs through the caller's visible
-//libraries first, so a preview never crosses a visibility boundary.
+//Routes for the preview cache: one preview per request, or a batch for grids, and the named
+//assets of a preview (for example the hover strip of a video). Previews are content-addressed,
+//but every endpoint resolves its inputs through the caller's visible libraries first, so a
+//preview never crosses a visibility boundary. The routes do not know any media format: the
+//preview service and its generators decide what a file gets.
 //
-//A file with no preview (a non-image type, or anything that could not be generated) answers
-//204 on the single route and is omitted from the batch response. The client falls back to its
-//placeholder in both cases.
+//A file with no preview (an unsupported type, or anything that could not be generated)
+//answers 204 on the single route and is omitted from the batch response. The client falls
+//back to its placeholder in both cases.
+//
+//The batch route does not wait for generation. It returns the cached previews, queues the
+//rest, and lists their ids in `pending`. The client asks again for those ids later.
 
-import { Router } from 'express';
-import { readFile } from 'node:fs/promises';
-import sharp from 'sharp';
+import { Router, type Request, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { NotFoundError } from '../db/errors.ts';
 import { getVisibleFile } from '../db/file_operations.ts';
 import { accessibleLibraryIds } from '../db/library_operations.ts';
-import type { PreviewRow, PreviewService } from '../services/previewService.ts';
+import type { GetSource, PreviewRecord, PreviewService } from '../services/previewService.ts';
 import { findContent } from './content.ts';
 import { isPositiveInt, parseId, sendError, userIdOf } from './util.ts';
 
@@ -24,59 +27,83 @@ type PreviewsDeps = {
 
 export const MAX_BATCH_PREVIEWS = 500;
 
-/** Larger originals get no preview, so one huge file cannot fill the server's memory. */
-export const MAX_PREVIEW_SOURCE_BYTES = 256 * 1024 * 1024;
+/** A file id names fixed content, so the browser may keep an asset. */
+const ASSET_CACHE_CONTROL = 'private, max-age=86400';
 
-const FORMAT_MIME: Record<string, string> = {
-  png: 'image/png',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-};
-
-/** Content type for a stored preview row. Generated previews are always webp; rows holding the
- *  original bytes keep the original format, which is sniffed from the content. */
-async function contentTypeFor(row: PreviewRow): Promise<string> {
-  if (row.type !== 'image') return 'application/octet-stream';
-  if (!row.is_original) return 'image/webp';
-  const { format } = await sharp(row.preview).metadata();
-  return (format && FORMAT_MIME[format]) ?? 'application/octet-stream';
-}
-
-/** Builds the `getOriginal` callback the preview service expects. Reads the bytes from a
- *  non-missing location in a library the caller can read (see `findContent`). */
-function originalLookup(db: Db, libraryIds: readonly number[]) {
-  return async (hash: string): Promise<{ buffer: Buffer; extension: string }> => {
+/** Builds the `getSource` callback the preview service expects: a non-missing location in a
+ *  library the caller can read (see `findContent`). */
+function sourceLookup(db: Db, libraryIds: readonly number[]): GetSource {
+  return async (hash) => {
     const location = await findContent(db, { fileHash: hash }, libraryIds);
     if (!location) throw new NotFoundError('File not found');
-    if (location.size > MAX_PREVIEW_SOURCE_BYTES) throw new NotFoundError('File too large');
-    return { buffer: await readFile(location.fullPath), extension: location.extension };
+    return { path: location.fullPath, extension: location.extension, size: location.size };
+  };
+}
+
+/** The wire form of a preview: the thumbnail inline, and a URL for each asset. */
+function previewEntry(fileId: number, record: PreviewRecord) {
+  const assets = Object.fromEntries(
+    record.assets.map(({ name, mime, info }) => [
+      name,
+      { url: `/api/previews/${fileId}/assets/${name}`, mime, info },
+    ]),
+  );
+  return {
+    fileId,
+    kind: record.kind!,
+    mime: record.thumbnail!.mime,
+    data: record.thumbnail!.data.toString('base64'),
+    assets,
   };
 }
 
 export function previewsRouter({ db, previewService }: PreviewsDeps) {
   const router = Router();
 
-  router.get('/previews/:id', async (req, res) => {
+  /** The hash and source lookup of the `:id` file, or null after a 400 or 404 reply. */
+  function visibleFile(req: Request, res: Response) {
     const fileId = parseId(req.params.id);
-    if (fileId === null) return res.status(400).json({ error: 'File id must be an integer' });
+    if (fileId === null) {
+      res.status(400).json({ error: 'File id must be an integer' });
+      return null;
+    }
     const libraryIds = accessibleLibraryIds(db, userIdOf(req));
     const file = getVisibleFile(db, fileId, libraryIds);
-    if (!file) return res.status(404).json({ error: 'File not found' });
+    if (!file) {
+      res.status(404).json({ error: 'File not found' });
+      return null;
+    }
+    return { hash: file.file_hash, getSource: sourceLookup(db, libraryIds) };
+  }
+
+  router.get('/previews/:id', async (req, res) => {
+    const file = visibleFile(req, res);
+    if (!file) return;
     try {
-      const rows = await previewService.getPreviews(
-        [file.file_hash],
-        originalLookup(db, libraryIds),
-      );
-      const row = rows.find((r) => r.hash === file.file_hash);
-      if (!row || row.preview.length === 0) return res.status(204).send();
-      res.setHeader('Content-Type', await contentTypeFor(row));
-      res.send(row.preview);
+      const [record] = await previewService.getPreviews([file.hash], file.getSource);
+      if (!record?.thumbnail) return res.status(204).send();
+      res.setHeader('Content-Type', record.thumbnail.mime);
+      res.send(record.thumbnail.data);
     } catch (err) {
       sendError(res, err);
     }
   });
 
-  router.post('/previews', async (req, res) => {
+  router.get('/previews/:id/assets/:name', async (req, res) => {
+    const file = visibleFile(req, res);
+    if (!file) return;
+    try {
+      const asset = await previewService.getAsset(file.hash, req.params.name, file.getSource);
+      if (!asset) return res.status(404).json({ error: 'Preview asset not found' });
+      res.setHeader('Content-Type', asset.mime);
+      res.setHeader('Cache-Control', ASSET_CACHE_CONTROL);
+      res.send(asset.data);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  router.post('/previews', (req, res) => {
     const rawIds: unknown = req.body?.ids;
     if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH_PREVIEWS) {
       return res
@@ -88,33 +115,33 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
     }
     const ids = [...new Set(rawIds as number[])];
     const libraryIds = accessibleLibraryIds(db, userIdOf(req));
-    const getOriginal = originalLookup(db, libraryIds);
+    const getSource = sourceLookup(db, libraryIds);
 
-    const previews: { fileId: number; type: string; mime: string; data: string }[] = [];
+    const visible: { fileId: number; hash: string }[] = [];
     const notFound: number[] = [];
     for (const fileId of ids) {
       const file = getVisibleFile(db, fileId, libraryIds);
-      if (!file) {
-        notFound.push(fileId);
-        continue;
-      }
-      //Generate per file, so one unreadable or corrupt original does not sink the whole batch.
-      try {
-        const rows = await previewService.getPreviews([file.file_hash], getOriginal);
-        const row = rows.find((r) => r.hash === file.file_hash);
-        if (row && row.preview.length > 0) {
-          previews.push({
-            fileId,
-            type: row.type,
-            mime: await contentTypeFor(row),
-            data: row.preview.toString('base64'),
-          });
-        }
-      } catch {
-        //No preview for this file: the client uses its placeholder.
+      if (file) visible.push({ fileId, hash: file.file_hash });
+      else notFound.push(fileId);
+    }
+    const lookups = previewService.requestPreviews(
+      userIdOf(req),
+      visible.map((file) => file.hash),
+      getSource,
+    );
+
+    const previews: ReturnType<typeof previewEntry>[] = [];
+    const pending: number[] = [];
+    for (const { fileId, hash } of visible) {
+      const lookup = lookups.get(hash);
+      if (lookup === 'pending') pending.push(fileId);
+      //A failed generation and an empty record both mean no preview: the client uses its
+      //placeholder.
+      else if (lookup && lookup !== 'failed' && lookup.thumbnail) {
+        previews.push(previewEntry(fileId, lookup));
       }
     }
-    res.status(200).json({ previews, notFound });
+    res.status(200).json({ previews, pending, notFound });
   });
 
   return router;

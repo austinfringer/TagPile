@@ -152,6 +152,14 @@ Keep the list small. An admin account can read all files below the listed direct
 - An admin can remove a user in **Settings > User management**. This ends all sessions of that user at once.
 - After 10 failed logins for one username in 15 minutes, TagPile refuses logins for that username for the rest of the 15 minutes. One address can have 50 failures in 15 minutes.
 
+## Auto-tag (LLM endpoint)
+
+The Auto-tag job sends images to an LLM that you run or rent. An admin sets the endpoint in **Settings > LLM endpoint**: the base URL of an OpenAI-compatible API (for example `http://localhost:8080/v1` or `https://openrouter.ai/api/v1`), the model name, an optional API key, and a timeout. **Test connection** lists the models of the endpoint. The server sends the requests, not the browser. TagPile saves the API key in the database as plain text and never returns it.
+
+The model must accept images and tool calls. For llama.cpp, start `llama-server` with `--jinja` (tool calls) and `--mmproj` (images).
+
+Create an Auto-tag automation to choose the prompt and the tags. The job applies the new values and skips a value that is already on the file. An editor who can see the automation can run it. Only an admin can start the job without an automation.
+
 ## Development
 
 ```sh

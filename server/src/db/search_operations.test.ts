@@ -4,7 +4,13 @@ import { createTestDb } from '../test/helpers.ts';
 import * as fileOps from './file_operations.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
-import { autocomplete, parseQuery, search, SearchSyntaxError } from './search_operations.ts';
+import {
+  autocomplete,
+  compileSearch,
+  parseQuery,
+  search,
+  SearchSyntaxError,
+} from './search_operations.ts';
 import type { LocationMetadata } from './file_operations.ts';
 
 describe('search_operations', () => {
@@ -582,12 +588,12 @@ describe('search_operations', () => {
       it('completes only descendants of the earlier segments', () => {
         const result = complete('pet/ma');
         expect(result).toMatchObject({ from: 4, to: 6 });
-        expect(result.completions.map((c) => c.tagId)).toEqual([marmot, mario]);
-        expect(result.completions.map((c) => c.text)).toEqual(['marmot', 'mario']);
+        expect(result.completions.map((c) => c.tagId)).toEqual([mario, marmot]);
+        expect(result.completions.map((c) => c.text)).toEqual(['mario', 'marmot']);
       });
 
       it('includes deeper descendants but not the ancestor itself', () => {
-        expect(complete('pet/').completions.map((c) => c.tagId)).toEqual([marmot, luigi, mario]);
+        expect(complete('pet/').completions.map((c) => c.tagId)).toEqual([luigi, mario, marmot]);
         expect(complete('animal/pet/lu').completions.map((c) => c.tagId)).toEqual([luigi]);
         expect(complete('animal/l')).toMatchObject({ from: 7 });
         expect(complete('animal/l').completions.map((c) => c.tagId)).toEqual([luigi]);
@@ -719,15 +725,15 @@ describe('search_operations', () => {
         tag('a/b');
         tag('bird');
         expect(complete('dog "bi')).toMatchObject({ from: 4, to: 7 });
-        expect(tagTexts('dog "bi')).toEqual(['"big cat"', 'bird']);
+        expect(tagTexts('dog "bi')).toEqual(['bird', '"big cat"']);
         //Inside quotes "/" is part of the name, not a path separator.
         expect(tagTexts('"a/')).toEqual(['"a/b"']);
         expect(() => complete('"')).not.toThrow();
         expect(() => complete('cat:"or \\')).not.toThrow();
         expect(complete('"').completions.map((c) => c.text)).toEqual([
           '"a/b"',
-          '"big cat"',
           'bird',
+          '"big cat"',
         ]);
       });
 
@@ -738,5 +744,53 @@ describe('search_operations', () => {
         expect(complete('pet/').completions.map((c) => c.tagId)).toEqual([kitten]);
       });
     });
+  });
+});
+
+describe('compileSearch', () => {
+  let db: Db;
+  let libraryId: number;
+  beforeEach(() => {
+    db = createTestDb();
+    libraryId = libOps.createLibrary(db, 'lib', '/data/lib');
+  });
+  afterEach(() => db.close());
+
+  it('gives no predicate and no sort for an empty query', () => {
+    expect(compileSearch(db, '', libraryId)).toEqual({ where: null, orderBy: [], orderParams: [] });
+  });
+
+  it('compiles the predicate and the sort terms without a tiebreak', () => {
+    const cat = tagOps.createTag(db, { alias: 'cat', libraryId });
+    const small = fileOps.createFile(db, 'h-small', 1);
+    const big = fileOps.createFile(db, 'h-big', 9);
+    const untagged = fileOps.createFile(db, 'h-none', 5);
+    for (const [i, id] of [small, big, untagged].entries()) {
+      fileOps.createLocation(db, `f${i}.png`, libraryId, id);
+    }
+    tagOps.tagFile(db, small, cat, libraryId);
+    tagOps.tagFile(db, big, cat, libraryId);
+
+    const compiled = compileSearch(db, 'cat sort:-size', libraryId);
+    expect(compiled.orderBy).toEqual(['files.size DESC']);
+    expect(compiled.orderParams).toEqual([]);
+    expect(compiled.where).not.toBeNull();
+    const rows = db
+      .prepare(
+        `SELECT file_id FROM files WHERE ${compiled.where!.sql}
+         ORDER BY ${compiled.orderBy.join(', ')}`,
+      )
+      .all(...compiled.where!.params) as { file_id: number }[];
+    expect(rows.map((r) => r.file_id)).toEqual([big, small]);
+  });
+
+  it('binds the library for a sort by a location time', () => {
+    const compiled = compileSearch(db, 'sort:created_at', libraryId);
+    expect(compiled.orderBy).toHaveLength(1);
+    expect(compiled.orderParams).toEqual([libraryId, libraryId]);
+  });
+
+  it('rejects group_by', () => {
+    expect(() => compileSearch(db, 'group_by:cat', libraryId)).toThrow(SearchSyntaxError);
   });
 });

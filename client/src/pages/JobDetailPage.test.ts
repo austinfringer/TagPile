@@ -17,6 +17,8 @@ const COMPLETED_SCAN: JobSummary = {
   type: 'library-scan',
   status: 'complete',
   userId: null,
+  automationId: null,
+  automationName: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:02:14Z',
   startedAt: '2026-01-01T00:00:00Z',
@@ -65,7 +67,7 @@ describe('JobDetailPage', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Library scan' })).toBeInTheDocument(),
     );
-    expect(screen.getByText('Library: Photos / Subfolder: 2023/2023-08/Japan')).toBeInTheDocument();
+    expect(screen.getByText('Library: Photos / Folders: 2023/2023-08/Japan')).toBeInTheDocument();
     expect(screen.getByText('completed')).toBeInTheDocument();
     expect(screen.getByText('Message: completed in 2m 14s')).toBeInTheDocument();
     expect(screen.getByText('Files scanned')).toBeInTheDocument();

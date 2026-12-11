@@ -1,6 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ContextMenu from './ContextMenu.svelte';
+import { loadSelectionAutomations } from '../automations.svelte';
+import { navigate } from '../router.svelte';
+import { addToSelection, clearSelection } from '../selection.svelte';
+import { dismissToast, toasts } from '../toast.svelte';
 import { setActiveLibraryId } from './contextmenu.svelte';
 
 /** Render the menu plus a context target inside the test container. */
@@ -139,5 +143,44 @@ describe('ContextMenu', () => {
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Edit Relationship' }));
     const editRel = screen.getByRole('dialog', { name: 'Edit Relationship' });
     expect(editRel.textContent).toContain('#9');
+  });
+});
+
+describe('ContextMenu automations submenu', () => {
+  afterEach(() => {
+    cleanup();
+    setActiveLibraryId(null);
+    clearSelection();
+    window.history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the submenu and closes the menu on a click', async () => {
+    navigate('/tag');
+    addToSelection([4]);
+    setActiveLibraryId(1);
+    await loadSelectionAutomations(
+      1,
+      (async () =>
+        new Response(JSON.stringify({ automations: [{ id: '9', name: 'Scan it' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch,
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"id":"j"}', { status: 201 })),
+    );
+    const host = renderWithTarget(
+      '<span data-context="file" data-file-id="4" data-file-name="a.png">a</span>',
+    );
+    await fireEvent.contextMenu(host.firstElementChild!);
+    const trigger = screen.getByRole('menuitem', { name: /Automations/ });
+    await fireEvent.mouseEnter(trigger.parentElement!);
+    expect(screen.getByRole('menu', { name: 'Automations' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Scan it' }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    await waitFor(() => expect(toasts().length).toBeGreaterThan(0));
+    for (const t of [...toasts()]) dismissToast(t.id);
   });
 });

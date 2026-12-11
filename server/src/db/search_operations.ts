@@ -393,8 +393,8 @@ export function parseQuery(query: string): ParsedQuery {
 //compose with AND/OR/NOT. Names are resolved against the library's aliases up front, so
 //the SQL only ever mentions tag ids.
 
-type SqlValue = string | number;
-type Compiled = { sql: string; params: SqlValue[] };
+export type SqlValue = string | number;
+export type Compiled = { sql: string; params: SqlValue[] };
 type Ctx = { db: Db; libraryId: number };
 
 function aliasTagIds(ctx: Ctx, name: string): number[] {
@@ -659,15 +659,18 @@ export type SearchResult = {
   fileIds: number[];
 };
 
-/** Runs `query` (the docs/tags.md search language) and returns the ids of the files that match
- *  and have a location in `libraryId`, one page at a time. Unknown tag names match nothing;
- *  invalid queries throw SearchSyntaxError. */
-export function search(
-  db: Db,
-  query: string,
-  libraryId: number,
-  { limit, offset, count = true }: SearchOptions = {},
-): SearchResult {
+export type CompiledSearch = {
+  /** The predicate over the outer `files` row, or null when the query has no set terms. */
+  where: Compiled | null;
+  /** The sort terms of the `sort:` commands, without a tiebreak. */
+  orderBy: string[];
+  /** The parameters of `orderBy`, in order. */
+  orderParams: SqlValue[];
+};
+
+/** Compiles `query` to SQL parts over the `files` row. The caller adds the library visibility
+ *  check and a tiebreak. Invalid queries and `group_by` throw SearchSyntaxError. */
+export function compileSearch(db: Db, query: string, libraryId: number): CompiledSearch {
   const parsed = parseQuery(query);
   if (parsed.groupBys.length > 0) {
     throw new SearchSyntaxError(
@@ -676,15 +679,7 @@ export function search(
   }
 
   const ctx: Ctx = { db, libraryId };
-  const whereParts = [
-    'EXISTS (SELECT 1 FROM locations vl WHERE vl.file_id = files.file_id AND vl.library_id = ?)',
-  ];
-  const params: SqlValue[] = [libraryId];
-  if (parsed.expr !== null) {
-    const compiled = compileExpr(ctx, parsed.expr);
-    whereParts.push(compiled.sql);
-    params.push(...compiled.params);
-  }
+  const where = parsed.expr === null ? null : compileExpr(ctx, parsed.expr);
 
   const orderBy: string[] = [];
   const orderParams: SqlValue[] = [];
@@ -699,17 +694,39 @@ export function search(
     orderBy.push(`${key} IS NULL, ${key} ${dir}`); //locations without a recorded time sort last
     orderParams.push(libraryId, libraryId);
   }
+  return { where, orderBy, orderParams };
+}
 
-  orderBy.push('files.file_id'); //stable tiebreak, so pages do not overlap
+/** Runs `query` (the docs/tags.md search language) and returns the ids of the files that match
+ *  and have a location in `libraryId`, one page at a time. Unknown tag names match nothing;
+ *  invalid queries throw SearchSyntaxError. */
+export function search(
+  db: Db,
+  query: string,
+  libraryId: number,
+  { limit, offset, count = true }: SearchOptions = {},
+): SearchResult {
+  const compiled = compileSearch(db, query, libraryId);
+  const whereParts = [
+    'EXISTS (SELECT 1 FROM locations vl WHERE vl.file_id = files.file_id AND vl.library_id = ?)',
+  ];
+  const params: SqlValue[] = [libraryId];
+  if (compiled.where !== null) {
+    whereParts.push(compiled.where.sql);
+    params.push(...compiled.where.params);
+  }
+
+  const orderBy = [...compiled.orderBy, 'files.file_id']; //stable tiebreak, so pages do not overlap
+  const orderParams = compiled.orderParams;
 
   const where = whereParts.join(' AND ');
-  const total = count
-    ? (
-        db.prepare(`SELECT COUNT(*) AS total FROM files WHERE ${where}`).get(...params) as {
-          total: number;
-        }
-      ).total
-    : null;
+  //With no set terms, every file of the library matches. The (library_id, file_id) index
+  //counts them without a pass over `files`.
+  const countSql =
+    compiled.where === null
+      ? 'SELECT COUNT(DISTINCT file_id) AS total FROM locations WHERE library_id = ?'
+      : `SELECT COUNT(*) AS total FROM files WHERE ${where}`;
+  const total = count ? (db.prepare(countSql).get(...params) as { total: number }).total : null;
 
   const pageParams: SqlValue[] = [];
   let page = '';
@@ -855,7 +872,7 @@ function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] |
            AND a.text LIKE ? ESCAPE '\\'${restrict}
        ) r
        WHERE r.rn = 1
-       ORDER BY r.file_count DESC, r.text, r.tag_id
+       ORDER BY LENGTH(r.text), r.file_count DESC, r.text, r.tag_id
        LIMIT ?`,
     )
     .all(...params) as TagRow[];

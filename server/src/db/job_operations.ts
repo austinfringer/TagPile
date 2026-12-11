@@ -3,14 +3,28 @@ import type { JobLifecycleStatus, JobRecord } from './types.ts';
 
 export function createJobRecord(
   db: Db,
-  job: { id: string; type: string; userId: string | null; options: unknown },
+  job: {
+    id: string;
+    type: string;
+    userId: string | null;
+    options: unknown;
+    automationId?: string | null;
+  },
 ) {
   const stmt = db.prepare(
-    `INSERT INTO jobs (id, type, status, user_id, created_at, updated_at, options)
-     VALUES (?, ?, 'queued', ?, ?, ?, ?)`,
+    `INSERT INTO jobs (id, type, status, user_id, automation_id, created_at, updated_at, options)
+     VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)`,
   );
   const now = new Date().toISOString();
-  stmt.run(job.id, job.type, job.userId, now, now, JSON.stringify(job.options ?? null));
+  stmt.run(
+    job.id,
+    job.type,
+    job.userId,
+    job.automationId ?? null,
+    now,
+    now,
+    JSON.stringify(job.options ?? null),
+  );
 }
 
 export function markJobRunning(db: Db, id: string) {

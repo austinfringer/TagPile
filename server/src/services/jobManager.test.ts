@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../db/index.ts';
+import { createAutomation } from '../db/automation_operations.ts';
 import { getJobRecord, listJobRecords } from '../db/job_operations.ts';
+import { createLibrary } from '../db/library_operations.ts';
 import { createTestDb, createTestUser } from '../test/helpers.ts';
 import {
   JobManager,
@@ -56,6 +58,7 @@ function scriptedModule(name = 'scripted') {
   const jobs: ScriptedJob[] = [];
   const module: JobModule<ScriptedOptions> = {
     name,
+    selection: { directories: false, files: false, source: 'disk' },
     parseOptions(raw) {
       if (
         typeof raw !== 'object' ||
@@ -79,15 +82,15 @@ describe('JobManager', () => {
   let db: Db;
   let manager: JobManager;
   let jobs: ScriptedJob[];
+  let scripted: JobModule<ScriptedOptions>;
 
   beforeEach(() => {
     db = createTestDb();
     manager = new JobManager(db);
-    ({ jobs } = (() => {
-      const m = scriptedModule();
-      manager.registerModule(m.module);
-      return m;
-    })());
+    const m = scriptedModule();
+    scripted = m.module;
+    jobs = m.jobs;
+    manager.registerModule(scripted);
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(async () => {
@@ -96,6 +99,13 @@ describe('JobManager', () => {
     await tick();
     db.close();
     vi.restoreAllMocks();
+  });
+
+  describe('getModule', () => {
+    it('returns a registered module and undefined for an unknown name', () => {
+      expect(manager.getModule('scripted')).toBe(scripted);
+      expect(manager.getModule('nope')).toBeUndefined();
+    });
   });
 
   describe('startJob', () => {
@@ -124,9 +134,47 @@ describe('JobManager', () => {
       expect(getJobRecord(db, id)!.user_id).toBeNull();
     });
 
+    it('records the automation that started the job', () => {
+      const user = createTestUser(db);
+      const libraryId = createLibrary(db, 'Library', '/tmp/tagpile-job-manager');
+      const automation = createAutomation(db, {
+        libraryId,
+        createdBy: user.id,
+        name: 'Automation',
+        jobType: 'scripted',
+        options: {},
+        selection: null,
+        visibility: 'members',
+      });
+
+      const id = manager.startJob('scripted', { steps: 1 }, user.id, automation.id);
+      expect(getJobRecord(db, id)!.automation_id).toBe(automation.id);
+    });
+
     it('does not execute synchronously', () => {
       manager.startJob('scripted', { steps: 3 });
       expect(jobs[0]!.executed).toBe(0);
+    });
+  });
+
+  describe('validateOptions', () => {
+    it('returns the parsed options without creating a job', () => {
+      const raw = { steps: 2, label: 'check' };
+      expect(manager.validateOptions('scripted', raw)).toBe(raw);
+      expect(manager.getJobs()).toEqual([]);
+      expect(jobs).toEqual([]);
+    });
+
+    it('throws on invalid options without creating a job', () => {
+      expect(() => manager.validateOptions('scripted', { steps: 'x' })).toThrow(/bad options/);
+      expect(manager.getJobs()).toEqual([]);
+    });
+
+    it('uses the startJob error for an unknown module', () => {
+      expect(() => manager.validateOptions('nope', {})).toThrow(
+        'No job module registered with name "nope"',
+      );
+      expect(manager.getJobs()).toEqual([]);
     });
   });
 

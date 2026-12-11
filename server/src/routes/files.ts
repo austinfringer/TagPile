@@ -14,7 +14,9 @@ type FilesDeps = {
 };
 
 /** Extensions a browser renders natively, mapped to their content type. Originals of these
- *  types are served unconverted; anything else sharp understands is converted to PNG. */
+ *  types are served unconverted; anything else sharp understands is converted to PNG. The
+ *  video and audio types are the containers a browser can play; the browser decides if it
+ *  can decode the streams in them. */
 const WEB_READY_MIME: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -25,6 +27,28 @@ const WEB_READY_MIME: Record<string, string> = {
   avif: 'image/avif',
   bmp: 'image/bmp',
   ico: 'image/x-icon',
+  cur: 'image/x-icon',
+  apng: 'image/apng',
+  jfif: 'image/jpeg',
+  pjpeg: 'image/jpeg',
+  pjp: 'image/jpeg',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  '3gp': 'video/3gpp',
+  '3g2': 'video/3gpp2',
+  mpg: 'video/mpeg',
+  mpeg: 'video/mpeg',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  ogv: 'video/ogg',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  opus: 'audio/ogg',
+  wav: 'audio/wav',
+  flac: 'audio/flac',
 };
 
 /** Every content response gets these. A script in an SVG does not run, even when a user opens
@@ -59,8 +83,9 @@ export function filesRouter({ db }: FilesDeps) {
     });
   });
 
-  /** Serves the file's full content as a displayable image: web-ready originals go out
-   *  unchanged, other images are converted to PNG, and non-image content answers 415. */
+  /** Serves the file's full content in a form a browser can show: web-ready originals
+   *  (images, video, audio) go out unchanged, other images are converted to PNG, and all
+   *  other content answers 415. */
   router.get('/files/:id/content', async (req, res) => {
     const fileId = parseId(req.params.id);
     if (fileId === null) return res.status(400).json({ error: 'File id must be an integer' });

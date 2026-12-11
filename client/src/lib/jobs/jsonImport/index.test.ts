@@ -43,7 +43,7 @@ describe('json-import job type', () => {
       libraries,
     });
     expect(subtitle).toBe(
-      'Library: Photos / Path: people / Direct (creates new tags under People) / Subfolder: 2023',
+      'Library: Photos / Path: people / Direct (creates new tags under People) / Folders: 2023',
     );
   });
 
@@ -64,6 +64,24 @@ describe('json-import job type', () => {
     });
     expect(subtitle).toBe(
       'Library: Photos / Paths: author.name → Author; people → Direct / Creates new tags under People',
+    );
+  });
+
+  it('describes the shared selection shape with files and ignore patterns', () => {
+    const subtitle = jobSubtitle({
+      type: 'json-import',
+      options: {
+        libraryId: 3,
+        path: 'author.name',
+        tagId: 7,
+        tagName: 'Author',
+        selection: { directories: [], fileIds: [4, 5], ignorePaths: ['*.tmp', 'node_modules'] },
+      },
+      statusData: null,
+      libraries,
+    });
+    expect(subtitle).toBe(
+      'Library: Photos / Path: author.name / Tag: Author / 2 files / Ignore list: 2 patterns',
     );
   });
 
@@ -93,6 +111,8 @@ describe('json-import job type', () => {
         missingTagNames: 4,
         createFailures: 0,
         entriesIgnored: 0,
+        filesWithoutSidecar: 2,
+        filesNotInLibrary: 1,
       },
       libraries,
     });
@@ -107,6 +127,8 @@ describe('json-import job type', () => {
       { label: 'Missing tag names', value: 4 },
       { label: 'Create failures', value: 0 },
       { label: 'Entries ignored', value: 0 },
+      { label: 'Files without sidecar', value: 2 },
+      { label: 'Files not found', value: 1 },
     ]);
   });
 
@@ -117,7 +139,7 @@ describe('json-import job type', () => {
       statusData: null,
       libraries,
     });
-    expect(counters).toHaveLength(10);
+    expect(counters).toHaveLength(12);
     expect(counters.every((c) => c.value === 0)).toBe(true);
   });
 });

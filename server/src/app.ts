@@ -10,12 +10,16 @@ import { healthRouter } from './routes/health.ts';
 import { invitationRedemptionRouter } from './routes/invitationRedemption.ts';
 import { invitationsRouter } from './routes/invitations.ts';
 import { jobRouter } from './routes/jobs.ts';
+import { automationsRouter } from './routes/automations.ts';
 import { filesRouter } from './routes/files.ts';
 import { librariesRouter } from './routes/libraries.ts';
 import { libraryFilesRouter } from './routes/libraryFiles.ts';
+import { libraryFoldersRouter } from './routes/libraryFolders.ts';
+import { librarySelectionRouter } from './routes/librarySelection.ts';
 import { libraryScope } from './routes/libraryScope.ts';
 import { libraryTagsRouter } from './routes/libraryTags.ts';
 import { previewsRouter } from './routes/previews.ts';
+import { settingsRouter } from './routes/settings.ts';
 import { usersRouter } from './routes/users.ts';
 
 export interface StaticAssets {
@@ -107,12 +111,16 @@ export function createApp({
   app.use('/api', accountRouter({ db, config }));
   app.use('/api', invitationsRouter({ db }));
   app.use('/api', usersRouter({ db }));
+  app.use('/api', settingsRouter({ db, llmClient: services.llmClient }));
   app.use('/api', jobRouter({ db, jobManager: services.jobManager }));
+  app.use('/api', automationsRouter({ db, jobManager: services.jobManager }));
   app.use('/api', librariesRouter({ db, config }));
   app.use(
     '/api/libraries/:libraryId',
     libraryScope({ db }),
     libraryFilesRouter({ db }),
+    libraryFoldersRouter({ db, previewService: services.previewService }),
+    librarySelectionRouter({ db }),
     libraryTagsRouter({ db }),
   );
   app.use('/api', filesRouter({ db }));

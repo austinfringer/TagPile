@@ -181,6 +181,8 @@ export interface JobSummary {
   type: string;
   status: JobLifecycleStatus;
   userId: string | null;
+  automationId: string | null;
+  automationName: string | null;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
@@ -190,6 +192,60 @@ export interface JobSummary {
   statusData: JobStatusData | null;
   /** True when the caller may halt and delete the job. */
   canManage: boolean;
+}
+
+export interface JobSelection {
+  directories: string[];
+  fileIds: number[];
+  ignorePaths: string[];
+}
+
+/** The default selection saved with an automation. It never holds file ids. */
+export interface SavedSelection {
+  directories: string[];
+  ignorePaths: string[];
+}
+
+export interface SelectionSupport {
+  directories: boolean;
+  files: boolean;
+}
+
+export type AutomationVisibility = 'private' | 'admins' | 'owners' | 'editors' | 'members';
+
+/** In the order the visibility dropdown shows them. */
+export const AUTOMATION_VISIBILITIES: { value: AutomationVisibility; label: string }[] = [
+  { value: 'private', label: 'Only me' },
+  { value: 'admins', label: 'Admins' },
+  { value: 'owners', label: 'Library owners' },
+  { value: 'editors', label: 'Library editors' },
+  { value: 'members', label: 'All library members' },
+];
+
+export interface AutomationSummary {
+  id: string;
+  libraryId: number;
+  name: string;
+  jobType: string;
+  options: unknown;
+  selection: SavedSelection | null;
+  visibility: AutomationVisibility;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  acceptsFiles: boolean;
+  acceptsDirectories: boolean;
+  /** True when the job reads the database, so `query` filters directory contents. */
+  acceptsQuery: boolean;
+  canEdit: boolean;
+}
+
+export interface AutomationInput {
+  name: string;
+  jobType: string;
+  options: Record<string, unknown>;
+  selection: SavedSelection | null;
+  visibility: AutomationVisibility;
 }
 
 export async function fetchJobs(fetchFn: typeof fetch = fetch): Promise<JobSummary[]> {
@@ -245,6 +301,90 @@ export async function deleteJob(id: string, fetchFn: typeof fetch = fetch): Prom
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to delete job: ${res.status}`);
+}
+
+export async function fetchAutomations(
+  filter: { libraryId?: number; acceptsFiles?: boolean; acceptsSelection?: boolean } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary[]> {
+  const params = new URLSearchParams();
+  if (filter.libraryId !== undefined) params.set('libraryId', String(filter.libraryId));
+  if (filter.acceptsFiles) params.set('acceptsFiles', '1');
+  if (filter.acceptsSelection) params.set('acceptsSelection', '1');
+  const query = params.toString();
+  const url = `/api/automations${query ? `?${query}` : ''}`;
+  return (await apiRequest<{ automations: AutomationSummary[] }>(fetchFn, 'fetch automations', url))
+    .automations;
+}
+
+export async function fetchAutomation(
+  id: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary> {
+  return (
+    await apiRequest<{ automation: AutomationSummary }>(
+      fetchFn,
+      'fetch automation',
+      `/api/automations/${encodeURIComponent(id)}`,
+    )
+  ).automation;
+}
+
+export async function createAutomation(
+  libraryId: number,
+  input: AutomationInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary> {
+  return (
+    await apiRequest<{ automation: AutomationSummary }>(
+      fetchFn,
+      'create automation',
+      '/api/automations',
+      'POST',
+      { libraryId, ...input },
+    )
+  ).automation;
+}
+
+export async function updateAutomation(
+  id: string,
+  input: AutomationInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<AutomationSummary> {
+  return (
+    await apiRequest<{ automation: AutomationSummary }>(
+      fetchFn,
+      'update automation',
+      `/api/automations/${encodeURIComponent(id)}`,
+      'PUT',
+      input,
+    )
+  ).automation;
+}
+
+export async function deleteAutomation(id: string, fetchFn: typeof fetch = fetch): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'delete automation',
+    `/api/automations/${encodeURIComponent(id)}`,
+    'DELETE',
+  );
+}
+
+export async function runAutomation(
+  id: string,
+  selection: { fileIds?: number[]; directories?: string[]; query?: string } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  return (
+    await apiRequest<{ id: string }>(
+      fetchFn,
+      'run automation',
+      `/api/automations/${encodeURIComponent(id)}/run`,
+      'POST',
+      selection,
+    )
+  ).id;
 }
 
 // ---------------------------------------------------------------------------
@@ -397,7 +537,8 @@ export interface FileInstance {
 }
 
 export interface FileDetail {
-  file: { file_id: number; file_hash: string; size: number };
+  /** The summary as seen from the library, with the content hash. */
+  file: FileSummary & { hash: string };
   locations: FileLocation[];
   instances: FileInstance[];
   tags?: Record<number, TagSummary>;
@@ -607,6 +748,160 @@ export async function batchUpdateFiles(
     { fileIds, ops },
   );
   return res.files;
+}
+
+// ---- Folders and selections -------------------------------------------------
+
+export type DirectoryEntry = {
+  kind: 'directory';
+  /** The API path: relative to the library root, `/` between segments. */
+  path: string;
+  name: string;
+  /** Matching locations below the directory, recursive. */
+  fileCount: number;
+  /** Matching missing locations below the directory, recursive. */
+  missingCount: number;
+  /** The pinned files, or else up to 4 default preview files. */
+  previewFileIds: number[];
+  /** True when `previewFileIds` holds the pins. */
+  pinned: boolean;
+};
+
+export type FileEntry = {
+  kind: 'file';
+  locationId: number;
+  path: string;
+  name: string;
+  missing: boolean;
+  file: FileSummary;
+};
+
+export type FolderEntry = DirectoryEntry | FileEntry;
+
+export interface FolderListing {
+  path: string;
+  /** Directories plus direct files, ignoring limit and offset. */
+  total: number;
+  entries: FolderEntry[];
+}
+
+export interface FolderInfo {
+  path: string;
+  name: string;
+  fileCount: number;
+  directFileCount: number;
+  directoryCount: number;
+  missingCount: number;
+  totalSize: number;
+  earliestCreated: number | null;
+  latestModified: number | null;
+  pinnedFileIds: number[];
+  previewFileIds: number[];
+}
+
+/** A selection the server resolves: explicit files plus folders filtered by `query`. */
+export interface ClientSelection {
+  fileIds?: number[];
+  directories?: string[];
+  query?: string;
+}
+
+export async function listFolder(
+  libraryId: number,
+  path: string,
+  options: { q?: string; limit?: number; offset?: number } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<FolderListing> {
+  const url = withQuery(libraryPath(libraryId, 'folders'), {
+    path,
+    q: options.q,
+    limit: options.limit,
+    offset: options.offset,
+  });
+  return apiRequest<FolderListing>(fetchFn, 'list folder', url);
+}
+
+export async function fetchFolderInfo(
+  libraryId: number,
+  path: string,
+  q = '',
+  fetchFn: typeof fetch = fetch,
+): Promise<FolderInfo> {
+  const url = withQuery(libraryPath(libraryId, 'folders', 'info'), { path, q });
+  return (await apiRequest<{ folder: FolderInfo }>(fetchFn, 'fetch folder info', url)).folder;
+}
+
+/** The names of the subfolders of `path` that start with `prefix`. */
+export async function completeFolders(
+  libraryId: number,
+  path: string,
+  prefix: string,
+  limit?: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<string[]> {
+  const url = withQuery(libraryPath(libraryId, 'folders', 'complete'), { path, prefix, limit });
+  return (await apiRequest<{ directories: string[] }>(fetchFn, 'complete folders', url))
+    .directories;
+}
+
+export async function setFolderPreviews(
+  libraryId: number,
+  path: string,
+  fileIds: number[],
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'set folder previews',
+    libraryPath(libraryId, 'folders', 'previews'),
+    'PUT',
+    { path, fileIds },
+  );
+}
+
+export async function clearFolderPreviews(
+  libraryId: number,
+  path: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'clear folder previews',
+    withQuery(libraryPath(libraryId, 'folders', 'previews'), { path }),
+    'DELETE',
+  );
+}
+
+/** Counts the files of a selection and returns the first `limit` (0 to 5000). */
+export async function resolveSelection(
+  libraryId: number,
+  selection: ClientSelection,
+  limit: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ total: number; files: FileSummary[] }> {
+  return apiRequest<{ total: number; files: FileSummary[] }>(
+    fetchFn,
+    'resolve selection',
+    libraryPath(libraryId, 'selection', 'resolve'),
+    'POST',
+    { selection, limit },
+  );
+}
+
+/** Applies tag and untag ops to every file of a selection as one transaction. */
+export async function batchUpdateSelection(
+  libraryId: number,
+  selection: ClientSelection,
+  ops: BatchOp[],
+  fetchFn: typeof fetch = fetch,
+): Promise<{ fileCount: number }> {
+  return apiRequest<{ fileCount: number }>(
+    fetchFn,
+    'update selection',
+    libraryPath(libraryId, 'selection', 'batch'),
+    'POST',
+    { selection, ops },
+  );
 }
 
 // ---- Tags -----------------------------------------------------------------
@@ -1010,13 +1305,23 @@ export async function deleteTagValue(
 
 // ---- Previews --------------------------------------------------------------
 
+/** An extra file of a preview, for example the hover strip of a video (`strip`, with
+ *  `info.frames`). Load it from `url`. */
+export interface PreviewAsset {
+  url: string;
+  mime: string;
+  info: Record<string, unknown>;
+}
+
 export interface PreviewEntry {
   fileId: number;
-  type: string;
+  /** The server subsystem that made the preview: `image`, `video`. */
+  kind: string;
   /** Content type of the preview bytes, for building data URLs. */
   mime: string;
   /** Base64-encoded preview bytes. */
   data: string;
+  assets: Record<string, PreviewAsset>;
 }
 
 /** Direct URL for the file's full content as a displayable image. The endpoint serves
@@ -1025,12 +1330,14 @@ export interface PreviewEntry {
  *  Used as an `img src` — the session cookie rides along, no store needed. */
 export const fileContentUrl = (fileId: number) => `/api/files/${fileId}/content`;
 
-/** Fetches previews for many files in one request. Files with no preview are left out of the
- *  result; ids not visible to the caller come back in `notFound`. */
+/** Fetches previews for many files in one request. The server does not wait for previews it
+ *  must make: it queues them and lists their ids in `pending`, so ask again for those later.
+ *  Files with no preview are left out of the result; ids not visible to the caller come back
+ *  in `notFound`. */
 export async function fetchPreviews(
   ids: number[],
   fetchFn: typeof fetch = fetch,
-): Promise<{ previews: PreviewEntry[]; notFound: number[] }> {
+): Promise<{ previews: PreviewEntry[]; pending: number[]; notFound: number[] }> {
   return apiRequest(fetchFn, 'fetch previews', '/api/previews', 'POST', { ids });
 }
 
@@ -1111,4 +1418,61 @@ export async function revokeInvitation(
     'POST',
   );
   return res.invitation;
+}
+
+// ---- LLM settings ----------------------------------------------------------
+
+/** The server-wide LLM endpoint. The API key is write-only: the server only says whether
+ *  one is saved. */
+export interface LlmSettings {
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  timeoutSeconds: number;
+}
+
+/** `apiKey` omitted keeps the saved key, `''` clears it, a string replaces it. */
+export interface LlmSettingsInput {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  timeoutSeconds: number;
+}
+
+export interface LlmTestResult {
+  ok: boolean;
+  models?: string[];
+  error?: string;
+}
+
+export async function fetchLlmSettings(fetchFn: typeof fetch = fetch): Promise<LlmSettings> {
+  return (
+    await apiRequest<{ settings: LlmSettings }>(fetchFn, 'fetch LLM settings', '/api/settings/llm')
+  ).settings;
+}
+
+export async function saveLlmSettings(
+  input: LlmSettingsInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<LlmSettings> {
+  return (
+    await apiRequest<{ settings: LlmSettings }>(
+      fetchFn,
+      'save LLM settings',
+      '/api/settings/llm',
+      'PUT',
+      input,
+    )
+  ).settings;
+}
+
+/** Asks the server to call `GET {baseUrl}/models` with the saved settings. */
+export async function testLlmSettings(fetchFn: typeof fetch = fetch): Promise<LlmTestResult> {
+  return apiRequest<LlmTestResult>(
+    fetchFn,
+    'test LLM settings',
+    '/api/settings/llm/test',
+    'POST',
+    {},
+  );
 }

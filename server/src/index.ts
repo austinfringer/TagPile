@@ -153,7 +153,7 @@ const app = createApp({
   staticDir: config.isProduction && existsSync(candidateStaticDir) ? candidateStaticDir : undefined,
   staticAssets: config.isProduction ? seaStaticAssets : undefined,
   config,
-  services: createServices(db, previewsDb),
+  services: createServices(db, previewsDb, { ffmpegPath: config.ffmpegPath }),
 });
 
 // HTTPS when the operator supplies a certificate and key; otherwise plain HTTP, which is

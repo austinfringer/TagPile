@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { currentPath, goBack, navigate } from './router.svelte';
+import { currentPath, goBack, navigate, queryParam, setQueryParam } from './router.svelte';
 
 describe('router', () => {
   it('navigate updates the current path and history', () => {
@@ -45,5 +45,55 @@ describe('router', () => {
 
     expect(currentPath()).toBe('/tags');
     navigate('/');
+  });
+
+  it('navigate accepts a query string and keeps the path apart from it', () => {
+    navigate('/tag?path=a%2Fb');
+
+    expect(currentPath()).toBe('/tag');
+    expect(queryParam('path')).toBe('a/b');
+    expect(window.location.search).toBe('?path=a%2Fb');
+    navigate('/');
+    expect(queryParam('path')).toBeNull();
+  });
+
+  it('navigate accepts a bare query on the current path', () => {
+    navigate('/tag');
+    navigate('?path=x');
+
+    expect(currentPath()).toBe('/tag');
+    expect(queryParam('path')).toBe('x');
+    navigate('/');
+  });
+
+  it('setQueryParam pushes, replaces and removes', () => {
+    navigate('/');
+    const before = window.history.length;
+
+    setQueryParam('path', 'a');
+    expect(queryParam('path')).toBe('a');
+    expect(window.history.length).toBe(before + 1);
+
+    setQueryParam('path', 'b', { replace: true });
+    expect(queryParam('path')).toBe('b');
+    expect(window.history.length).toBe(before + 1);
+
+    setQueryParam('path', '');
+    expect(window.location.search).toBe('?path=');
+    expect(queryParam('path')).toBe('');
+
+    setQueryParam('path', null);
+    expect(queryParam('path')).toBeNull();
+    expect(window.location.search).toBe('');
+  });
+
+  it('popstate re-syncs the query string', () => {
+    navigate('/');
+    window.history.replaceState(null, '', '/?path=z');
+
+    window.dispatchEvent(new PopStateEvent('popstate'));
+
+    expect(queryParam('path')).toBe('z');
+    setQueryParam('path', null);
   });
 });

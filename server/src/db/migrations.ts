@@ -290,4 +290,57 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    name: '0002_automations',
+    sql: `
+      CREATE TABLE automations (
+        id TEXT PRIMARY KEY,
+        library_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        job_type TEXT NOT NULL,
+        -- Job options without libraryId and selection; the server adds those when it starts the job.
+        options TEXT NOT NULL CHECK (json_valid(options)),
+        -- Saved default selection: { directories, ignorePaths }. NULL or empty directories: the run must give one.
+        selection TEXT CHECK (selection IS NULL OR json_valid(selection)),
+        visibility TEXT NOT NULL
+          CHECK (visibility IN ('private', 'admins', 'owners', 'editors', 'members')),
+        created_by TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (library_id, name),
+        FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE,
+        FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+      );
+      CREATE INDEX idx_automations_library ON automations (library_id);
+
+      ALTER TABLE jobs ADD COLUMN automation_id TEXT
+        REFERENCES automations (id) ON DELETE SET NULL;
+    `,
+  },
+  {
+    name: '0003_folder_previews',
+    sql: `
+      -- Files a user pinned as the preview of a folder. path is root-relative in the stored
+      -- form (Path.sep), '' for the library root. Pins replace the default previews.
+      CREATE TABLE folder_previews (
+        library_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        file_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (library_id, path, file_id),
+        FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE,
+        FOREIGN KEY (file_id) REFERENCES files (file_id) ON DELETE CASCADE
+      );
+    `,
+  },
+  {
+    name: '0004_location_indexes',
+    sql: `
+      -- Covering index for the folder view: counts, missing sums and preview scans read it
+      -- without a lookup in the locations table.
+      CREATE INDEX idx_locations_folder ON locations (library_id, path, missing, extension);
+      -- Counts the files of a library and checks that a file has a location in it.
+      CREATE INDEX idx_locations_library_file ON locations (library_id, file_id);
+    `,
+  },
 ];

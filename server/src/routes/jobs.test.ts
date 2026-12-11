@@ -5,6 +5,7 @@ import { createJobRecord, getJobRecord } from '../db/job_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import { JobManager, type JobCallbacks, type JobModule } from '../services/jobManager.ts';
 import { PreviewService } from '../services/previewService.ts';
+import { createLlmClient } from '../services/llmClient.ts';
 import { openDatabase } from '../db/index.ts';
 import { createTestApp, createTestDb, loginTestUser, type TestUser } from '../test/helpers.ts';
 
@@ -19,6 +20,7 @@ type TestOptions = { steps: number };
 /** Runs `steps` steps then completes; `steps: Infinity` keeps it running until halted. */
 const testModule: JobModule<TestOptions> = {
   name: 'test-job',
+  selection: { directories: false, files: false, source: 'disk' },
   parseOptions(raw) {
     if (typeof raw !== 'object' || raw === null || typeof (raw as TestOptions).steps !== 'number') {
       throw new Error('steps must be a number');
@@ -49,6 +51,7 @@ describe('job routes', () => {
   const { app } = createTestApp(db, {
     jobManager,
     previewService: new PreviewService(openDatabase(':memory:')),
+    llmClient: createLlmClient(),
   });
   let cookie: string;
   let user: TestUser;
@@ -126,6 +129,29 @@ describe('job routes', () => {
       expect(jobManager.getJobs()).toEqual([]);
     });
 
+    it('refuses a non-admin editor who starts auto-tag directly', async () => {
+      const libraryId = libOps.createLibrary(db, 'tagging', '/data/tagging');
+      const { cookie: editorCookie, user: editor } = await loginTestUser(app, db, {
+        username: 'editor',
+        email: 'editor@example.com',
+        isAdmin: false,
+      });
+      libOps.addMember(db, libraryId, editor.id, 'editor');
+      const res = await request(app)
+        .post('/api/jobs')
+        .set('Cookie', editorCookie)
+        .send({ jobType: 'auto-tag', options: { libraryId } });
+      expect(res.status).toBe(403);
+    });
+
+    it('lets an admin pass the auto-tag permission check', async () => {
+      const res = await request(app)
+        .post('/api/jobs')
+        .set('Cookie', cookie)
+        .send({ jobType: 'auto-tag', options: {} });
+      expect(res.status).toBe(400);
+    });
+
     it('returns 400 when the body is missing', async () => {
       const res = await request(app).post('/api/jobs').set('Cookie', cookie);
       expect(res.status).toBe(400);
@@ -200,6 +226,8 @@ describe('job routes', () => {
         type: 'test-job',
         status: 'complete',
         canManage: true,
+        automationId: null,
+        automationName: null,
       });
       expect(res.body.job.options).toEqual({ steps: 2 });
       expect(res.body.job.statusData).toMatchObject({ state: 'complete', executed: 2 });

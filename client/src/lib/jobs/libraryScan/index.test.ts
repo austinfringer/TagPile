@@ -25,7 +25,7 @@ describe('library-scan job type', () => {
       statusData: null,
       libraries,
     });
-    expect(subtitle).toBe('Library: Photos / Subfolder: 2023/2023-11/Iceland');
+    expect(subtitle).toBe('Library: Photos / Folders: 2023/2023-11/Iceland');
   });
 
   it('omits the subfolder for whole-library scans', () => {
@@ -48,6 +48,19 @@ describe('library-scan job type', () => {
     expect(subtitle).toBe('Library: Photos / Ignore list: 2 patterns');
   });
 
+  it('describes the shared selection shape', () => {
+    const subtitle = jobSubtitle({
+      type: 'library-scan',
+      options: {
+        libraryId: 3,
+        selection: { directories: ['2023'], fileIds: [], ignorePaths: ['*.tmp'] },
+      },
+      statusData: null,
+      libraries,
+    });
+    expect(subtitle).toBe('Library: Photos / Folders: 2023 / Ignore list: 1 patterns');
+  });
+
   it('falls back to a placeholder name when the library is not visible', () => {
     const subtitle = jobSubtitle({
       type: 'library-scan',
@@ -55,7 +68,7 @@ describe('library-scan job type', () => {
       statusData: null,
       libraries,
     });
-    expect(subtitle).toBe('Library: Unknown library / Subfolder: x');
+    expect(subtitle).toBe('Library: Unknown library / Folders: x');
   });
 
   it('maps status counters to tiles in mockup order', () => {

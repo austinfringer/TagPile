@@ -116,16 +116,14 @@ describe('LibraryScanModule.parseOptions', () => {
   it('accepts a valid options object', () => {
     expect(module.parseOptions({ libraryId: 1, subpath: 'a', ignorePaths: ['b'] })).toEqual({
       libraryId: 1,
-      subpath: 'a',
-      ignorePaths: ['b'],
+      selection: { directories: ['a'], fileIds: [], ignorePaths: ['b'], query: null },
     });
   });
 
-  it('allows optional fields to be omitted', () => {
+  it('uses the whole library when optional fields are omitted', () => {
     expect(module.parseOptions({ libraryId: 1 })).toEqual({
       libraryId: 1,
-      subpath: undefined,
-      ignorePaths: undefined,
+      selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: null },
     });
   });
 
@@ -145,6 +143,18 @@ describe('LibraryScanModule.parseOptions', () => {
       /ignorePaths must be/,
     );
   });
+
+  it('rejects file selections', () => {
+    expect(() => module.parseOptions({ libraryId: 1, selection: { fileIds: [1] } })).toThrow(
+      /does not support file selections/,
+    );
+  });
+
+  it('rejects selection together with subpath', () => {
+    expect(() =>
+      module.parseOptions({ libraryId: 1, selection: { directories: ['a'] }, subpath: 'a' }),
+    ).toThrow(/selection cannot be combined/);
+  });
 });
 
 describe('LibraryScanJob', () => {
@@ -163,7 +173,9 @@ describe('LibraryScanJob', () => {
   it('throws when the library does not exist', () => {
     const module = new LibraryScanModule({ fs: fakeFs({}) });
     const callbacks = { stepComplete: vi.fn(), jobComplete: vi.fn(), jobFailed: vi.fn() };
-    expect(() => module.createJob({ libraryId: 999 }, db, callbacks)).toThrow(/Library not found/);
+    expect(() => module.createJob(module.parseOptions({ libraryId: 999 }), db, callbacks)).toThrow(
+      /Library not found/,
+    );
   });
 
   it('completes with an empty root and an empty database', () => {
@@ -263,8 +275,8 @@ describe('LibraryScanJob', () => {
       ].sort(),
     );
     expect(status).toMatchObject({ state: 'complete', filesCreated: 2 });
-    // root, big.bin (3 chunks), small.bin, then the switch to the reverse pass
-    expect(steps).toBe(6);
+    // The walker stats and expands entries in separate steps, then hashing takes three more steps.
+    expect(steps).toBe(10);
     expect(closeSync).toHaveBeenCalledTimes(2);
   });
 
@@ -273,8 +285,10 @@ describe('LibraryScanJob', () => {
     const closeSync = vi.spyOn(fs, 'closeSync');
     const module = new LibraryScanModule({ fs, chunkSize: 4 });
     const callbacks = { stepComplete: vi.fn(), jobComplete: vi.fn(), jobFailed: vi.fn() };
-    const job = module.createJob({ libraryId }, db, callbacks);
-    job.execute(); // root
+    const job = module.createJob(module.parseOptions({ libraryId }), db, callbacks);
+    job.execute(); // stat the root
+    job.execute(); // read the root
+    job.execute(); // stat big.bin
     job.execute(); // first chunk of big.bin
     job.halt?.();
     expect(closeSync).toHaveBeenCalledOnce();
@@ -287,6 +301,38 @@ describe('LibraryScanJob', () => {
     });
     runScan(module, db, { libraryId, subpath: 'in' });
     expect(locations(db).map((l) => l.path)).toEqual(['in/a.jpg']);
+  });
+
+  it('scans several selected directories and reverse-scans only their trees', () => {
+    const tree: Tree = {
+      a: { 'live-a.jpg': 'aaa', 'gone-a.jpg': 'aa' },
+      b: { 'live-b.jpg': 'bbb', 'gone-b.jpg': 'bb' },
+      c: { 'live-c.jpg': 'ccc', 'gone-c.jpg': 'cc' },
+    };
+    const fs = fakeFs(tree);
+    const module = new LibraryScanModule({ fs });
+    runScan(module, db, { libraryId });
+
+    delete (tree.a as Tree)['gone-a.jpg'];
+    delete (tree.b as Tree)['gone-b.jpg'];
+    delete (tree.c as Tree)['gone-c.jpg'];
+    db.prepare('UPDATE locations SET last_seen = 0').run();
+    const { status } = runScan(module, db, {
+      libraryId,
+      selection: { directories: ['a', 'b'] },
+    });
+
+    expect(status).toMatchObject({ filesScanned: 2, idleFiles: 2, missingLocations: 2 });
+    expect(locations(db)).toHaveLength(6);
+    const missingByPath = Object.fromEntries(locations(db).map((l) => [l.path, l.missing]));
+    expect(missingByPath).toEqual({
+      'a/gone-a.jpg': 1,
+      'a/live-a.jpg': 0,
+      'b/gone-b.jpg': 1,
+      'b/live-b.jpg': 0,
+      'c/gone-c.jpg': 0,
+      'c/live-c.jpg': 0,
+    });
   });
 
   it('links a new location to an existing file when the content hash is already known', () => {
@@ -527,7 +573,7 @@ describe('LibraryScanJob', () => {
 
   it('halt() marks the status as halted', () => {
     const module = new LibraryScanModule({ fs: fakeFs({ 'a.jpg': 'aaa' }) });
-    const job = module.createJob({ libraryId }, db, {
+    const job = module.createJob(module.parseOptions({ libraryId }), db, {
       stepComplete: vi.fn(),
       jobComplete: vi.fn(),
       jobFailed: vi.fn(),

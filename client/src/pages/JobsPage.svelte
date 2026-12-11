@@ -3,27 +3,30 @@
   import JobCard from '../lib/JobCard.svelte';
   import Pill from '../lib/Pill.svelte';
   import {
+    AUTOMATION_VISIBILITIES,
     deleteJob,
+    fetchAutomations,
+    fetchCurrentUser,
     fetchJobs,
     fetchLibraries,
     haltJob,
-    startJob,
+    runAutomation,
+    type AutomationSummary,
     type JobSummary,
     type LibrarySummary,
   } from '../lib/api';
-  import { jobCounters, jobLabel, jobSubtitle, jobTypeDefinition, jobTypes } from '../lib/jobs';
+  import { jobCounters, jobLabel, jobSubtitle } from '../lib/jobs';
   import { navigate } from '../lib/router.svelte';
+  import { showToast } from '../lib/toast.svelte';
 
   let { pollMs = 2000 }: { pollMs?: number } = $props();
 
   let jobs = $state<JobSummary[] | null>(null);
   let jobsError = $state<string | null>(null);
   let libraries = $state<LibrarySummary[]>([]);
-  let draftType = $state(jobTypes()[0]?.type ?? '');
-  let draftOptions = $state<unknown | null>(null);
-  let queueError = $state<string | null>(null);
-  let queueing = $state(false);
-  let inspectorOpen = $state(true);
+  let automations = $state<AutomationSummary[] | null>(null);
+  let automationsError = $state<string | null>(null);
+  let isAdmin = $state(false);
 
   async function refreshJobs() {
     try {
@@ -43,13 +46,23 @@
   $effect(() => {
     fetchLibraries()
       .then((libs) => (libraries = libs))
-      .catch(() => {}); // The options form surfaces its own library-load error.
+      .catch(() => {});
+  });
+
+  $effect(() => {
+    fetchCurrentUser()
+      .then((user) => (isAdmin = user.isAdmin))
+      .catch(() => (isAdmin = false));
+  });
+
+  $effect(() => {
+    fetchAutomations()
+      .then((list) => (automations = list))
+      .catch((e) => (automationsError = e instanceof Error ? e.message : String(e)));
   });
 
   const runningCount = $derived((jobs ?? []).filter((j) => j.status === 'running').length);
   const completedCount = $derived((jobs ?? []).filter((j) => j.status === 'complete').length);
-
-  const activeDefinition = $derived(jobTypeDefinition(draftType));
 
   function subtitleFor(job: JobSummary): string {
     return jobSubtitle({
@@ -87,27 +100,26 @@
     }
   }
 
-  async function queueDraft() {
-    if (draftOptions === null || queueing) return;
-    queueing = true;
-    queueError = null;
-    try {
-      await startJob(draftType, draftOptions);
-      draftOptions = null;
-      // Switching the type resets the options form below.
-      draftType = jobTypes()[0]?.type ?? '';
-      await refreshJobs();
-    } catch (e) {
-      queueError = e instanceof Error ? e.message : String(e);
-    } finally {
-      queueing = false;
-    }
+  function libraryName(id: number): string {
+    return libraries.find((l) => l.library_id === id)?.name ?? `Library ${id}`;
   }
 
-  function cancelDraft() {
-    draftOptions = null;
-    queueError = null;
-    draftType = jobTypes()[0]?.type ?? '';
+  function visibilityLabel(value: string): string {
+    return AUTOMATION_VISIBILITIES.find((v) => v.value === value)?.label ?? value;
+  }
+
+  function hasDefaultSelection(a: AutomationSummary): boolean {
+    return a.selection !== null && a.selection.directories.length > 0;
+  }
+
+  async function onRun(a: AutomationSummary) {
+    try {
+      await runAutomation(a.id);
+      showToast('Queued ' + a.name, 'success');
+      await refreshJobs();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 'error');
+    }
   }
 </script>
 
@@ -123,24 +135,63 @@
       <div class="summary">
         <Pill label="{runningCount} running" accent={runningCount > 0} />
         <Pill label="{completedCount} completed" />
-        <button
-          type="button"
-          class="panel-toggle"
-          aria-expanded={inspectorOpen}
-          aria-controls="new-job-panel"
-          onclick={() => (inspectorOpen = !inspectorOpen)}
-        >
-          {inspectorOpen ? 'Hide new job' : 'New job'}
-        </button>
+        {#if isAdmin}
+          <Button label="New automation" accent onclick={() => navigate('/automations/new')} />
+        {/if}
       </div>
     </header>
+
+    <section class="automations">
+      <h2>Automations</h2>
+      {#if automationsError}
+        <p class="error">{automationsError}</p>
+      {:else if automations === null}
+        <p class="placeholder">Loading automations…</p>
+      {:else if automations.length === 0}
+        <p class="placeholder">
+          {isAdmin ? 'No automations yet.' : 'No automations are shared with you.'}
+        </p>
+      {:else}
+        <div class="automation-list">
+          {#each automations as a (a.id)}
+            <div class="automation-row">
+              <a
+                class="automation-link"
+                href={`/automations/${encodeURIComponent(a.id)}`}
+                onclick={(event) => {
+                  event.preventDefault();
+                  navigate(`/automations/${encodeURIComponent(a.id)}`);
+                }}
+              >
+                {a.name}
+              </a>
+              <span class="automation-meta">
+                {jobLabel(a.jobType)} · {libraryName(a.libraryId)} · {visibilityLabel(a.visibility)}
+              </span>
+              <span
+                class="automation-run"
+                title={hasDefaultSelection(a)
+                  ? undefined
+                  : 'This automation runs from a file selection'}
+              >
+                <Button
+                  label="Run"
+                  disabled={!hasDefaultSelection(a)}
+                  onclick={() => void onRun(a)}
+                />
+              </span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
 
     {#if jobsError}
       <p class="error">{jobsError}</p>
     {:else if jobs === null}
       <p class="placeholder">Loading jobs…</p>
     {:else if jobs.length === 0}
-      <p class="placeholder">No jobs yet. Queue a new job from the panel on the right.</p>
+      <p class="placeholder">No jobs yet. Run an automation to start one.</p>
     {:else}
       <div class="job-list">
         {#each jobs as job (job.id)}
@@ -158,56 +209,6 @@
       </div>
     {/if}
   </div>
-
-  <aside
-    id="new-job-panel"
-    class="inspector"
-    class:closed={!inspectorOpen}
-    aria-label="New job"
-    aria-hidden={!inspectorOpen}
-    inert={!inspectorOpen}
-  >
-    <header class="inspector-header">
-      <p class="inspector-title">New job</p>
-      <Pill label="draft" accent />
-    </header>
-
-    <label class="field">
-      <span class="label">Job type</span>
-      <select bind:value={draftType}>
-        {#each jobTypes() as type (type.type)}
-          <option value={type.type}>{type.label}</option>
-        {/each}
-      </select>
-    </label>
-
-    {#if activeDefinition}
-      {#key draftType}
-        {@const Options = activeDefinition.Options}
-        <Options
-          onChange={(options) => {
-            // Avoid clobbering a draft the user already submitted or switched away from.
-            if (!queueing) draftOptions = options;
-          }}
-        />
-      {/key}
-    {/if}
-
-    {#if queueError}
-      <p class="error">{queueError}</p>
-    {/if}
-
-    <div class="inspector-spacer"></div>
-    <div class="inspector-actions">
-      <Button
-        label="Queue job"
-        accent
-        disabled={draftOptions === null || queueing}
-        onclick={() => void queueDraft()}
-      />
-      <Button label="Cancel" onclick={cancelDraft} />
-    </div>
-  </aside>
 </div>
 
 <style lang="scss">
@@ -215,8 +216,6 @@
 
   .jobs-layout {
     display: flex;
-    gap: 0;
-    align-items: stretch;
     min-height: 100vh;
     overflow-x: hidden;
   }
@@ -257,24 +256,6 @@
     align-items: center;
   }
 
-  .panel-toggle {
-    padding: 8px 12px;
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    color: $color-text-inactive;
-    background: $color-chip-bg;
-    border: 0;
-    border-radius: 2px;
-    white-space: nowrap;
-    cursor: pointer;
-
-    &:hover {
-      color: $color-text-strong;
-      background: $color-border;
-    }
-  }
-
   .job-list {
     display: flex;
     flex-direction: column;
@@ -293,71 +274,53 @@
     color: $color-error;
   }
 
-  .inspector {
+  .automations {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    flex-shrink: 0;
-    width: 700px;
-    margin-right: 0;
-    padding: 20px;
-    background: $color-sidebar-bg;
-    min-height: 100vh;
-    transition: margin-right 200ms ease;
+    gap: 8px;
 
-    &.closed {
-      margin-right: -700px;
-      pointer-events: none;
+    h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: $color-text-strong;
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .inspector {
-      transition: none;
-    }
+  .automation-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
-  .inspector-header {
+  .automation-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    background: $color-panel-bg;
+    border-radius: 2px;
+
+    &:hover {
+      background: $color-chip-bg;
+    }
   }
 
-  .inspector-title {
-    margin: 0;
-    font-size: 16px;
+  .automation-link {
+    font-size: 14px;
     font-weight: 600;
     color: $color-text-strong;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .label {
-    font-size: 11px;
-    color: $color-text-dim;
-  }
-
-  select {
-    width: 100%;
-    padding: 10px 12px;
-    font-family: inherit;
-    font-size: 13px;
-    color: $color-text-strong;
-    background: $color-chip-bg;
-    border: 0;
-    border-radius: 2px;
-  }
-
-  .inspector-spacer {
+  .automation-meta {
     flex: 1;
-  }
-
-  .inspector-actions {
-    display: flex;
-    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+    color: $color-text-dim;
   }
 </style>

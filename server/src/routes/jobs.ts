@@ -4,7 +4,8 @@ import type { JobManager, JobStatus } from '../services/jobManager.ts';
 import { getUserById } from '../db/auth_operations.ts';
 import { getMemberRole } from '../db/library_operations.ts';
 import type { JobRecord } from '../db/types.ts';
-import type { Capability } from './libraryScope.ts';
+import { getAutomation } from '../db/automation_operations.ts';
+import { ADMIN_ONLY_DIRECT_START, checkJobStart, libraryIdOf } from './jobPermissions.ts';
 import { userIdOf } from './util.ts';
 
 /** API-facing job summary: the persisted record with parsed options plus the job's current
@@ -23,14 +24,20 @@ export interface JobSummary {
   statusData: JobStatus | null;
   /** True when the caller may halt and delete the job. */
   canManage: boolean;
+  automationId: string | null;
+  automationName: string | null;
 }
 
-function present(jobManager: JobManager, record: JobRecord, access: Access): JobSummary {
+function present(db: Db, jobManager: JobManager, record: JobRecord, access: Access): JobSummary {
   return {
     id: record.id,
     type: record.type,
     status: record.status,
     userId: record.user_id,
+    automationId: record.automation_id,
+    automationName: record.automation_id
+      ? (getAutomation(db, record.automation_id)?.name ?? null)
+      : null,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
     startedAt: record.started_at,
@@ -46,16 +53,6 @@ export interface JobDeps {
   db: Db;
   jobManager: JobManager;
 }
-
-/** The capabilities each library job needs in its library. Other job types are admin-only. */
-const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => Capability[]> = {
-  'library-scan': () => ['can_manage_library'],
-  'json-import': (options) =>
-    options.createIfMissing === true ? ['can_tag_files', 'can_create_tag'] : ['can_tag_files'],
-};
-
-const libraryIdOf = (options: unknown): unknown =>
-  (options as { libraryId?: unknown } | null)?.libraryId;
 
 type Access = 'none' | 'view' | 'manage';
 
@@ -85,21 +82,11 @@ export function jobRouter({ db, jobManager }: JobDeps) {
   router.post('/jobs', (req, res) => {
     const { jobType, options } = req.body ?? {};
     const userId = userIdOf(req);
-    const capabilities = typeof jobType === 'string' ? LIBRARY_JOBS[jobType] : undefined;
-
-    if (capabilities) {
-      const libraryId = libraryIdOf(options);
-      // A missing or malformed libraryId falls through so parseOptions produces the 400.
-      if (typeof libraryId === 'number') {
-        const role = getMemberRole(db, libraryId, userId);
-        if (!role) return res.status(404).json({ error: 'Library not found' });
-        if (!capabilities(options as Record<string, unknown>).every((c) => role[c])) {
-          return res.status(403).json({ error: 'Forbidden' });
-        }
-      }
-    } else if (!isAdmin(userId)) {
+    if (typeof jobType === 'string' && ADMIN_ONLY_DIRECT_START.has(jobType) && !isAdmin(userId)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    const check = checkJobStart(db, userId, jobType, options);
+    if (!check.ok) return res.status(check.status).json({ error: check.error });
 
     try {
       const jobId = jobManager.startJob(jobType, options, userId);
@@ -116,14 +103,14 @@ export function jobRouter({ db, jobManager }: JobDeps) {
       .getJobs()
       .map((job) => ({ job, access: accessTo(job, userId, admin) }))
       .filter(({ access }) => access !== 'none')
-      .map(({ job, access }) => present(jobManager, job, access));
+      .map(({ job, access }) => present(db, jobManager, job, access));
     res.status(200).json({ jobs });
   });
 
   router.get('/jobs/:id', (req, res) => {
     const found = findJob(req);
     if (!found) return res.status(404).json({ error: 'Job not found' });
-    res.status(200).json({ job: present(jobManager, found.record, found.access) });
+    res.status(200).json({ job: present(db, jobManager, found.record, found.access) });
   });
 
   router.put('/jobs/:id', (req, res) => {

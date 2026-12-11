@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import Button from '../lib/Button.svelte';
   import {
     batchUpdateFiles,
+    clearFolderPreviews,
+    fetchFolderInfo,
+    type FolderInfo,
     createTag,
     fetchLibraries,
     listTags,
     queryFiles,
-    searchFiles,
     type FileSummary,
     type LibrarySummary,
     type QueriedFile,
@@ -17,15 +17,27 @@
   import {
     clearSelection,
     isSelected,
-    mostRecentSelection,
+    mostRecentEntry,
     select,
+    selectedDirectories,
     selectionIds,
   } from '../lib/selection.svelte';
-  import { ensurePreviews } from '../lib/previews.svelte';
+  import { createFileSearch } from '../lib/fileSearch.svelte';
+  import ConfirmationModal from '../lib/ConfirmationModal.svelte';
+  import { createFolderMode } from '../lib/folders/folderMode.svelte';
+  import FolderView from '../lib/folders/FolderView.svelte';
+  import PathBar from '../lib/folders/PathBar.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
-  import { relationshipStamp, setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
+  import {
+    clearFolderContext,
+    relationshipStamp,
+    setActiveLibraryId,
+    setFolderContext,
+  } from '../lib/contextmenu/contextmenu.svelte';
+  import Button from '../lib/Button.svelte';
   import FileSearchInput from '../lib/tag/FileSearchInput.svelte';
   import FileTile from '../lib/tag/FileTile.svelte';
+  import GridControls, { type TileSize } from '../lib/tag/GridControls.svelte';
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import SelectionInspector from '../lib/tag/SelectionInspector.svelte';
   import TagPalette from '../lib/tag/TagPalette.svelte';
@@ -64,7 +76,8 @@
     }
     previousLibraryId = library.library_id;
     tags = null;
-    results = null;
+    files.reset();
+    folders.reset();
     knownFiles.clear();
   });
 
@@ -108,17 +121,10 @@
   let pageSize = $state(24);
 
   /** Grid tile size, chosen from the dropdown under the search bar. */
-  let tileSize = $state<'small' | 'medium' | 'large'>('medium');
+  let tileSize = $state<TileSize>('medium');
 
   let searchDraft = $state('');
   let searchQuery = $state('');
-  let currentPage = $state(0);
-  let results = $state<{ total: number; files: FileSummary[] } | null>(null);
-  /** The total of the last counted search, kept so that a page change does not count again. */
-  let knownTotal: { key: string; total: number } | null = null;
-  /** Incremented to run the search again with a count. */
-  let recount = $state(0);
-  let searchError = $state<string | null>(null);
   /** Every file summary seen so far, keyed by id; the deck shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
 
@@ -128,76 +134,41 @@
     return () => clearTimeout(timer);
   });
 
-  let filesRequest = 0;
-
-  // A new query or a new page size goes back to the first page.
-  let previousQuery = untrack(() => searchQuery);
-  let previousPageSize = untrack(() => pageSize);
-
-  $effect(() => {
-    const q = searchQuery;
-    const size = pageSize;
-    if (q !== previousQuery || size !== previousPageSize) {
-      previousQuery = q;
-      previousPageSize = size;
-      currentPage = 0;
-    }
+  const files = createFileSearch({
+    libraryId: () => library?.library_id ?? null,
+    query: () => searchQuery,
+    pageSize: () => pageSize,
+    enabled: () => folders.mode === 'grid',
+    onFiles: (loaded) => {
+      for (const file of loaded) knownFiles.set(file.fileId, file);
+    },
   });
 
+  const folders = createFolderMode({
+    libraryId: () => library?.library_id ?? null,
+    query: () => searchQuery,
+    pageSize: () => pageSize,
+    onFiles: (loaded) => {
+      for (const file of loaded) knownFiles.set(file.fileId, file);
+    },
+  });
+
+  const folderMode = $derived(folders.mode === 'folders');
+
+  // The context menu reads the folder view through this module state.
   $effect(() => {
     const lib = library;
-    const q = searchQuery;
-    const page = currentPage;
-    const size = pageSize;
-    if (!lib) {
-      results = null;
-      return;
-    }
-    void recount;
-    const request = ++filesRequest;
-    // The server counts all matches only for a new search; other pages use the kept total.
-    const totalKey = `${lib.library_id}:${q}`;
-    const keptTotal = knownTotal?.key === totalKey ? knownTotal.total : null;
-    searchFiles(lib.library_id, q, {
-      limit: size,
-      offset: page * size,
-      count: keptTotal === null,
-    })
-      .then((res) => {
-        if (request !== filesRequest) return;
-        const total = res.total ?? keptTotal ?? 0;
-        if (res.files.length === 0 && page > 0) {
-          if (res.total === null) {
-            // The kept total can be out of date: search again with a count.
-            knownTotal = null;
-            recount++;
-            return;
-          }
-          if (total > 0) {
-            // The results shrank under us: back up to the last page that still has files.
-            knownTotal = { key: totalKey, total };
-            currentPage = Math.ceil(total / size) - 1;
-            return;
-          }
-        }
-        knownTotal = { key: totalKey, total };
-        results = { total, files: res.files };
-        searchError = null;
-        for (const file of res.files) knownFiles.set(file.fileId, file);
-        // Fetch the grid's previews in one batch; the tiles read them from the store.
-        ensurePreviews(res.files.map((file) => file.fileId));
-      })
-      .catch((e) => {
-        if (request === filesRequest) searchError = errorMessage(e);
-      });
+    if (!folderMode || !lib) return;
+    setFolderContext({
+      libraryId: lib.library_id,
+      path: folders.path,
+      query: searchQuery,
+      canTag: lib.permissions.canTagFiles,
+      navigate: folders.navigate,
+      refresh: folders.refresh,
+    });
+    return clearFolderContext;
   });
-
-  /** Total page count for the loaded result set, at least one so the readout never shows 0. */
-  const pageCount = $derived(results ? Math.max(1, Math.ceil(results.total / pageSize)) : 1);
-
-  function goToPage(page: number) {
-    currentPage = Math.min(Math.max(page, 0), pageCount - 1);
-  }
 
   // ---- Selection detail: the inspector describes the most recently selected file ----
 
@@ -207,7 +178,8 @@
 
   $effect(() => {
     const lib = library;
-    const id = mostRecentSelection();
+    const recent = mostRecentEntry();
+    const id = recent?.kind === 'file' ? recent.fileId : null;
     const stamp = detailStamp + relationshipStamp();
     if (!lib || id === null) {
       detail = null;
@@ -230,16 +202,76 @@
     };
   });
 
+  // ---- Folder detail: the inspector describes a folder when it is the most recent entry ----
+
+  let folderInfo = $state<FolderInfo | null>(null);
+
+  $effect(() => {
+    const lib = library;
+    const recent = mostRecentEntry();
+    const query = searchQuery;
+    // Read the stamps so a tag change or a pin reset loads the info again.
+    const stamp = detailStamp + relationshipStamp();
+    if (!lib || recent?.kind !== 'directory') {
+      folderInfo = null;
+      return;
+    }
+    let cancelled = false;
+    fetchFolderInfo(lib.library_id, recent.path, query)
+      .then((info) => {
+        if (!cancelled && stamp === detailStamp + relationshipStamp()) {
+          folderInfo = info;
+          detailError = null;
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) detailError = errorMessage(e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  async function resetFolderPreview(): Promise<void> {
+    const lib = library;
+    const info = folderInfo;
+    if (!lib || !info) return;
+    try {
+      await clearFolderPreviews(lib.library_id, info.path);
+      folders.refresh();
+      detailStamp++;
+    } catch (e) {
+      actionError = errorMessage(e);
+    }
+  }
+
   // ---- Actions ----
 
   let actionError = $state<string | null>(null);
   let applying = $state(false);
   let quickTagOpen = $state(false);
 
+  /** A tag click with folders selected waits here for the user to confirm. */
+  let pendingTag = $state<{ tag: TagSummary; files: number; folders: number } | null>(null);
+
   async function onTagClick(tag: TagSummary) {
     const lib = library;
     const ids = selectionIds();
-    if (!lib || ids.length === 0 || applying) return;
+    if (!lib || applying) return;
+    if (folderMode && selectedDirectories().length > 0) {
+      applying = true;
+      actionError = null;
+      try {
+        const count = await folders.countSelectionFiles();
+        pendingTag = { tag, files: count, folders: selectedDirectories().length };
+      } catch (e) {
+        actionError = errorMessage(e);
+      } finally {
+        applying = false;
+      }
+      return;
+    }
+    if (ids.length === 0) return;
     applying = true;
     actionError = null;
     try {
@@ -252,6 +284,14 @@
     }
   }
 
+  async function confirmTag(): Promise<void> {
+    const pending = pendingTag;
+    if (!pending) return;
+    await folders.tagSelection(pending.tag.tagId);
+    pendingTag = null;
+    detailStamp++;
+  }
+
   async function onCreateTag(alias: string, color: string): Promise<void> {
     const lib = library;
     if (!lib) throw new Error('No library selected');
@@ -259,7 +299,25 @@
     quickTagOpen = false;
     await refreshTags();
   }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (!folderMode || !library) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    ) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      folders.selectPage();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <div class="tag-layout">
   {#if librariesError}
@@ -281,51 +339,62 @@
     <section class="center">
       <div class="omnisearch">
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
-        <div class="grid-controls">
-          <label class="size-field">
-            <span class="label">Preview size</span>
-            <select bind:value={tileSize}>
-              <option value="small">Small</option>
-              <option value="medium">Medium</option>
-              <option value="large">Large</option>
-            </select>
-          </label>
-          <label class="size-field">
-            <span class="label">Entries per page</span>
-            <select bind:value={pageSize}>
-              <option value={12}>12</option>
-              <option value={24}>24</option>
-              <option value={48}>48</option>
-              <option value={96}>96</option>
-            </select>
-          </label>
-          {#if results !== null}
-            <div class="paging">
-              <Button
-                label="Prev"
-                disabled={currentPage === 0}
-                onclick={() => goToPage(currentPage - 1)}
-              />
-              <span class="page-readout">Page {currentPage + 1} of {pageCount}</span>
-              <Button
-                label="Next"
-                disabled={currentPage + 1 >= pageCount}
-                onclick={() => goToPage(currentPage + 1)}
-              />
-            </div>
+        <GridControls
+          bind:mode={folders.mode}
+          bind:tileSize
+          bind:pageSize
+          page={folderMode ? folders.listing.page : files.page}
+          pageCount={folderMode
+            ? folders.listing.results === null
+              ? null
+              : folders.listing.pageCount
+            : files.results === null
+              ? null
+              : files.pageCount}
+          onPage={folderMode ? folders.listing.goToPage : files.goToPage}
+        >
+          {#if folderMode}
+            {#if folders.listing.results !== null}
+              <span class="readout">
+                {folders.listing.results.total}
+                {folders.listing.results.total === 1 ? 'entry' : 'entries'}
+              </span>
+            {/if}
+            <Button
+              label="Select page"
+              disabled={folders.entries.length === 0}
+              onclick={folders.selectPage}
+            />
           {/if}
-        </div>
+        </GridControls>
       </div>
-      {#if searchError && results === null}
-        <p class="error">{searchError}</p>
-      {:else if results === null}
+      {#if folderMode}
+        <PathBar
+          rootLabel={library.name}
+          path={folders.path}
+          libraryId={library.library_id}
+          onNavigate={folders.navigate}
+        />
+        {#if folders.listing.error && folders.listing.results === null}
+          <p class="error">{folders.listing.error}</p>
+        {:else if folders.listing.results === null}
+          <p class="placeholder">Loading folder…</p>
+        {:else}
+          {#if folders.listing.error}
+            <p class="error">{folders.listing.error}</p>
+          {/if}
+          <FolderView entries={folders.entries} {tileSize} onNavigate={folders.navigate} />
+        {/if}
+      {:else if files.error && files.results === null}
+        <p class="error">{files.error}</p>
+      {:else if files.results === null}
         <p class="placeholder">Loading files…</p>
       {:else}
-        {#if searchError}
-          <p class="error">{searchError}</p>
+        {#if files.error}
+          <p class="error">{files.error}</p>
         {/if}
         <div class="grid">
-          {#each results.files as file (file.fileId)}
+          {#each files.results.files as file (file.fileId)}
             <FileTile
               {file}
               size={tileSize}
@@ -339,12 +408,31 @@
       {/if}
     </section>
 
-    <SelectionInspector {detail} selection={selectionIds()} filesById={knownFiles} {tagInfo} />
+    <SelectionInspector
+      detail={folderInfo ? null : detail}
+      folder={folderInfo}
+      directories={selectedDirectories()}
+      canTag={library.permissions.canTagFiles}
+      onResetPreview={() => void resetFolderPreview()}
+      selection={selectionIds()}
+      filesById={knownFiles}
+      {tagInfo}
+    />
   {/if}
 </div>
 
 {#if (tagsError || actionError || detailError) && library}
   <p class="sticky-error">{tagsError ?? actionError ?? detailError}</p>
+{/if}
+
+{#if pendingTag}
+  <ConfirmationModal
+    title="Tag files"
+    message={`Tag ${pendingTag.files} ${pendingTag.files === 1 ? 'file' : 'files'} in ${pendingTag.folders} ${pendingTag.folders === 1 ? 'folder' : 'folders'} with ${pendingTag.tag.name}?`}
+    confirmLabel="Tag files"
+    onConfirm={confirmTag}
+    onCancel={() => (pendingTag = null)}
+  />
 {/if}
 
 {#if quickTagOpen}
@@ -383,42 +471,11 @@
     background: $color-sidebar-bg;
   }
 
-  .grid-controls {
-    display: flex;
-    align-items: center;
-    gap: 16px;
+  .center > :global(.path-bar) {
+    margin: 8px 16px 0;
   }
 
-  .size-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .label {
-      font-size: 11px;
-      color: $color-text-dim;
-    }
-
-    select {
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-    }
-  }
-
-  .paging {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin-left: auto;
-  }
-
-  .page-readout {
+  .readout {
     font-size: 12px;
     color: $color-text-dim;
   }

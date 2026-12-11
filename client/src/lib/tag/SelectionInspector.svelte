@@ -2,16 +2,23 @@
   import { SvelteMap } from 'svelte/reactivity';
   import TagChip from '../TagChip.svelte';
   import StackViewerModal from './StackViewerModal.svelte';
+  import { fileValueText, formatBytes, formatDate } from '../format';
   import { ensurePreviews, previewSource } from '../previews.svelte';
   import { tagStore } from '../tagStore.svelte';
   import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
-  import type { FileSummary, FileValue, QueriedFile, TagSummary } from '../api';
+  import FolderPreview from '../folders/FolderPreview.svelte';
+  import Button from '../Button.svelte';
+  import type { FileSummary, FileValue, FolderInfo, QueriedFile, TagSummary } from '../api';
 
   let {
     detail,
     selection,
     filesById,
     tagInfo = tagStore(),
+    folder = null,
+    directories = [],
+    canTag = false,
+    onResetPreview,
   }: {
     /** The most recently selected file, with locations and instances. */
     detail: QueriedFile | null;
@@ -19,6 +26,14 @@
     selection: number[];
     filesById: ReadonlyMap<number, FileSummary>;
     tagInfo?: ReadonlyMap<number, TagSummary>;
+    /** Set when the most recent entry is a folder. It replaces the deck and the file detail. */
+    folder?: FolderInfo | null;
+    /** Selected folder paths, for the selection count. */
+    directories?: string[];
+    /** The user may tag files, so they may reset a custom folder preview. */
+    canTag?: boolean;
+    /** Called when the user resets the custom folder preview. */
+    onResetPreview?: () => void;
   } = $props();
 
   const UNCATEGORIZED = 'Uncategorized';
@@ -95,50 +110,6 @@
     return raw ? raw.toUpperCase() : 'FILE';
   }
 
-  function formatBytes(size: number): string {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let value = size;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024;
-      unit++;
-    }
-    const rounded = unit === 0 ? value : value >= 10 ? Math.round(value) : value.toFixed(1);
-    return `${rounded} ${units[unit]}`;
-  }
-
-  function formatDate(ms: number | null | undefined): string {
-    return ms === null || ms === undefined ? '—' : new Date(ms).toISOString().slice(0, 10);
-  }
-
-  function formatTime(seconds: number): string {
-    const whole = Math.round(seconds);
-    const h = Math.floor(whole / 3600);
-    const m = Math.floor((whole % 3600) / 60);
-    const s = whole % 60;
-    const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-    return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
-  }
-
-  function valueText(value: FileValue): string {
-    if (value.kind === 'text') return value.text;
-    if (value.kind === 'number') return String(value.number);
-    if (value.kind !== 'anchor') return '';
-    const parts: string[] = [];
-    if (value.tStart !== null || value.tEnd !== null) {
-      const start = value.tStart === null ? '' : formatTime(value.tStart);
-      const end = value.tEnd === null ? '' : formatTime(value.tEnd);
-      parts.push(value.tEnd === null ? start || end : `${start}–${end}`);
-    }
-    if (value.rx !== null || value.ry !== null || value.rw !== null || value.rh !== null) {
-      const region = [value.rx, value.ry, value.rw, value.rh]
-        .map((v) => (v === null ? '-' : v.toFixed(2)))
-        .join(', ');
-      parts.push(`region (${region})`);
-    }
-    return parts.join(' ') || 'anchor';
-  }
-
   function tagChipsOf(values: FileValue[]): { valueId: number; tagId: number }[] {
     return values.flatMap((v) =>
       v.kind === 'tag' ? [{ valueId: v.valueId, tagId: v.refTagId }] : [],
@@ -158,7 +129,31 @@
 </script>
 
 <aside class="inspector">
-  {#if selection.length === 0}
+  {#if folder}
+    <FolderPreview
+      previewFileIds={folder.pinnedFileIds.length > 0
+        ? folder.pinnedFileIds
+        : folder.previewFileIds}
+      pinned={folder.pinnedFileIds.length > 0}
+      iconSize={96}
+    />
+    <div class="inspector-list">
+      <div class="metadata">
+        {#each [['Name', folder.name], ['Path', folder.path === '' ? '/' : folder.path], ['Files', String(folder.fileCount)], ['Direct files', String(folder.directFileCount)], ['Subfolders', String(folder.directoryCount)], ['Missing', String(folder.missingCount)], ['Total size', formatBytes(folder.totalSize)], ['Earliest created', formatDate(folder.earliestCreated)], ['Latest modified', formatDate(folder.latestModified)], ['Selections', `${selection.length} ${selection.length === 1 ? 'file' : 'files'}, ${directories.length} ${directories.length === 1 ? 'folder' : 'folders'}`]] as [label, value] (label)}
+          <div class="metadata-row">
+            <span class="meta-label">{label}</span>
+            <span class="meta-value">{value}</span>
+          </div>
+        {/each}
+      </div>
+      {#if folder.pinnedFileIds.length > 0 && canTag}
+        <div class="metadata-row">
+          <span class="meta-label">Custom preview: {folder.pinnedFileIds.length} files</span>
+          <Button label="Reset to default" onclick={() => onResetPreview?.()} />
+        </div>
+      {/if}
+    </div>
+  {:else if selection.length === 0}
     <p class="placeholder">Select files in the grid to see their tags and metadata.</p>
   {:else}
     <div class="deck">
@@ -237,7 +232,7 @@
                 <span class="tag-value-name">{inst.name}</span>
                 <span class="tag-value-values">
                   {#each textValuesOf(inst.values) as value (value.valueId)}
-                    <p>{valueText(value)}</p>
+                    <p>{fileValueText(value)}</p>
                   {/each}
                   {#if chips.length > 0}
                     <span class="tag-value-chips">

@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { JobSummary } from '../api';
-import { formatDuration, isActiveJob, jobMessage, statusLabel } from './present';
+import {
+  describeSelection,
+  formatDuration,
+  isActiveJob,
+  jobMessage,
+  selectionIgnoreCount,
+  statusLabel,
+} from './present';
 
 const baseJob: JobSummary = {
   id: 'j1',
   type: 'library-scan',
   status: 'running',
   userId: null,
+  automationId: null,
+  automationName: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
   startedAt: null,
@@ -72,5 +81,30 @@ describe('jobMessage', () => {
 
   it('marks queued jobs', () => {
     expect(jobMessage({ ...baseJob, status: 'queued' })).toBe('queued');
+  });
+});
+
+describe('describeSelection', () => {
+  it.each([
+    [{ selection: { directories: ['.'], fileIds: [] } }, 'Whole library'],
+    [{ selection: { directories: ['a', 'b'], fileIds: [] } }, 'Folders: a, b'],
+    [{ selection: { directories: [], fileIds: [1, 2, 3] } }, '3 files'],
+    [{ selection: { directories: ['a'], fileIds: [1, 2, 3] } }, 'Folders: a / 3 files'],
+    [{ subpath: '2023' }, 'Folders: 2023'],
+    [{}, null],
+  ])('describes %o as %s', (options, expected) => {
+    expect(describeSelection(options)).toBe(expected);
+  });
+});
+
+describe('selectionIgnoreCount', () => {
+  it('reads the new shape before the legacy shape', () => {
+    expect(
+      selectionIgnoreCount({
+        selection: { directories: ['.'], ignorePaths: ['*.tmp'] },
+        ignorePaths: ['legacy', 'ignored'],
+      }),
+    ).toBe(1);
+    expect(selectionIgnoreCount({ ignorePaths: ['legacy', 'ignored'] })).toBe(2);
   });
 });

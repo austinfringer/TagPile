@@ -5,10 +5,14 @@ import {
   applyTag,
   autocompleteQuery,
   batchUpdateFiles,
+  createAutomation,
   createInvitation,
   createTag,
+  deleteAutomation,
   deleteJob,
   deleteTag,
+  fetchAutomation,
+  fetchAutomations,
   fetchFile,
   fetchHealth,
   fetchInvitations,
@@ -23,15 +27,24 @@ import {
   refreshSession,
   removeTag,
   revokeInvitation,
+  runAutomation,
   searchFiles,
   setTagComponent,
   setTagParent,
   startJob,
   updateAlias,
+  updateAutomation,
   updateFileValue,
   updateTag,
   updateTagValue,
   deleteFileValue,
+  listFolder,
+  fetchFolderInfo,
+  completeFolders,
+  setFolderPreviews,
+  clearFolderPreviews,
+  resolveSelection,
+  batchUpdateSelection,
 } from './api';
 
 const mockFetch = (status: number, body: unknown) =>
@@ -261,6 +274,110 @@ const jsonInit = (method: string, body: unknown) => ({
   body: JSON.stringify(body),
 });
 
+describe('automation calls', () => {
+  const automation = {
+    id: 'auto-1',
+    libraryId: 7,
+    name: 'Import sidecars',
+    jobType: 'json-import',
+    options: { path: 'author.name' },
+    selection: { directories: ['2023'], ignorePaths: ['*.tmp'] },
+    visibility: 'editors',
+    createdBy: 'user-1',
+    createdAt: '2026-10-23T00:00:00.000Z',
+    updatedAt: '2026-10-23T00:00:00.000Z',
+    acceptsFiles: true,
+    acceptsDirectories: true,
+    acceptsQuery: false,
+    canEdit: true,
+  };
+  const input = {
+    name: 'Import sidecars',
+    jobType: 'json-import',
+    options: { path: 'author.name' },
+    selection: { directories: ['2023'], ignorePaths: ['*.tmp'] },
+    visibility: 'editors' as const,
+  };
+
+  it('fetchAutomations GETs the automation list', async () => {
+    const fetchFn = mockFetch(200, { automations: [automation] });
+
+    await expect(fetchAutomations({}, fetchFn)).resolves.toEqual([automation]);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations');
+  });
+
+  it('fetchAutomations builds the filter query', async () => {
+    const fetchFn = mockFetch(200, { automations: [] });
+
+    await fetchAutomations({ libraryId: 7, acceptsFiles: true }, fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations?libraryId=7&acceptsFiles=1');
+  });
+
+  it('fetchAutomation GETs and escapes the id', async () => {
+    const fetchFn = mockFetch(200, { automation });
+
+    await expect(fetchAutomation('a/b', fetchFn)).resolves.toEqual(automation);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/a%2Fb');
+  });
+
+  it('createAutomation POSTs the library id and input', async () => {
+    const fetchFn = mockFetch(201, { automation });
+
+    await expect(createAutomation(7, input, fetchFn)).resolves.toEqual(automation);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/automations',
+      jsonInit('POST', { libraryId: 7, ...input }),
+    );
+  });
+
+  it('updateAutomation PUTs the input', async () => {
+    const fetchFn = mockFetch(200, { automation });
+
+    await expect(updateAutomation('auto-1', input, fetchFn)).resolves.toEqual(automation);
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/auto-1', jsonInit('PUT', input));
+  });
+
+  it('deleteAutomation DELETEs the automation', async () => {
+    const fetchFn = noContent();
+
+    await expect(deleteAutomation('auto-1', fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/auto-1', { method: 'DELETE' });
+  });
+
+  it('runAutomation POSTs the selection and returns the job id', async () => {
+    const fetchFn = mockFetch(201, { id: 'job-1' });
+    const selection = { fileIds: [1, 2], directories: ['2023'] };
+
+    await expect(runAutomation('auto-1', selection, fetchFn)).resolves.toBe('job-1');
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/automations/auto-1/run',
+      jsonInit('POST', selection),
+    );
+  });
+
+  it('runAutomation sends an empty object for the default selection', async () => {
+    const fetchFn = mockFetch(201, { id: 'job-1' });
+
+    await expect(runAutomation('auto-1', {}, fetchFn)).resolves.toBe('job-1');
+    expect(fetchFn).toHaveBeenCalledWith('/api/automations/auto-1/run', jsonInit('POST', {}));
+  });
+
+  it('throws the server error text from each function', async () => {
+    const calls: (() => Promise<unknown>)[] = [
+      () => fetchAutomations({}, mockFetch(403, { error: 'server error' })),
+      () => fetchAutomation('auto-1', mockFetch(403, { error: 'server error' })),
+      () => createAutomation(7, input, mockFetch(403, { error: 'server error' })),
+      () => updateAutomation('auto-1', input, mockFetch(403, { error: 'server error' })),
+      () => deleteAutomation('auto-1', mockFetch(403, { error: 'server error' })),
+      () => runAutomation('auto-1', {}, mockFetch(403, { error: 'server error' })),
+    ];
+
+    for (const call of calls) {
+      await expect(call()).rejects.toThrow('server error');
+    }
+  });
+});
+
 describe('searchFiles', () => {
   it('GETs the files endpoint with query params', async () => {
     const payload = { total: 1, files: [{ fileId: 3, name: 'a.jpg' }] };
@@ -316,7 +433,7 @@ describe('autocompleteQuery', () => {
 
 describe('fetchFile', () => {
   it('GETs the file detail endpoint', async () => {
-    const payload = { file: { file_id: 4, file_hash: 'h', size: 1 }, locations: [], instances: [] };
+    const payload = { file: { fileId: 4, hash: 'h', size: 1 }, locations: [], instances: [] };
     const fetchFn = mockFetch(200, payload);
 
     await expect(fetchFile(2, 4, fetchFn)).resolves.toEqual(payload);
@@ -577,5 +694,95 @@ describe('invitation calls', () => {
 
     await expect(revokeInvitation('inv-1', fetchFn)).resolves.toEqual(revoked);
     expect(fetchFn).toHaveBeenCalledWith('/api/invitations/inv-1/revoke', { method: 'POST' });
+  });
+});
+
+describe('folder and selection API', () => {
+  const ok = (body: unknown, status = 200) =>
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response(status === 204 ? null : JSON.stringify(body), { status }),
+      ) as unknown as typeof fetch;
+
+  it('listFolder sends path, q, limit and offset', async () => {
+    const payload = { path: 'a b', total: 0, entries: [] };
+    const fetchFn = ok(payload);
+    await expect(
+      listFolder(3, 'a b', { q: 'cat', limit: 10, offset: 20 }, fetchFn),
+    ).resolves.toEqual(payload);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/3/folders?path=a+b&q=cat&limit=10&offset=20',
+    );
+  });
+
+  it('listFolder keeps the root path out of the URL and throws ApiError on 404', async () => {
+    const fetchFn = ok({ error: 'Folder not found' }, 404);
+    await expect(listFolder(3, '', {}, fetchFn)).rejects.toMatchObject({ status: 404 });
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/3/folders');
+  });
+
+  it('fetchFolderInfo unwraps the folder', async () => {
+    const folder = { path: 'a', name: 'a' };
+    const fetchFn = ok({ folder });
+    await expect(fetchFolderInfo(3, 'a', 'x', fetchFn)).resolves.toEqual(folder);
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/3/folders/info?path=a&q=x');
+  });
+
+  it('completeFolders returns the names', async () => {
+    const fetchFn = ok({ directories: ['one', 'two'] });
+    await expect(completeFolders(3, 'a', 'o', 5, fetchFn)).resolves.toEqual(['one', 'two']);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/3/folders/complete?path=a&prefix=o&limit=5',
+    );
+  });
+
+  it('setFolderPreviews and clearFolderPreviews', async () => {
+    const put = ok(null, 204);
+    await setFolderPreviews(3, 'a', [1, 2], put);
+    expect(put).toHaveBeenCalledWith('/api/libraries/3/folders/previews', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: 'a', fileIds: [1, 2] }),
+    });
+    const del = ok(null, 204);
+    await clearFolderPreviews(3, 'a', del);
+    expect(del).toHaveBeenCalledWith('/api/libraries/3/folders/previews?path=a', {
+      method: 'DELETE',
+    });
+  });
+
+  it('resolveSelection and batchUpdateSelection post the selection', async () => {
+    const resolve = ok({ total: 2, files: [] });
+    await expect(
+      resolveSelection(3, { directories: ['a'], query: 'q' }, 0, resolve),
+    ).resolves.toEqual({ total: 2, files: [] });
+    expect(resolve).toHaveBeenCalledWith('/api/libraries/3/selection/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selection: { directories: ['a'], query: 'q' }, limit: 0 }),
+    });
+    const batch = ok({ fileCount: 4 });
+    await expect(
+      batchUpdateSelection(3, { fileIds: [1] }, [{ op: 'tag', tagId: 9 }], batch),
+    ).resolves.toEqual({ fileCount: 4 });
+    expect(batch).toHaveBeenCalledWith('/api/libraries/3/selection/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selection: { fileIds: [1] }, ops: [{ op: 'tag', tagId: 9 }] }),
+    });
+  });
+
+  it('runAutomation sends the query and fetchAutomations the acceptsSelection filter', async () => {
+    const run = ok({ id: 'job1' });
+    await expect(runAutomation('a1', { directories: ['x'], query: 'q' }, run)).resolves.toBe(
+      'job1',
+    );
+    expect(vi.mocked(run).mock.calls[0]![1]).toMatchObject({
+      body: JSON.stringify({ directories: ['x'], query: 'q' }),
+    });
+    const list = ok({ automations: [] });
+    await fetchAutomations({ libraryId: 2, acceptsSelection: true }, list);
+    expect(list).toHaveBeenCalledWith('/api/automations?libraryId=2&acceptsSelection=1');
   });
 });

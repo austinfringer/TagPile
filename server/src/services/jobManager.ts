@@ -12,6 +12,7 @@ import {
   markJobRunning,
 } from '../db/job_operations.ts';
 import type { JobLifecycleStatus, JobRecord } from '../db/types.ts';
+import type { SelectionSupport } from '../JobModules/selection.ts';
 
 export interface JobStatus {
   state: 'running' | 'complete' | 'error' | 'halted';
@@ -33,6 +34,10 @@ export interface Job {
 
 export interface JobModule<TOptions = unknown> {
   name: string;
+  /** Which selection kinds this job accepts, and where it finds the files in a directory
+   *  (`source`). `{ directories: false, files: false, source: 'disk' }` for a job that does
+   *  not work on files. */
+  selection: SelectionSupport;
   parseOptions(raw: unknown): TOptions;
   createJob(options: TOptions, db: Db, callbacks: JobCallbacks): Job;
 }
@@ -78,7 +83,17 @@ export class JobManager {
     this.modules.set(module.name, module);
   }
 
-  public startJob(moduleName: string, rawOptions: unknown, userId: string | null = null): string {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  public getModule(name: string): JobModule<any> | undefined {
+    return this.modules.get(name);
+  }
+
+  public startJob(
+    moduleName: string,
+    rawOptions: unknown,
+    userId: string | null = null,
+    automationId: string | null = null,
+  ): string {
     const module = this.modules.get(moduleName);
     if (!module) {
       throw new Error(`No job module registered with name "${moduleName}"`);
@@ -99,10 +114,19 @@ export class JobManager {
       jobFailed: (error) => this.onJobFailed(entry, error),
     });
 
-    createJobRecord(this.db, { id, type: moduleName, userId, options });
+    createJobRecord(this.db, { id, type: moduleName, userId, options, automationId });
     this.queue.push(entry);
     this.pump();
     return id;
+  }
+
+  /** Parses options as startJob would, without creating a job. Throws on invalid options or an unknown module. */
+  public validateOptions(moduleName: string, rawOptions: unknown): unknown {
+    const module = this.modules.get(moduleName);
+    if (!module) {
+      throw new Error(`No job module registered with name "${moduleName}"`);
+    }
+    return module.parseOptions(rawOptions);
   }
 
   public getStatus(id: string): JobStatus | undefined {

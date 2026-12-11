@@ -1,13 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AutomationSummary } from '../api';
+import { loadSelectionAutomations } from '../automations.svelte';
+import { navigate } from '../router.svelte';
+import { addDirectoriesToSelection, addToSelection, clearSelection } from '../selection.svelte';
+import { dismissToast, toasts } from '../toast.svelte';
 import {
+  clearFolderContext,
   closeContextMenu,
   closeStubModal,
   contextMenuState,
   contextTargetFrom,
   entriesFor,
   openContextMenu,
+  setActiveLibraryId,
+  setFolderContext,
   stubModal,
   type ContextMenuEntry,
+  type ContextMenuItem,
 } from './contextmenu.svelte';
 
 function labelsOf(entries: ContextMenuEntry[]): (string | 'separator')[] {
@@ -144,5 +153,256 @@ describe('openContextMenu', () => {
     expect(openContextMenu(event)).toBe(false);
     expect(event.defaultPrevented).toBe(false);
     expect(contextMenuState()).toBeNull();
+  });
+});
+
+describe('automationsEntry', () => {
+  const automation = { id: '9', name: 'Scan it' } as AutomationSummary;
+
+  function listOf(automations: AutomationSummary[]) {
+    return vi.fn(
+      async () =>
+        new Response(JSON.stringify({ automations }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+  }
+
+  async function load(automations: AutomationSummary[]) {
+    setActiveLibraryId(1);
+    await loadSelectionAutomations(1, listOf(automations) as unknown as typeof fetch);
+  }
+
+  function automationsItem(): ContextMenuItem | undefined {
+    const entry = entriesFor({ kind: 'file', fileId: 1, fileName: 'a.png' }).find(
+      (e) => e !== 'separator' && e.label === 'Automations',
+    );
+    return entry === 'separator' ? undefined : entry;
+  }
+
+  afterEach(() => {
+    clearSelection();
+    setActiveLibraryId(null);
+    for (const t of [...toasts()]) dismissToast(t.id);
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows an enabled item with the automations as children', async () => {
+    window.history.replaceState(null, '', '/tag');
+    navigate('/tag');
+    addToSelection([1, 2]);
+    await load([automation]);
+    const item = automationsItem();
+    expect(item?.disabled).toBe(false);
+    expect(item?.children).toHaveLength(1);
+  });
+
+  it('disables the item for an empty selection', async () => {
+    navigate('/tag');
+    await load([automation]);
+    expect(automationsItem()?.disabled).toBe(true);
+  });
+
+  it('hides the item on other pages and for an empty list', async () => {
+    navigate('/jobs');
+    await load([automation]);
+    expect(automationsItem()).toBeUndefined();
+    navigate('/tag');
+    await load([]);
+    expect(automationsItem()).toBeUndefined();
+  });
+
+  it('shows Loading… while the list loads', () => {
+    navigate('/tag');
+    setActiveLibraryId(1);
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    void loadSelectionAutomations(1, (() => new Promise(() => {})) as typeof fetch);
+    const children = automationsItem()?.children;
+    expect(children?.map((c) => (c === 'separator' ? c : c.label))).toEqual(['Loading…']);
+  });
+
+  it('runs on the selection from when the menu opened and toasts', async () => {
+    navigate('/tag');
+    addToSelection([1, 2]);
+    await load([automation]);
+    const child = automationsItem()?.children?.[0];
+    addToSelection([3]);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: 'j1' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    if (child && child !== 'separator') child.onSelect();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/automations/9/run');
+    expect(JSON.parse(init.body as string)).toEqual({ fileIds: [1, 2] });
+    expect(toasts()[0]).toMatchObject({ kind: 'success', message: 'Queued Scan it on 2 files' });
+  });
+
+  it('shows an error toast on a 403 reply', async () => {
+    navigate('/tag');
+    addToSelection([1]);
+    await load([automation]);
+    const child = automationsItem()?.children?.[0];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"error":"Forbidden"}', { status: 403 })),
+    );
+    if (child && child !== 'separator') child.onSelect();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.kind).toBe('error');
+  });
+});
+
+describe('folder context menu', () => {
+  const calls: { url: string; body: unknown }[] = [];
+  const automations = [
+    { id: '1', name: 'Import', acceptsFiles: true, acceptsDirectories: true, acceptsQuery: true },
+    { id: '2', name: 'Scan', acceptsFiles: false, acceptsDirectories: true, acceptsQuery: false },
+    {
+      id: '3',
+      name: 'FilesOnly',
+      acceptsFiles: true,
+      acceptsDirectories: false,
+      acceptsQuery: false,
+    },
+  ] as AutomationSummary[];
+  const navigateTo = vi.fn();
+  const refresh = vi.fn();
+
+  function context(canTag = true) {
+    setFolderContext({
+      libraryId: 1,
+      path: 'trips',
+      query: 'cat',
+      canTag,
+      navigate: navigateTo,
+      refresh,
+    });
+  }
+
+  function find(entries: ContextMenuEntry[], label: string): ContextMenuItem | undefined {
+    const e = entries.find((x) => x !== 'separator' && x.label === label);
+    return e === 'separator' ? undefined : e;
+  }
+
+  async function ready() {
+    setActiveLibraryId(1);
+    navigate('/');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+        if (url.startsWith('/api/automations?')) {
+          return new Response(JSON.stringify({ automations }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ id: 'j' }), { status: 200 });
+      }),
+    );
+    await loadSelectionAutomations(1);
+  }
+
+  afterEach(() => {
+    clearFolderContext();
+    clearSelection();
+    setActiveLibraryId(null);
+    calls.length = 0;
+    navigateTo.mockClear();
+    refresh.mockClear();
+    for (const t of [...toasts()]) dismissToast(t.id);
+    vi.unstubAllGlobals();
+  });
+
+  it('resolves a directory target from data attributes', () => {
+    document.body.innerHTML =
+      '<div data-context="directory" data-directory-path="a/b" data-directory-name="b"><i id="x"></i></div>';
+    expect(contextTargetFrom(document.getElementById('x'))).toEqual({
+      kind: 'directory',
+      path: 'a/b',
+      name: 'b',
+    });
+    document.body.innerHTML = '';
+  });
+
+  it('opens a folder from a directory target', () => {
+    context();
+    const entries = entriesFor({ kind: 'directory', path: 'trips/a', name: 'a' });
+    find(entries, 'Open folder')?.onSelect();
+    expect(navigateTo).toHaveBeenCalledWith('trips/a');
+  });
+
+  it('sets the folder preview from the selection or the clicked file', async () => {
+    context();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 204 })),
+    );
+    const target = { kind: 'file', fileId: 9, fileName: 'x.png' } as const;
+    addToSelection([4, 5]);
+    find(entriesFor(target), 'Set to folder preview')?.onSelect();
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    const fetchMock = vi.mocked(fetch);
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({ path: 'trips', fileIds: [4, 5] });
+
+    clearSelection();
+    find(entriesFor(target), 'Set to folder preview')?.onSelect();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body))).toEqual({
+      path: 'trips',
+      fileIds: [9],
+    });
+  });
+
+  it('hides Set to folder preview without canTag or outside folder mode', () => {
+    const target = { kind: 'file', fileId: 9, fileName: 'x.png' } as const;
+    expect(find(entriesFor(target), 'Set to folder preview')).toBeUndefined();
+    context(false);
+    expect(find(entriesFor(target), 'Set to folder preview')).toBeUndefined();
+  });
+
+  it('runs on the current folder when nothing is selected, and drops query for library-scan', async () => {
+    await ready();
+    context();
+    const item = find(entriesFor({ kind: 'generic' }), 'Automations');
+    expect(item?.disabled).toBe(false);
+    const kids = item?.children as ContextMenuItem[];
+    expect(kids.map((k) => k.disabled)).toEqual([false, false, true]);
+    kids[1]!.onSelect();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.message).toBe('Queued Scan on the current folder');
+    const run = calls.find((c) => c.url === '/api/automations/2/run');
+    expect(run?.body).toEqual({ directories: ['trips'] });
+  });
+
+  it('sends query when the automation accepts it, and checks each selected kind', async () => {
+    await ready();
+    context();
+    addToSelection([1]);
+    addDirectoriesToSelection(['trips/a']);
+    const kids = find(entriesFor({ kind: 'generic' }), 'Automations')
+      ?.children as ContextMenuItem[];
+    expect(kids.map((k) => k.disabled)).toEqual([false, true, true]);
+    kids[0]!.onSelect();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.message).toBe('Queued Import on 1 file and 1 folder');
+    expect(calls.find((c) => c.url === '/api/automations/1/run')?.body).toEqual({
+      fileIds: [1],
+      directories: ['trips/a'],
+      query: 'cat',
+    });
+  });
+
+  it('in grid mode shows the entry on / and /tag, disabled when empty', async () => {
+    await ready();
+    expect(find(entriesFor({ kind: 'generic' }), 'Automations')?.disabled).toBe(true);
+    navigate('/tag');
+    expect(find(entriesFor({ kind: 'generic' }), 'Automations')).toBeDefined();
   });
 });

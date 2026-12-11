@@ -16,6 +16,20 @@
   const stub = $derived(stubModal());
 
   let menuEl = $state<HTMLElement>();
+  let subEl = $state<HTMLElement>();
+  let openSub = $state<number | null>(null);
+  let flip = $state(false);
+
+  $effect(() => {
+    void menu;
+    openSub = null;
+  });
+
+  $effect(() => {
+    flip = false;
+    if (openSub === null || !subEl) return;
+    flip = subEl.getBoundingClientRect().right > window.innerWidth - 4;
+  });
   /** Render offset from the click point: zero unless the menu measured past the
    *  viewport edge, in which case it shifts back into view. */
   let shift = $state<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -58,6 +72,13 @@
     if (event.key === 'Escape') closeContextMenu();
   }
 
+  function onSubKeydown(event: KeyboardEvent) {
+    if (event.key === 'ArrowLeft') {
+      event.stopPropagation();
+      openSub = null;
+    }
+  }
+
   function activate(item: ContextMenuItem) {
     closeContextMenu();
     item.onSelect();
@@ -79,14 +100,57 @@
       {#if entry === 'separator'}
         <div class="separator" role="separator"></div>
       {:else}
-        <button
-          type="button"
-          role="menuitem"
-          disabled={entry.disabled ?? false}
-          onclick={() => activate(entry)}
-        >
-          {entry.label}
-        </button>
+        {#if entry.children}
+          <div class="sub-wrap" role="none" onmouseenter={() => !entry.disabled && (openSub = i)}>
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={openSub === i}
+              disabled={entry.disabled ?? false}
+              onclick={() => (openSub = openSub === i ? null : i)}
+              onkeydown={(e) => e.key === 'ArrowRight' && (openSub = i)}
+            >
+              {entry.label}<span class="chevron" aria-hidden="true">▸</span>
+            </button>
+            {#if openSub === i}
+              <div
+                class="context-menu submenu"
+                class:flip
+                role="menu"
+                aria-label={entry.label}
+                tabindex="-1"
+                bind:this={subEl}
+                onkeydown={onSubKeydown}
+              >
+                {#each entry.children as child, j (j)}
+                  {#if child === 'separator'}
+                    <div class="separator" role="separator"></div>
+                  {:else}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={child.disabled ?? false}
+                      onclick={() => activate(child)}
+                    >
+                      {child.label}
+                    </button>
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {:else}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={entry.disabled ?? false}
+            onmouseenter={() => (openSub = null)}
+            onclick={() => activate(entry)}
+          >
+            {entry.label}
+          </button>
+        {/if}
       {/if}
     {/each}
   </div>
@@ -147,6 +211,29 @@
         cursor: default;
       }
     }
+  }
+
+  .sub-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .submenu {
+    position: absolute;
+    top: -4px;
+    left: 100%;
+
+    &.flip {
+      right: 100%;
+      left: auto;
+    }
+  }
+
+  .chevron {
+    float: right;
+    margin-left: 12px;
+    color: $color-text-dim;
   }
 
   .separator {

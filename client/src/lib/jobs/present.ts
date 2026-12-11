@@ -17,6 +17,45 @@ export function isActiveJob(job: JobSummary): boolean {
   return job.status === 'running' || job.status === 'queued';
 }
 
+/** "Whole library", "Folders: a, b", "3 files", or a combination of folders and files.
+ *  Reads options.selection and falls back to the legacy options.subpath. */
+export function describeSelection(options: unknown): string | null {
+  if (typeof options !== 'object' || options === null) return null;
+  const record = options as Record<string, unknown>;
+  const selection = record.selection;
+  if (typeof selection === 'object' && selection !== null && !Array.isArray(selection)) {
+    const sel = selection as Record<string, unknown>;
+    const directories = Array.isArray(sel.directories)
+      ? sel.directories.filter((dir): dir is string => typeof dir === 'string')
+      : [];
+    const fileCount = Array.isArray(sel.fileIds) ? sel.fileIds.length : 0;
+    const parts: string[] = [];
+    if (directories.includes('.')) {
+      parts.push('Whole library');
+    } else if (directories.length > 0) {
+      parts.push(`Folders: ${directories.join(', ')}`);
+    }
+    if (fileCount > 0) parts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`);
+    return parts.length > 0 ? parts.join(' / ') : null;
+  }
+  if (typeof record.subpath === 'string' && record.subpath !== '') {
+    return record.subpath === '.' ? 'Whole library' : `Folders: ${record.subpath}`;
+  }
+  return null;
+}
+
+/** The number of ignore patterns in the new selection shape or the legacy options field. */
+export function selectionIgnoreCount(options: unknown): number {
+  if (typeof options !== 'object' || options === null) return 0;
+  const record = options as Record<string, unknown>;
+  const selection = record.selection;
+  if (typeof selection === 'object' && selection !== null && !Array.isArray(selection)) {
+    const ignorePaths = (selection as Record<string, unknown>).ignorePaths;
+    if (Array.isArray(ignorePaths)) return ignorePaths.length;
+  }
+  return Array.isArray(record.ignorePaths) ? record.ignorePaths.length : 0;
+}
+
 export function formatDuration(ms: number): string {
   const totalSeconds = Math.max(0, Math.round(ms / 1000));
   const hours = Math.floor(totalSeconds / 3600);

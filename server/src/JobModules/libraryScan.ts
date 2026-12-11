@@ -5,34 +5,16 @@ import * as libOps from '../db/library_operations.ts';
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as Path from 'node:path';
+import { makeIgnoreMatcher, parseSelection, SelectionWalker } from './selection.ts';
+import type { JobSelection, ScanFs, ScanStats, SelectionSupport } from './selection.ts';
+
+export { globToRegExp, isSafeSubpath, makeIgnoreMatcher } from './selection.ts';
+export type { ScanFs, ScanStats } from './selection.ts';
 
 export type LibraryScanOptions = {
   libraryId: number; //Library this scan is for
-  ignorePaths?: string[]; //Paths/files to ignore
-  subpath?: string; //Directory to scan, relative to the library root. Omit to scan the whole root.
+  selection: JobSelection;
 };
-
-//The subset of node:fs.Stats the scan needs (epoch ms); real Stats satisfy this.
-export interface ScanStats {
-  isDirectory(): boolean;
-  isFile(): boolean;
-  isSymbolicLink(): boolean;
-  birthtimeMs: number;
-  mtimeMs: number;
-}
-
-//The subset of node:fs the scan needs; injectable so tests can avoid disk IO.
-//The walk uses lstatSync and never follows a symbolic link, so a link in a library cannot
-//expose files outside the root or make the walk loop.
-export interface ScanFs {
-  lstatSync(path: string): ScanStats;
-  readdirSync(path: string): string[];
-  existsSync(path: string): boolean;
-  readFileSync(path: string): Buffer;
-  openSync(path: string, flags: number): number;
-  readSync(fd: number, buffer: Buffer, offset: number, length: number, position: number): number;
-  closeSync(fd: number): void;
-}
 
 //O_NOFOLLOW makes open fail on a link that replaced the file after the lstat. Windows has no
 //such flag; there the lstat check is the only guard.
@@ -42,42 +24,9 @@ export const OPEN_NO_FOLLOW = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?
  *  and memory use stays bounded. */
 export const HASH_CHUNK_SIZE = 16 * 1024 * 1024;
 
-/** A relative path that stays inside the root: no absolute paths, no `..` segments. */
-export function isSafeSubpath(subpath: string): boolean {
-  if (Path.isAbsolute(subpath)) return false;
-  const normalized = Path.normalize(subpath);
-  return normalized !== '..' && !normalized.startsWith('..' + Path.sep);
-}
-
-/** Turns a glob pattern (`*` any chars, `?` one char) into an anchored RegExp. */
-export function globToRegExp(pattern: string): RegExp {
-  const escaped = pattern
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*/g, '.*')
-    .replace(/\?/g, '.');
-  return new RegExp(`^${escaped}$`);
-}
-
-/**
- * Builds the ignore-list predicate for root-relative paths. A pattern matches when it
- * matches the full relative path or just the entry's name, so `node_modules` ignores the
- * folder anywhere and `*.tmp` ignores the type anywhere.
- */
-export function makeIgnoreMatcher(ignorePaths: string[]): (path: string) => boolean {
-  const matchers = ignorePaths
-    .map((p) => p.trim())
-    .filter((p) => p !== '')
-    .map((p) => globToRegExp(p.replace(/\\/g, '/')));
-  if (matchers.length === 0) return () => false;
-  return (path: string) => {
-    const normalized = path.replace(/\\/g, '/');
-    const name = normalized.split('/').pop() ?? normalized;
-    return matchers.some((re) => re.test(normalized) || re.test(name));
-  };
-}
-
 export default class LibraryScanModule implements JobModule<LibraryScanOptions> {
   name = 'library-scan';
+  selection: SelectionSupport = { directories: true, files: false, source: 'disk' };
   private fs: ScanFs;
   private chunkSize: number;
 
@@ -93,20 +42,17 @@ export default class LibraryScanModule implements JobModule<LibraryScanOptions> 
     if (typeof raw !== 'object' || raw === null) {
       throw new Error('Library scan options must be an object');
     }
-    const { libraryId, ignorePaths, subpath } = raw as Record<string, unknown>;
-    const isStringArray = (v: unknown): v is string[] =>
-      Array.isArray(v) && v.every((s) => typeof s === 'string');
+    const { libraryId } = raw as Record<string, unknown>;
 
     if (typeof libraryId !== 'number' || !Number.isInteger(libraryId)) {
       throw new Error('libraryId must be an integer');
     }
-    if (ignorePaths !== undefined && !isStringArray(ignorePaths)) {
-      throw new Error('ignorePaths must be an array of strings');
-    }
-    if (subpath !== undefined && (typeof subpath !== 'string' || !isSafeSubpath(subpath))) {
-      throw new Error('subpath must be a relative path inside the library root');
-    }
-    return { libraryId, ignorePaths, subpath };
+    const selection = parseSelection(
+      raw as Record<string, unknown>,
+      this.selection,
+      'Library scan',
+    );
+    return { libraryId, selection };
   }
 
   createJob(options: LibraryScanOptions, db: Db, callbacks: JobCallbacks) {
@@ -131,8 +77,7 @@ class LibraryScanJob implements Job {
   private chunk: Buffer;
   private pending: PendingHash | null = null;
 
-  private paths: string[];
-  private subpath: string; //normalized; '.' means the whole root
+  private walker: SelectionWalker;
   private reverseRecords: fileOps.LocationRecord[];
   private libraryRecord: libOps.LibraryRecord;
   private scanStartTime: number;
@@ -169,42 +114,31 @@ class LibraryScanJob implements Job {
     this.chunk = Buffer.alloc(chunkSize);
 
     this.callbacks = callbacks;
-    this.subpath = Path.normalize(options.subpath || '.').replace(/[\\/]+$/, '') || '.';
-    this.paths = [this.subpath];
     this.reverseRecords = [];
     const record = libOps.getLibraryById(this.db, this.options.libraryId);
     if (!record) {
       throw new Error('Library not found');
     }
     this.libraryRecord = record;
+    this.walker = new SelectionWalker({
+      db,
+      libraryId: options.libraryId,
+      rootPath: record.root_path,
+      selection: options.selection,
+      fs: scanFs,
+    });
     this.internalState = 'forward';
     this.scanStartTime = Date.now();
-    this.isIgnored = makeIgnoreMatcher(options.ignorePaths ?? []);
+    this.isIgnored = makeIgnoreMatcher(options.selection.ignorePaths);
   }
 
-  //pick a path from the list and scan it
-  //if its a dir, we expand it
-  //if its a file, we scan it and log it
+  //Walk one selected entry, hash one chunk, or check one stale location in each step.
   execute() {
-    //no more paths to scan, now we reverse scan
     try {
-      if (this.paths.length === 0 && !this.pending && this.internalState === 'forward') {
-        this.internalState = 'reverse';
-        //Ignored paths are never visited by the forward walk, so they are always stale.
-        //Leaving them out also leaves a now-ignored, previously scanned file untouched.
-        this.reverseRecords = fileOps
-          .getStaleLocations(
-            this.db,
-            this.options.libraryId,
-            this.scanStartTime,
-            this.subpath === '.' ? [] : [this.subpath + Path.sep],
-          )
-          .filter((record) => !this.isIgnored(record.path));
-      }
-
       if (this.reverseRecords.length === 0 && this.internalState === 'reverse') {
         this.internalState = 'complete';
         this.scanStatus.state = 'complete';
+        this.syncWalkerCounters();
         this.callbacks.jobComplete();
         return;
       }
@@ -224,27 +158,25 @@ class LibraryScanJob implements Job {
       if (this.internalState == 'forward' && this.pending) {
         this.continueHash(this.pending);
       } else if (this.internalState == 'forward') {
-        const path = this.paths.pop();
-        if (path === undefined) {
-          //should not happen, but just in case
-          return;
-        }
-        //An ignored directory is never expanded, so nothing under it is scanned.
-        if (this.isIgnored(path)) {
-          this.scanStatus.entriesIgnored++;
-          this.callbacks.stepComplete();
-          return;
-        }
-        const fullPath = Path.join(this.libraryRecord.root_path, path);
-        const stat = this.fs.lstatSync(fullPath);
-        if (stat.isDirectory()) {
-          this.expandDirectory(path);
-        } else if (stat.isFile()) {
-          const fd = this.fs.openSync(fullPath, OPEN_NO_FOLLOW);
-          this.pending = { path, stat, fd, hash: crypto.createHash('sha256'), size: 0 };
+        const { entry, done } = this.walker.step();
+        if (done) {
+          this.internalState = 'reverse';
+          //Ignored paths are never visited by the forward walk, so they are always stale.
+          //Leaving them out also leaves a now-ignored, previously scanned file untouched.
+          this.reverseRecords = this.staleRecords();
+        } else if (entry?.source === 'directory') {
+          const fd = this.fs.openSync(
+            Path.join(this.libraryRecord.root_path, entry.path),
+            OPEN_NO_FOLLOW,
+          );
+          this.pending = {
+            path: entry.path,
+            stat: entry.stat,
+            fd,
+            hash: crypto.createHash('sha256'),
+            size: 0,
+          };
           this.continueHash(this.pending);
-        } else {
-          this.scanStatus.entriesSkipped++;
         }
       }
     } catch (error) {
@@ -267,10 +199,17 @@ class LibraryScanJob implements Job {
     }
   }
 
-  private expandDirectory(path: string) {
-    const newPaths = this.fs.readdirSync(Path.join(this.libraryRecord.root_path, path));
-    //Path.join normalizes, so entries under '.' come out as plain relative paths
-    this.paths.push(...newPaths.map((p) => Path.join(path, p)));
+  private staleRecords() {
+    const roots = this.walker.roots;
+    const prefixes = roots.includes('.') ? [] : roots.map((root) => root + Path.sep);
+    return fileOps
+      .getStaleLocations(this.db, this.options.libraryId, this.scanStartTime, prefixes)
+      .filter((record) => !this.isIgnored(record.path));
+  }
+
+  private syncWalkerCounters() {
+    this.scanStatus.entriesIgnored = this.walker.counters.ignored;
+    this.scanStatus.entriesSkipped = this.walker.counters.skipped;
   }
 
   /** Hashes the next chunk of the pending file. Records the file when its end is reached. */
@@ -380,6 +319,7 @@ class LibraryScanJob implements Job {
   }
 
   status() {
+    this.syncWalkerCounters();
     return this.scanStatus as JobStatus;
   }
 }

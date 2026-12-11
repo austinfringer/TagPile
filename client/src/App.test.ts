@@ -12,6 +12,7 @@ describe('App', () => {
       return new Response(
         JSON.stringify({
           jobs: [],
+          automations: [],
           libraries: [],
           invitations: [],
           users: [],
@@ -27,7 +28,7 @@ describe('App', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the ribbon and the Browse placeholder on /', () => {
+  it('renders the ribbon and the Browse page on /', () => {
     render(App);
 
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
@@ -52,6 +53,13 @@ describe('App', () => {
 
     await waitFor(() => expect(screen.getByText('Failed to fetch job: 404')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Queue job' })).not.toBeInTheDocument();
+  });
+
+  it('renders the automation page on /automations/new', async () => {
+    navigate('/automations/new');
+    render(App);
+
+    expect(await screen.findByRole('heading', { name: 'New automation' })).toBeInTheDocument();
   });
 
   it('navigates from Settings to User management via the User management button', async () => {
