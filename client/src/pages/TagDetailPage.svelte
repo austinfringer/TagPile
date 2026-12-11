@@ -8,6 +8,7 @@
     addTagValue,
     autocompleteQuery,
     deleteAlias,
+    deleteTag,
     deleteTagValue,
     fetchTag,
     listTags,
@@ -586,6 +587,23 @@
     }
   }
 
+  async function removeTag() {
+    if (settingsBusy) return;
+    if (!window.confirm(`Delete tag "${primaryName}"? This removes it from all files.`)) return;
+    settingsBusy = true;
+    settingsError = null;
+    try {
+      const libId = resolvedLibraryId ?? (await resolveLibraryId(libraryId));
+      await deleteTag(libId, tagId);
+      notifyRelationshipChanged();
+      goBack('/tags');
+    } catch (e) {
+      settingsError = e instanceof Error ? e.message : String(e);
+    } finally {
+      settingsBusy = false;
+    }
+  }
+
   // ---- Aliases --------------------------------------------------------------
 
   const canAddAlias = $derived(!addingAlias && newAliasText.trim().length > 0);
@@ -1098,6 +1116,8 @@
             />
             <span>Make this tag a category</span>
           </label>
+
+          <Button label="Delete Tag" disabled={settingsBusy} onclick={() => void removeTag()} />
         </div>
       </header>
 
