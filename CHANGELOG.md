@@ -4,6 +4,8 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
 - Browse page: a file grid with large previews, the same preview size and page size controls as the Tag page, and file type and sort controls. The browser keeps the view settings.
@@ -12,15 +14,20 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - Range selection with shift-click, Select page, and Ctrl+A on the Browse page.
 - The file content route serves video and audio files that a browser can play.
 - Automations (saved jobs with visibility levels), the automation page, the Automations submenu in the file context menu, toasts, file selections for the JSON import, and scans of more than one folder.
-
 - Folder view on the Browse and Tag pages: a Folders toggle, folder tiles with file counts and previews, a path bar with autocomplete, the folder in the URL (`?path=`), pinned folder previews, and automations that run on a folder. Folder and selection routes are in `docs/TagSearchAPI.md`.
 - Auto-tag job: it sends each selected image (resized, with its metadata, its tags, and a list of tags) to an OpenAI-compatible LLM endpoint and applies the tags that the model returns through an `apply_tag` tool call. The job page shows each request and reply.
 - Settings > LLM endpoint (admin only): endpoint URL, model, write-only API key, timeout, and a connection test.
+- Video previews: a thumbnail and a frame strip for each video. TagPile uses the `ffmpeg-static` binary, `FFMPEG_PATH`, or `ffmpeg` on the `PATH`.
+- File page (`/files/:id`, "View File" in the context menu): the content, the hash, the locations, and the tags with their values.
+- A Delete button on the tag page.
+- The viewer and the content route accept more formats: `apng`, `cur`, `jfif`, `pjpeg`, `pjp`, `3gp`, `3g2`, `mpg`, and `mpeg`.
 
 ### Changed
 
 - The Jobs page no longer has the New-job panel. Job options use `selection` (the old `subpath` and `ignorePaths` still work).
 - Auto-tag and JSON import select files from the database, so they skip files that no scan found yet.
+- Previews generate in the background. The server makes 2 at a time, newest request first, and the client asks again for pending previews.
+- The search controls on the Browse and Tag pages are in one bar. The folder view loads faster.
 
 ## [0.1.0] - 2026-11-24
 
@@ -42,5 +49,6 @@ The first public release.
 - Security headers on all responses, and a strict sandbox for file content.
 - Standalone builds for Linux, Windows, and macOS.
 
-[Unreleased]: https://github.com/austinfringer/TagPile/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/austinfringer/TagPile/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/austinfringer/TagPile/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/austinfringer/TagPile/releases/tag/v0.1.0

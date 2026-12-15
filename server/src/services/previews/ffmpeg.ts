@@ -7,7 +7,16 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 
-const ffmpegStatic = createRequire(import.meta.url)('ffmpeg-static') as string | null;
+const ffmpegStatic = loadFfmpegStatic();
+
+//The standalone bundle does not contain `ffmpeg-static`, so a failed load must not stop the server.
+function loadFfmpegStatic(): string | null {
+  try {
+    return createRequire(import.meta.url)('ffmpeg-static') as string | null;
+  } catch {
+    return null;
+  }
+}
 
 /** Number of frames in a video strip. */
 export const STRIP_FRAMES = 10;
