@@ -1,28 +1,45 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
   import TagChip from '../TagChip.svelte';
+  import { tagColorSpec } from '../tagColors';
+  import type { TagCounts } from '../api';
   import type { TagGraphIndex, TreeRow } from './model';
 
   let {
     index,
     rows,
-    selectedId,
-    canEdit,
+    selectedId = null,
+    canEdit = false,
+    counts,
+    matches = null,
+    flat = false,
+    markOf,
     onSelect,
     onToggle,
+    onOpenCategory,
     onLink,
     onMakeRoot,
   }: {
     index: TagGraphIndex;
     rows: TreeRow[];
-    selectedId: number | null;
-    canEdit: boolean;
-    onSelect: (tagId: number) => void;
+    selectedId?: number | null;
+    /** Lets the user drag a row onto another row (with `onLink` and `onMakeRoot`). */
+    canEdit?: boolean;
+    /** The counts in the view or the selection. Omit it to show the total count only. */
+    counts?: TagCounts | null;
+    /** The tags that match the search; the other rows show dim. */
+    matches?: ReadonlySet<number> | null;
+    /** A flat list (the common tags): each row also shows the name of its parent. */
+    flat?: boolean;
+    markOf?: (tagId: number) => 'included' | 'excluded' | undefined;
+    onSelect: (tagId: number, event: MouseEvent | KeyboardEvent) => void;
     onToggle: (key: string) => void;
+    /** Shows a button on category rows that shows only the tags in that category. */
+    onOpenCategory?: (tagId: number) => void;
     /** The user dropped the row of `sourceId` on the row of `targetId`. */
-    onLink: (sourceId: number, targetId: number, x: number, y: number) => void;
+    onLink?: (sourceId: number, targetId: number, x: number, y: number) => void;
     /** The user dropped the row of `sourceId` on the root area. */
-    onMakeRoot: (sourceId: number) => void;
+    onMakeRoot?: (sourceId: number) => void;
   } = $props();
 
   const PAGE = 400;
@@ -31,8 +48,11 @@
   let dragId = $state<number | null>(null);
   let overKey = $state<string | null>(null);
 
+  const draggable = $derived(canEdit && onLink !== undefined);
   const shown = $derived(rows.slice(0, limit));
-  const dragHasParents = $derived(dragId !== null && index.parents.has(dragId));
+  const dragHasParents = $derived(
+    dragId !== null && onMakeRoot !== undefined && index.parents.has(dragId),
+  );
 
   function onDragStart(event: DragEvent, row: TreeRow) {
     dragId = row.tagId;
@@ -52,7 +72,7 @@
     dragId = null;
     overKey = null;
     if (source !== null && source !== row.tagId) {
-      onLink(source, row.tagId, event.clientX, event.clientY);
+      onLink?.(source, row.tagId, event.clientX, event.clientY);
     }
   }
 
@@ -61,14 +81,22 @@
     const source = dragId;
     dragId = null;
     overKey = null;
-    if (source !== null) onMakeRoot(source);
+    if (source !== null) onMakeRoot?.(source);
+  }
+
+  /** `aria-pressed` of a row: the search mark when there is one, else the selection. */
+  function pressedState(tagId: number): boolean | 'mixed' | undefined {
+    const mark = markOf?.(tagId);
+    if (mark === 'included') return true;
+    if (mark === 'excluded') return 'mixed';
+    return selectedId === null ? undefined : tagId === selectedId;
   }
 
   function onRowKeydown(event: KeyboardEvent, row: TreeRow) {
     if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onSelect(row.tagId);
+      onSelect(row.tagId, event);
     } else if (
       row.childCount > 0 &&
       ((event.key === 'ArrowRight' && !row.expanded) || (event.key === 'ArrowLeft' && row.expanded))
@@ -84,18 +112,21 @@
     {#each shown as row (row.key)}
       {@const tag = index.nodes.get(row.tagId)}
       {#if tag}
+        {@const viewCount = counts ? (counts[tag.tagId] ?? 0) : null}
         <div
           class="row"
+          class:category={tag.isCategory}
           class:selected={row.tagId === selectedId}
+          class:dim={matches !== null && !matches.has(row.tagId)}
           class:over={overKey === row.key}
           style:padding-left="{8 + row.depth * 16}px"
           role="button"
           tabindex="0"
           aria-label={tag.name}
-          aria-pressed={row.tagId === selectedId}
+          aria-pressed={pressedState(row.tagId)}
           data-row-tag={row.tagId}
-          draggable={canEdit}
-          onclick={() => onSelect(row.tagId)}
+          {draggable}
+          onclick={(event) => onSelect(row.tagId, event)}
           onkeydown={(event) => onRowKeydown(event, row)}
           ondragstart={(event) => onDragStart(event, row)}
           ondragend={() => {
@@ -122,11 +153,52 @@
           {:else}
             <span class="toggle"></span>
           {/if}
-          <TagChip name={tag.name} color={tag.color} tagId={tag.tagId} />
           {#if tag.isCategory}
-            <span class="badge">category</span>
+            <span
+              class="category-name"
+              style:border-left-color={tagColorSpec(tag.color).fill}
+              title="{tag.name} (category)"
+              data-context="tag"
+              data-tag-id={tag.tagId}
+              data-tag-name={tag.name}
+            >
+              {tag.name}
+            </span>
+            {#if onOpenCategory}
+              <button
+                type="button"
+                class="open"
+                aria-label="Show only {tag.name}"
+                title="Show only the tags in {tag.name}"
+                onclick={(event) => {
+                  event.stopPropagation();
+                  onOpenCategory(tag.tagId);
+                }}
+              >
+                <Icon name="folder" size={11} />
+              </button>
+            {/if}
+          {:else}
+            <TagChip
+              name={tag.name}
+              color={tag.color}
+              tagId={tag.tagId}
+              mark={markOf?.(tag.tagId)}
+            />
+            {#if flat && tag.parentName}
+              <span class="parent" title="Parent: {tag.parentName}">{tag.parentName}</span>
+            {/if}
           {/if}
-          <span class="count" title="Files with this tag">{tag.fileCount}</span>
+          <span
+            class="count"
+            title={viewCount === null
+              ? 'Files with this tag'
+              : 'Files with this tag: all files (in this view or selection)'}
+          >
+            {tag.fileCount}{#if viewCount !== null}<span class="view-count">
+                {` (${viewCount})`}
+              </span>{/if}
+          </span>
         </div>
       {/if}
     {:else}
@@ -196,6 +268,14 @@
       background: rgb(242 178 74 / 20%);
     }
 
+    &.dim {
+      opacity: 0.55;
+    }
+
+    &.category {
+      margin-top: 4px;
+    }
+
     :global(.tag-chip) {
       min-width: 0;
       overflow: hidden;
@@ -204,7 +284,20 @@
     }
   }
 
-  .toggle {
+  .category-name {
+    min-width: 0;
+    padding-left: 6px;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 600;
+    color: white;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-left: 3px solid transparent;
+  }
+
+  .toggle,
+  .open {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
@@ -218,7 +311,8 @@
     border-radius: 2px;
   }
 
-  button.toggle {
+  button.toggle,
+  .open {
     cursor: pointer;
 
     &:hover {
@@ -227,10 +321,23 @@
     }
   }
 
-  .badge {
-    flex-shrink: 0;
-    font-size: 10px;
+  .open {
+    opacity: 0;
+  }
+
+  .row:hover .open,
+  .row:focus-within .open,
+  .open:focus-visible {
+    opacity: 1;
+  }
+
+  .parent {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11px;
     color: $color-text-dim;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .count {
@@ -238,6 +345,11 @@
     margin-left: auto;
     font-size: 11px;
     color: $color-text-dim;
+    white-space: nowrap;
+  }
+
+  .view-count {
+    color: $color-text-inactive;
   }
 
   .root-drop {

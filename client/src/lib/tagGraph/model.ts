@@ -194,15 +194,17 @@ export function viewEdges(
 }
 
 /** Tags whose name or alias contains `query`, and those tags plus their ancestors.
- *  Returns null for an empty query. */
+ *  With `within`, only tags in that set match or show. Returns null for an empty query. */
 export function searchTags(
   index: TagGraphIndex,
   query: string,
+  within: ReadonlySet<number> | null = null,
 ): { matches: Set<number>; visible: Set<number> } | null {
   const q = query.trim().toLowerCase();
   if (!q) return null;
   const matches = new Set<number>();
   for (const tag of index.nodes.values()) {
+    if (within !== null && !within.has(tag.tagId)) continue;
     if (
       tag.name.toLowerCase().includes(q) ||
       tag.aliases.some((alias) => alias.toLowerCase().includes(q))
@@ -212,7 +214,9 @@ export function searchTags(
   }
   const visible = new Set(matches);
   for (const id of matches) {
-    for (const ancestor of ancestorsOf(index, id)) visible.add(ancestor);
+    for (const ancestor of ancestorsOf(index, id)) {
+      if (within === null || within.has(ancestor)) visible.add(ancestor);
+    }
   }
   return { matches, visible };
 }
@@ -228,24 +232,30 @@ export interface TreeRow {
 
 const MAX_TREE_DEPTH = 64;
 
-/** The rows of the tag tree. A row shows its children when its key is in `expanded`.
- *  When `visible` is set, only those tags show and every row is expanded. */
+/** Which rows are open: a set of row keys, or a test on the key and the tag. */
+export type Expansion = ReadonlySet<string> | ((key: string, tagId: number) => boolean);
+
+/** The rows of the tag tree. A row shows its children when `expanded` says it is open.
+ *  When `visible` is set, only those tags show and every row is expanded. `roots` are the
+ *  top rows (the library roots by default); `rootKey` is the key prefix of their rows. */
 export function treeRows(
   index: TagGraphIndex,
-  expanded: ReadonlySet<string>,
+  expanded: Expansion,
   visible: ReadonlySet<number> | null = null,
+  { roots = index.roots, rootKey = '' }: { roots?: readonly number[]; rootKey?: string } = {},
 ): TreeRow[] {
   const rows: TreeRow[] = [];
+  const isOpen = typeof expanded === 'function' ? expanded : (key: string) => expanded.has(key);
   const allowed = (ids: readonly number[]) =>
     visible === null ? ids : ids.filter((id) => visible.has(id));
   const visit = (tagId: number, parentKey: string, depth: number) => {
     const key = `${parentKey}/${tagId}`;
     const children = allowed(index.children.get(tagId) ?? []);
-    const open = depth < MAX_TREE_DEPTH && (visible !== null || expanded.has(key));
+    const open = depth < MAX_TREE_DEPTH && (visible !== null || isOpen(key, tagId));
     rows.push({ key, tagId, depth, childCount: children.length, expanded: open });
     if (open) for (const child of children) visit(child, key, depth + 1);
   };
-  for (const root of allowed(index.roots)) visit(root, '', 0);
+  for (const root of allowed(roots)) visit(root, rootKey, 0);
   return rows;
 }
 

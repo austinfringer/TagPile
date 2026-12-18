@@ -74,21 +74,28 @@ describe('ManageTagsPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows the root tags in the tree and the relationships in the graph', async () => {
+  it('ranks the most used tags first, and shows the relationships in the graph', async () => {
     stubFetch();
     render(ManageTagsPage, { debounceMs: 0 });
-    await waitFor(() => expect(within(tree()).getByText('Character')).toBeInTheDocument());
-    expect(within(tree()).getByText('Pet')).toBeInTheDocument();
-    expect(within(tree()).queryByText('Mario')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Most used tags')).toBeInTheDocument());
+    // The list is flat: Mario shows without its parents open.
+    expect(within(tree()).getByText('Mario')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Expand / })).not.toBeInTheDocument();
     expect(graphNode('Mario')).toBeInTheDocument();
     expect(graphNode('Overalls')).toBeInTheDocument();
   });
 
-  it('expands a tree row to show its children', async () => {
+  it('shows the root tags in the tree for "/", and expands a row to show its children', async () => {
     stubFetch();
     render(ManageTagsPage, { debounceMs: 0 });
-    await fireEvent.click(await screen.findByRole('button', { name: 'Expand Character' }));
-    expect(within(tree()).getByText('Mario')).toBeInTheDocument();
+    await fireEvent.input(await screen.findByLabelText('Category'), { target: { value: '/' } });
+    await waitFor(() => expect(within(tree()).getByText('Character')).toBeInTheDocument());
+    expect(within(tree()).getByText('Pet')).toBeInTheDocument();
+    // The category Character is open by default; the plain tag Pet is closed.
+    expect(within(tree()).getAllByText('Mario')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Collapse Character' })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand Pet' }));
+    expect(within(tree()).getAllByText('Mario')).toHaveLength(2);
   });
 
   it('filters the tree by name or alias and keeps the ancestors', async () => {

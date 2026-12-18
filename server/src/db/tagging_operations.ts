@@ -1,6 +1,7 @@
 import type { Db } from './index.ts';
 import { fileHasLocationInLibrary } from './file_operations.ts';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
+import { resolveTagColors, withInheritedColors } from './tag_colors.ts';
 
 export type TagRecord = {
   tag_id: number;
@@ -73,7 +74,10 @@ export type FileInstance = { tagId: number; name: string | null; values: FileVal
 export type TagListItem = {
   tagId: number;
   name: string;
+  /** The resolved color: the tag's own color, else the color it inherits from its parent chain. */
   color: string | null;
+  /** True when the tag has no color of its own, so `color` comes from a parent. */
+  colorInherited?: boolean;
   isCategory: boolean;
   fileCount: number;
   parentName: string | null;
@@ -82,11 +86,15 @@ export type TagListItem = {
 export type TagHierarchyItem = {
   tagId: number;
   name: string | null;
+  /** The resolved color (see `TagListItem.color`). */
   color: string | null;
 };
 
 export type TagDetail = {
+  /** `tag.color` is the tag's own color; null means that it inherits. */
   tag: TagRecord;
+  /** The resolved color of the tag: its own color, else the inherited color. */
+  effectiveColor: string | null;
   aliases: AliasRecord[];
   instances: { tagId: number; name: string | null; values: TagValue[] }[];
   parents: TagHierarchyItem[];
@@ -1339,7 +1347,7 @@ export function listTags(
     .all(...(prefix === null ? [] : [prefix]), ...params, limit, offset) as tagListRow[];
   return {
     total,
-    tags: rows.map(({ matchedAlias, ...row }) => ({
+    tags: withInheritedColors(db, rows).map(({ matchedAlias, ...row }) => ({
       ...row,
       isCategory: row.isCategory === 1,
       ...(matchedAlias && matchedAlias !== row.name ? { matchedAlias } : {}),
@@ -1416,7 +1424,7 @@ export function getTagGraph(db: Db, libraryId: number): TagGraph {
     valueCount: number;
   }[];
   return {
-    tags: rows.map((row) => ({
+    tags: withInheritedColors(db, rows).map((row) => ({
       ...row,
       name: row.name ?? `#${row.tagId}`,
       isCategory: row.isCategory === 1,
@@ -1468,7 +1476,7 @@ export function getTagSummaries(
     )
     .all(...params) as tagListRow[];
   const out: Record<number, TagListItem> = {};
-  for (const row of rows) {
+  for (const row of withInheritedColors(db, rows)) {
     out[row.tagId] = { ...row, isCategory: row.isCategory === 1 };
   }
   return out;
@@ -1615,14 +1623,19 @@ export function getTagDetail(db: Db, tagId: number, libraryId: number): TagDetai
     ...children.map((c) => c.tagId),
     ...descendants.map((d) => d.tagId),
   ];
+  const hierarchy = [parents, ancestors, children, descendants];
+  const colors = resolveTagColors(db, [tagId, ...hierarchy.flat().map((item) => item.tagId)]);
+  const resolve = (items: TagHierarchyItem[]) =>
+    items.map((item) => ({ ...item, color: colors.get(item.tagId) ?? null }));
   return {
     tag,
+    effectiveColor: colors.get(tagId) ?? null,
     aliases,
     instances: relationships.map((r) => ({ ...r, values: valuesByTag.get(r.tagId) ?? [] })),
-    parents,
-    ancestors,
-    children,
-    descendants,
+    parents: resolve(parents),
+    ancestors: resolve(ancestors),
+    children: resolve(children),
+    descendants: resolve(descendants),
     tags: getTagSummaries(db, libraryId, referencedTagIds, { includeParents: true }),
   };
 }

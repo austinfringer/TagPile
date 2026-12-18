@@ -37,10 +37,11 @@ Batch ops: `{ op: 'tag', tagId }`, `{ op: 'untag', tagId }`, `{ op: 'addValue', 
 
 A selection is `{ fileIds?: number[], directories?: string[], query?: string }`. A directory is an API folder path (`''` is the library root). The `query` filters the files in `directories` only, not `fileIds`. The server reads the scanned locations (not the disk), skips missing locations, and counts each file one time.
 
-| Method | Path                 | Capability      | Request and response                                                                                                                                                                          |
-| ------ | -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/selection/resolve` | `can_read`      | Body `{ selection, limit }` (`limit` 0 to 5000). Reply `{ total, files: FileSummary[] }`. `files` holds the first `limit` files. `limit: 0` counts only.                                      |
-| POST   | `/selection/batch`   | `can_tag_files` | Body `{ selection, ops }`. Only `tag` and `untag` ops (max 50). Every tag must belong to the library. One transaction. Reply `{ fileCount }`. Bad input gets `400`; a foreign tag gets `404`. |
+| Method | Path                 | Capability      | Request and response                                                                                                                                                                                                                         |
+| ------ | -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/selection/resolve` | `can_read`      | Body `{ selection, limit }` (`limit` 0 to 5000). Reply `{ total, files: FileSummary[] }`. `files` holds the first `limit` files. `limit: 0` counts only.                                                                                     |
+| POST   | `/selection/batch`   | `can_tag_files` | Body `{ selection, ops }`. Only `tag` and `untag` ops (max 50). Every tag must belong to the library. One transaction. Reply `{ fileCount }`. Bad input gets `400`; a foreign tag gets `404`.                                                |
+| POST   | `/tag-counts`        | `can_read`      | Body `{ query }` or `{ selection }`. Counts the tags on the files that match a search query (all pages), or on the files of a selection (at most 100000). Reply `{ counts: { [tagId]: number }, truncated, total? }`. Direct instances only. |
 
 Automations: `POST /api/automations/:id/run` also accepts `query`. `AutomationSummary.acceptsQuery` is true for a job that reads the database (auto-tag, json-import). `GET /api/automations?acceptsSelection=1` lists the automations that accept files or directories.
 
@@ -95,7 +96,9 @@ Reads need `can_read`. Writes need `can_create_tag`.
 | PATCH  | `/tags/:tagId/values/:valueId`         | Body `{ kind, ... }` matching the value's kind. Response `200 { value }`.                                                                                                                                                                                                  |
 | DELETE | `/tags/:tagId/values/:valueId`         | `204`                                                                                                                                                                                                                                                                      |
 
-`GET /tag-graph` returns `{ tags, edges }` for the Manage tags page. `tags` holds every tag of the library, ordered by name: `{ tagId, name, color, isCategory, fileCount, parentName, aliases }`. `edges` holds every tag-tag relationship: `{ subjectTagId, tagId, parent, primary, component, valueCount }`. `valueCount` counts the values that are not `parent` or `component`.
+Tag colors cascade. A tag with no color of its own (`color: null` in `POST`/`PATCH /tags`) shows the color of its primary parent (else its oldest parent), and so on up the parent chain. The server resolves the color when it reads it, so every `color` in a reply is the resolved color. Tag lists and the tag graph also give `colorInherited: true` for such a tag. `GET /tags/:tagId` gives the own color in `tag.color` and the resolved color in `effectiveColor`.
+
+`GET /tag-graph` returns `{ tags, edges }` for the tag browser and the Manage tags page. `tags` holds every tag of the library, ordered by name: `{ tagId, name, color, isCategory, fileCount, parentName, aliases }`. `edges` holds every tag-tag relationship: `{ subjectTagId, tagId, parent, primary, component, valueCount }`. `valueCount` counts the values that are not `parent` or `component`.
 
 Alias text must be unique among siblings (see `tags.md`). The empty text and `*` are rejected.
 

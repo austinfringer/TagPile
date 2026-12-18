@@ -46,6 +46,45 @@ describe('library selection routes', () => {
   });
   afterAll(() => db.close());
 
+  describe('POST /tag-counts', () => {
+    let bird: number;
+    beforeAll(() => {
+      bird = tagOps.createTag(db, { alias: 'bird', libraryId: libA });
+      tagOps.tagFile(db, ids['p/b.png']!, bird, libA);
+      tagOps.tagFile(db, ids['q/c.png']!, bird, libA);
+    });
+
+    it('counts the tags on the files that match a query', async () => {
+      const all = await post('/tag-counts', { query: '' });
+      expect(all.status).toBe(200);
+      expect(all.body.counts[bird]).toBe(2);
+      expect(all.body.counts[foreign]).toBeUndefined();
+      const some = await post('/tag-counts', { query: 'bird not cat' });
+      expect(some.body.counts[bird]).toBe(2);
+      expect(some.body.counts[cat]).toBeUndefined();
+    });
+
+    it('counts the tags of a selection', async () => {
+      const res = await post('/tag-counts', {
+        selection: { directories: ['p'], fileIds: [ids['q/c.png']] },
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.total).toBe(3);
+      expect(res.body.truncated).toBe(false);
+      expect(res.body.counts[bird]).toBe(2);
+      const folder = await post('/tag-counts', { selection: { directories: ['q'] } });
+      expect(folder.body.counts[bird]).toBe(1);
+      expect(folder.body.counts[cat]).toBeUndefined();
+    });
+
+    it('rejects bad input and lets a viewer read', async () => {
+      expect((await post('/tag-counts', { query: '(' })).status).toBe(400);
+      expect((await post('/tag-counts', { query: 3 })).status).toBe(400);
+      expect((await post('/tag-counts', { selection: {} })).status).toBe(400);
+      expect((await post('/tag-counts', { query: '' }, carol)).status).toBe(200);
+    });
+  });
+
   describe('POST /selection/resolve', () => {
     it('counts and lists the files of a folder', async () => {
       const res = await post('/selection/resolve', {

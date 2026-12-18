@@ -50,6 +50,8 @@
 {:else}
   <span
     class="tag-chip"
+    class:included={mark === 'included'}
+    class:excluded={mark === 'excluded'}
     style:background-color={spec.fill}
     style:border-color={spec.border}
     style:color={spec.text}
@@ -79,9 +81,7 @@
     border-radius: 2px;
   }
 
-  button.tag-chip {
-    cursor: pointer;
-
+  .tag-chip {
     &.included,
     &.excluded {
       outline: 2px solid white;
@@ -92,6 +92,10 @@
       text-decoration: line-through;
       outline-style: dashed;
     }
+  }
+
+  button.tag-chip {
+    cursor: pointer;
 
     &:disabled {
       opacity: 0.5;

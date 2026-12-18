@@ -7,12 +7,11 @@
     type FolderInfo,
     createTag,
     fetchLibraries,
-    listTags,
     queryFiles,
     type FileSummary,
     type LibrarySummary,
     type QueriedFile,
-    type TagSummary,
+    type TagGraphNode,
   } from '../lib/api';
   import {
     clearSelection,
@@ -41,6 +40,9 @@
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import SelectionInspector from '../lib/tag/SelectionInspector.svelte';
   import TagPalette from '../lib/tag/TagPalette.svelte';
+  import { viewCountScope } from '../lib/tagGraph/browse';
+  import { buildIndex } from '../lib/tagGraph/model';
+  import { createTagCounts, createTagGraphLoader } from '../lib/tagGraph/tagBrowserData.svelte';
 
   let { debounceMs = 300 }: { debounceMs?: number } = $props();
 
@@ -75,45 +77,23 @@
       clearTagStore();
     }
     previousLibraryId = library.library_id;
-    tags = null;
     files.reset();
     folders.reset();
     knownFiles.clear();
   });
 
-  // ---- Tag vocabulary: alias search in the left panel + a tag info map for display ----
+  // ---- Tag vocabulary: the tag browser in the left panel + a tag info map for display ----
 
-  let tagDraft = $state('');
-  let tagQuery = $state('');
-  let tags = $state<TagSummary[] | null>(null);
-  let tagsError = $state<string | null>(null);
   /** Every tag seen so far, keyed by id; the inspector uses it for names and colors. */
   const tagInfo = tagStore();
+  const tagGraph = createTagGraphLoader({ libraryId: () => library?.library_id ?? null });
+  const tagIndex = $derived(buildIndex(tagGraph.graph));
 
-  $effect(() => {
-    const q = tagDraft.trim();
-    const timer = setTimeout(() => (tagQuery = q), debounceMs);
-    return () => clearTimeout(timer);
-  });
-
-  let tagRequest = 0;
-
-  async function refreshTags() {
-    const lib = library;
-    relationshipStamp();
-    if (!lib) return;
-    const request = ++tagRequest;
-    try {
-      const result = await listTags(lib.library_id, tagQuery, { limit: 500 });
-      if (request !== tagRequest) return;
-      tags = result.tags;
-      tagsError = null;
-    } catch (e) {
-      if (request === tagRequest) tagsError = errorMessage(e);
-    }
+  /** Loads the tag graph and the counts again after a change to the tags of files. */
+  function refreshTags() {
+    tagGraph.refresh();
+    tagCounts.refresh();
   }
-
-  $effect(() => void refreshTags());
 
   // ---- File search: the omnisearch box drives the center grid ----
 
@@ -154,6 +134,20 @@
   });
 
   const folderMode = $derived(folders.mode === 'folders');
+
+  /** The counts in parentheses: the selection, else the folder on show, else the search results. */
+  const countView = $derived(
+    viewCountScope({
+      query: searchQuery,
+      folderPath: folderMode ? folders.path : null,
+      fileIds: selectionIds(),
+      directories: selectedDirectories(),
+    }),
+  );
+  const tagCounts = createTagCounts({
+    libraryId: () => library?.library_id ?? null,
+    scope: () => countView.scope,
+  });
 
   // The context menu reads the folder view through this module state.
   $effect(() => {
@@ -252,9 +246,9 @@
   let quickTagOpen = $state(false);
 
   /** A tag click with folders selected waits here for the user to confirm. */
-  let pendingTag = $state<{ tag: TagSummary; files: number; folders: number } | null>(null);
+  let pendingTag = $state<{ tag: TagGraphNode; files: number; folders: number } | null>(null);
 
-  async function onTagClick(tag: TagSummary) {
+  async function onTagClick(tag: TagGraphNode) {
     const lib = library;
     const ids = selectionIds();
     if (!lib || applying) return;
@@ -277,6 +271,7 @@
     try {
       await batchUpdateFiles(lib.library_id, ids, [{ op: 'tag', tagId: tag.tagId }]);
       detailStamp++;
+      refreshTags();
     } catch (e) {
       actionError = errorMessage(e);
     } finally {
@@ -290,14 +285,15 @@
     await folders.tagSelection(pending.tag.tagId);
     pendingTag = null;
     detailStamp++;
+    refreshTags();
   }
 
-  async function onCreateTag(alias: string, color: string): Promise<void> {
+  async function onCreateTag(alias: string, color: string | null): Promise<void> {
     const lib = library;
     if (!lib) throw new Error('No library selected');
     await createTag(lib.library_id, { alias, color });
     quickTagOpen = false;
-    await refreshTags();
+    refreshTags();
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -328,10 +324,14 @@
     <p class="placeholder">Create a library first to tag its files.</p>
   {:else}
     <TagPalette
-      {tags}
-      query={tagDraft}
+      index={tagIndex}
+      loading={tagGraph.graph === null}
+      counts={tagCounts.counts}
+      countsLabel={countView.label}
+      {debounceMs}
+      openCategoryOnClick
+      hint="Click a tag to add it to the selected files."
       canCreate={library.permissions.canCreateTag}
-      onSearch={(q) => (tagDraft = q)}
       onTagClick={(tag) => void onTagClick(tag)}
       onQuickTag={() => (quickTagOpen = true)}
     />
@@ -421,8 +421,8 @@
   {/if}
 </div>
 
-{#if (tagsError || actionError || detailError) && library}
-  <p class="sticky-error">{tagsError ?? actionError ?? detailError}</p>
+{#if (tagGraph.error || actionError || detailError) && library}
+  <p class="sticky-error">{tagGraph.error ?? actionError ?? detailError}</p>
 {/if}
 
 {#if pendingTag}

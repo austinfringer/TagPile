@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import Button from '../lib/Button.svelte';
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import Icon from '../lib/Icon.svelte';
@@ -24,18 +22,10 @@
   import EditTagModal from '../lib/tag/EditTagModal.svelte';
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import TagGraphView from '../lib/tagGraph/TagGraphView.svelte';
+  import { browseView, type CategoryPath } from '../lib/tagGraph/browse';
+  import TagBrowser from '../lib/tagGraph/TagBrowser.svelte';
   import TagManageInspector from '../lib/tagGraph/TagManageInspector.svelte';
-  import TagTreeView from '../lib/tagGraph/TagTreeView.svelte';
-  import {
-    buildIndex,
-    edgeKey,
-    neighborhood,
-    overview,
-    pathKeys,
-    searchTags,
-    treeRows,
-    wouldCycle,
-  } from '../lib/tagGraph/model';
+  import { buildIndex, edgeKey, neighborhood, overview, wouldCycle } from '../lib/tagGraph/model';
 
   let { debounceMs = 200 }: { debounceMs?: number } = $props();
 
@@ -91,20 +81,14 @@
   let focusId = $state<number | null>(null);
   let depth = $state(2);
   let showComponents = $state(true);
-  let draft = $state('');
   let query = $state('');
-  const expanded = new SvelteSet<string>();
-
-  $effect(() => {
-    const q = draft;
-    const timer = setTimeout(() => (query = q), debounceMs);
-    return () => clearTimeout(timer);
-  });
+  let category = $state<CategoryPath>(null);
+  let browser = $state<TagBrowser>();
 
   const selected = $derived(selectedId !== null && index.nodes.has(selectedId) ? selectedId : null);
   const focus = $derived(focusId !== null && index.nodes.has(focusId) ? focusId : null);
-  const search = $derived(searchTags(index, query));
-  const rows = $derived(treeRows(index, expanded, search?.visible ?? null));
+  const browsed = $derived(browseView(index, category, query, null, 0));
+  const matches = $derived(browsed.kind === 'tree' ? browsed.matches : null);
   const shownGraph = $derived(
     focus !== null
       ? { ids: neighborhood(index, focus, depth, showComponents), hidden: 0 }
@@ -112,22 +96,10 @@
   );
   const nameOf = (id: number) => index.nodes.get(id)?.name ?? `#${id}`;
 
-  let treePanel = $state<HTMLElement>();
-
   function selectTag(id: number, options: { focus?: boolean; reveal?: boolean } = {}) {
     selectedId = id;
     if (options.focus) focusId = id;
-    if (options.reveal) {
-      for (const key of pathKeys(index, id)) expanded.add(key);
-      void tick().then(() =>
-        treePanel?.querySelector(`[data-row-tag="${id}"]`)?.scrollIntoView?.({ block: 'nearest' }),
-      );
-    }
-  }
-
-  function toggleRow(key: string) {
-    if (expanded.has(key)) expanded.delete(key);
-    else expanded.add(key);
+    if (options.reveal) browser?.reveal(id);
   }
 
   // ---- Writes ----
@@ -208,7 +180,7 @@
   /** Parent of the tag to create; `null` creates a root tag; `undefined` means closed. */
   let newTagParent = $state<number | null | undefined>(undefined);
 
-  async function onCreateTag(alias: string, color: string): Promise<void> {
+  async function onCreateTag(alias: string, color: string | null): Promise<void> {
     const lib = library;
     if (!lib) throw new Error('No library selected');
     const parentId = newTagParent ?? undefined;
@@ -246,38 +218,33 @@
   {:else if graph === null}
     <p class="placeholder" class:error={graphError !== null}>{graphError ?? 'Loading tags…'}</p>
   {:else}
-    <aside class="tree-panel" bind:this={treePanel} aria-label="Tags">
-      <div class="tag-search">
-        <Icon name="magnifying-glass" size={14} />
-        <input
-          type="text"
-          placeholder="Search tags"
-          aria-label="Search tags"
-          spellcheck="false"
-          bind:value={draft}
-        />
-      </div>
-      <div class="tree-head">
-        <span>
-          {search ? `${search.matches.size} of ${index.nodes.size}` : index.nodes.size}
-          {index.nodes.size === 1 ? 'tag' : 'tags'}
-        </span>
-        {#if canEdit}
-          <button type="button" class="new-tag" onclick={() => (newTagParent = null)}>
-            <Icon name="plus" size={12} /> New tag
-          </button>
-        {/if}
-      </div>
-      <TagTreeView
+    <aside class="tree-panel" aria-label="Tags">
+      <TagBrowser
+        bind:this={browser}
+        bind:query
+        bind:category
         {index}
-        {rows}
+        {debounceMs}
         selectedId={selected}
         {canEdit}
-        onSelect={(id) => selectTag(id, { focus: true })}
-        onToggle={toggleRow}
+        onTagClick={(tag) => selectTag(tag.tagId, { focus: true })}
         onLink={openLinkMenu}
         onMakeRoot={makeRoot}
-      />
+      >
+        {#snippet toolbar()}
+          <div class="tree-head">
+            <span>
+              {matches ? `${matches.size} of ${index.nodes.size}` : index.nodes.size}
+              {index.nodes.size === 1 ? 'tag' : 'tags'}
+            </span>
+            {#if canEdit}
+              <button type="button" class="new-tag" onclick={() => (newTagParent = null)}>
+                <Icon name="plus" size={12} /> New tag
+              </button>
+            {/if}
+          </div>
+        {/snippet}
+      </TagBrowser>
     </aside>
 
     <section class="center" aria-label="Tag relationships">
@@ -314,7 +281,7 @@
         ids={shownGraph.ids}
         selectedId={selected}
         focusId={focus}
-        matches={search?.matches ?? null}
+        {matches}
         {showComponents}
         {canEdit}
         onSelect={(id) => selectTag(id, { reveal: true })}
@@ -403,7 +370,11 @@
 {/if}
 
 {#if newTagParent !== undefined}
-  <QuickTagModal onCreate={onCreateTag} onCancel={() => (newTagParent = undefined)} />
+  <QuickTagModal
+    onCreate={onCreateTag}
+    onCancel={() => (newTagParent = undefined)}
+    parentName={newTagParent === null ? undefined : nameOf(newTagParent)}
+  />
 {/if}
 
 {#if editOpen && selected !== null && library}
@@ -451,32 +422,14 @@
     display: flex;
     flex-shrink: 0;
     flex-direction: column;
-    width: 280px;
+    width: 300px;
     min-height: 0;
+    padding: 12px 0 0;
     background: $color-sidebar-bg;
-  }
 
-  .tag-search {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 8px;
-    margin: 12px 12px 8px;
-    padding: 0 10px;
-    color: $color-text-dim;
-    background: $color-chip-bg;
-    border-radius: 2px;
-
-    input {
-      flex: 1;
-      min-width: 0;
-      padding: 8px 0;
-      font-family: inherit;
-      font-size: 13px;
-      color: $color-text-strong;
-      background: transparent;
-      border: 0;
-      outline: none;
+    > :global(.tag-browser) > :global(.category-box),
+    > :global(.tag-browser) > :global(.tag-search) {
+      margin: 0 12px;
     }
   }
 
@@ -485,7 +438,7 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
-    padding: 0 12px 6px;
+    padding: 0 12px;
     font-size: 11px;
     color: $color-text-dim;
   }

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FileSummary, LibrarySummary, TagSummary } from '../lib/api';
+import type { FileSummary, LibrarySummary, TagGraph, TagSummary } from '../lib/api';
 import { clearPreviews } from '../lib/previews.svelte';
 import { setQueryParam, queryParam } from '../lib/router.svelte';
 import { clearSelection, selectedDirectories, selectionIds } from '../lib/selection.svelte';
@@ -36,6 +36,19 @@ const TAGS: TagSummary[] = [
   },
 ];
 
+/** The tag graph: Landscape is a child of the category Art. */
+const GRAPH: TagGraph = {
+  tags: [...TAGS]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((tag) => ({ ...tag, aliases: [] })),
+  edges: [
+    { subjectTagId: 6, tagId: 5, parent: true, primary: true, component: false, valueCount: 0 },
+  ],
+};
+
+/** The counts in the view. */
+const COUNTS = { 6: 2, 7: 1, 8: 1 };
+
 const file = (fileId: number, name: string, type: string): FileSummary => ({
   fileId,
   name,
@@ -63,7 +76,8 @@ function stubFetch() {
     calls.push({ url, init });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === '/api/libraries') return json({ libraries: [PHOTOS] });
-    if (url.startsWith('/api/libraries/3/tags')) return json({ total: TAGS.length, tags: TAGS });
+    if (url === '/api/libraries/3/tag-graph') return json(GRAPH);
+    if (url === '/api/libraries/3/tag-counts') return json({ counts: COUNTS, truncated: false });
     if (url.startsWith('/api/libraries/3/folders/complete')) return json({ directories: [] });
     if (url.startsWith('/api/libraries/3/folders')) {
       const path = new URL(url, 'https://test').searchParams.get('path') ?? '';
@@ -155,7 +169,13 @@ describe('BrowsePage', () => {
     await renderLoaded();
 
     expect(screen.getByRole('heading', { name: 'Browse' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Art' })).toBeInTheDocument();
+    // With no category and no tag search, the browser ranks the common tags, without categories.
+    expect(screen.getByLabelText('Category')).toHaveValue('');
+    expect(screen.getByText('Most used tags in the library')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Art' })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Landscape' })).toHaveTextContent('2 (2)'),
+    );
     expect(screen.queryByRole('button', { name: 'Quick tag' })).not.toBeInTheDocument();
     expect(tile(/alpine-lake/)).toHaveClass('large');
     expect(screen.getByLabelText('Preview size')).toHaveValue('large');

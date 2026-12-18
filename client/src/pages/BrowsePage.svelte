@@ -3,10 +3,9 @@
   import Button from '../lib/Button.svelte';
   import {
     fetchLibraries,
-    listTags,
     type FileSummary,
     type LibrarySummary,
-    type TagSummary,
+    type TagGraphNode,
   } from '../lib/api';
   import { quoteTagName, setSort, sortOf, termMarks, toggleTag } from '../lib/browse/query';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
@@ -15,7 +14,6 @@
   import SlideshowViewer from '../lib/browse/SlideshowViewer.svelte';
   import {
     clearFolderContext,
-    relationshipStamp,
     setActiveLibraryId,
     setFolderContext,
   } from '../lib/contextmenu/contextmenu.svelte';
@@ -39,6 +37,9 @@
   } from '../lib/tag/GridControls.svelte';
   import TagPalette from '../lib/tag/TagPalette.svelte';
   import { clearTagStore } from '../lib/tagStore.svelte';
+  import { viewCountScope } from '../lib/tagGraph/browse';
+  import { buildIndex } from '../lib/tagGraph/model';
+  import { createTagCounts, createTagGraphLoader } from '../lib/tagGraph/tagBrowserData.svelte';
 
   let { debounceMs = 300 }: { debounceMs?: number } = $props();
 
@@ -73,44 +74,15 @@
       clearTagStore();
     }
     previousLibraryId = library.library_id;
-    tags = null;
     files.reset();
     folders.reset();
     knownFiles.clear();
   });
 
-  // ---- Tag shortcuts: the left panel lists the tags; a click changes the query ----
+  // ---- Tag shortcuts: the left panel shows the tag browser; a click changes the query ----
 
-  let tagDraft = $state('');
-  let tagQuery = $state('');
-  let tags = $state<TagSummary[] | null>(null);
-  let tagsError = $state<string | null>(null);
-
-  $effect(() => {
-    const q = tagDraft.trim();
-    const timer = setTimeout(() => (tagQuery = q), debounceMs);
-    return () => clearTimeout(timer);
-  });
-
-  let tagRequest = 0;
-
-  $effect(() => {
-    const lib = library;
-    const q = tagQuery;
-    // A tag edit from the context menu loads the list again.
-    relationshipStamp();
-    if (!lib) return;
-    const request = ++tagRequest;
-    listTags(lib.library_id, q, { limit: 500 })
-      .then((result) => {
-        if (request !== tagRequest) return;
-        tags = result.tags;
-        tagsError = null;
-      })
-      .catch((e) => {
-        if (request === tagRequest) tagsError = errorMessage(e);
-      });
-  });
+  const tagGraph = createTagGraphLoader({ libraryId: () => library?.library_id ?? null });
+  const tagIndex = $derived(buildIndex(tagGraph.graph));
 
   // ---- View settings: kept in the browser for the next visit ----
 
@@ -183,6 +155,20 @@
 
   const folderMode = $derived(folders.mode === 'folders');
 
+  /** The counts in parentheses: the selection, else the folder on show, else the search results. */
+  const countView = $derived(
+    viewCountScope({
+      query: searchQuery,
+      folderPath: folderMode ? folders.path : null,
+      fileIds: selectionIds(),
+      directories: selectedDirectories(),
+    }),
+  );
+  const tagCounts = createTagCounts({
+    libraryId: () => library?.library_id ?? null,
+    scope: () => countView.scope,
+  });
+
   // The context menu reads the folder view through this module state.
   $effect(() => {
     const lib = library;
@@ -200,7 +186,7 @@
   const pageFiles = $derived(folderMode ? folders.pageFiles : (files.results?.files ?? []));
 
   const marks = $derived(termMarks(searchDraft));
-  const markOf = (tag: TagSummary) => marks.get(quoteTagName(tag.name));
+  const markOf = (tag: TagGraphNode) => marks.get(quoteTagName(tag.name));
 
   const SORTS = [
     { value: '-modified_at', label: 'Newest change first' },
@@ -298,11 +284,13 @@
     <p class="placeholder">Create a library first to browse its files.</p>
   {:else}
     <TagPalette
-      {tags}
-      query={tagDraft}
+      index={tagIndex}
+      loading={tagGraph.graph === null}
+      counts={tagCounts.counts}
+      countsLabel={countView.label}
+      {debounceMs}
       hint="Click a tag to add it to the search. Shift-click to exclude it."
       {markOf}
-      onSearch={(q) => (tagDraft = q)}
       onTagClick={(tag, event) => setQuery(toggleTag(searchDraft, tag.name, event.shiftKey))}
     />
 
@@ -417,8 +405,8 @@
   {/if}
 </div>
 
-{#if tagsError && library}
-  <p class="sticky-error">{tagsError}</p>
+{#if tagGraph.error && library}
+  <p class="sticky-error">{tagGraph.error}</p>
 {/if}
 
 {#if viewer && library}

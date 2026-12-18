@@ -1,5 +1,6 @@
 import type { Db } from './index.ts';
 import { inClause, visibleFilesClause } from './library_operations.ts';
+import { resolveTagColors } from './tag_colors.ts';
 
 export type LocationRecord = {
   location_id: number;
@@ -283,7 +284,14 @@ export function getVisibleTags(
      WHERE ftr.file_id = ? AND t.library_id IN (${sql})
      ORDER BY t.library_id, a.text`,
   );
-  return statement.all(fileId, ...params) as visibleTag[];
+  const rows = statement.all(fileId, ...params) as visibleTag[];
+  const colors = resolveTagColors(
+    db,
+    rows.filter((row) => row.color === null).map((row) => row.tag_id),
+  );
+  return rows.map((row) =>
+    row.color === null ? { ...row, color: colors.get(row.tag_id) ?? null } : row,
+  );
 }
 
 //SQLite limits the number of bound parameters, so long id lists are queried in chunks.

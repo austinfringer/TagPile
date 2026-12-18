@@ -5,6 +5,7 @@ import { Router } from 'express';
 import type { Db } from '../db/index.ts';
 import { getFileSummaries } from '../db/file_operations.ts';
 import { parseApiPath, toStoredPath } from '../db/folder_paths.ts';
+import { tagCountsForFiles, tagCountsForQuery } from '../db/search_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import { DbSelectionWalker } from '../JobModules/dbSelection.ts';
 import { parseSelection, type JobSelection } from '../JobModules/selection.ts';
@@ -13,6 +14,8 @@ import { requireCapability, scopeOf } from './libraryScope.ts';
 import { sendError } from './util.ts';
 
 export const MAX_RESOLVE_FILES = 5000;
+/** The most files that `/tag-counts` walks for a selection. Past it, the counts cover the first files only. */
+export const MAX_COUNT_FILES = 100_000;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -121,6 +124,31 @@ export function librarySelectionRouter({ db }: { db: Db }) {
         }
       })();
       res.status(200).json({ fileCount: fileIds.length });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  /** Tag counts over a set of files: `{ query }` counts the files that match a search query
+   *  (all pages), `{ selection }` counts a client selection. Returns `{ counts, total, truncated }`. */
+  router.post('/tag-counts', canRead, (req, res) => {
+    const body = isObject(req.body) ? req.body : {};
+    const libraryId = scopeOf(res).library.library_id;
+    try {
+      if (body.selection !== undefined) {
+        const selection = parseClientSelection(body.selection);
+        if (typeof selection === 'string') return res.status(400).json({ error: selection });
+        const { fileIds, total } = walk(selection, libraryId, MAX_COUNT_FILES);
+        return res.status(200).json({
+          counts: tagCountsForFiles(db, fileIds, libraryId),
+          total,
+          truncated: total > fileIds.length,
+        });
+      }
+      const query = body.query ?? '';
+      if (typeof query !== 'string')
+        return res.status(400).json({ error: 'query must be a string' });
+      res.status(200).json({ counts: tagCountsForQuery(db, query, libraryId), truncated: false });
     } catch (err) {
       sendError(res, err);
     }

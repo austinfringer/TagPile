@@ -890,6 +890,27 @@ export async function resolveSelection(
   );
 }
 
+/** Tag id to the number of files with that tag. */
+export type TagCounts = Record<number, number>;
+
+/** What the tag counts cover: the files that match a search query (all pages), or a selection. */
+export type TagCountScope = { query: string } | { selection: ClientSelection };
+
+/** Counts the tags on the files of `scope` (direct instances only). */
+export async function fetchTagCounts(
+  libraryId: number,
+  scope: TagCountScope,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ counts: TagCounts; truncated: boolean }> {
+  return apiRequest<{ counts: TagCounts; truncated: boolean }>(
+    fetchFn,
+    'count tags',
+    libraryPath(libraryId, 'tag-counts'),
+    'POST',
+    scope,
+  );
+}
+
 /** Applies tag and untag ops to every file of a selection as one transaction. */
 export async function batchUpdateSelection(
   libraryId: number,
@@ -911,7 +932,10 @@ export async function batchUpdateSelection(
 export interface TagSummary {
   tagId: number;
   name: string;
+  /** The resolved color: the tag's own color, else the color it inherits from its parents. */
   color: string | null;
+  /** True when the tag has no color of its own, so `color` comes from a parent. */
+  colorInherited?: boolean;
   isCategory: boolean;
   fileCount: number;
   parentName: string | null;
@@ -964,7 +988,10 @@ export interface TagHierarchyItem {
 }
 
 export interface TagDetail {
+  /** `tag.color` is the tag's own color; null means that the tag inherits its color. */
   tag: TagRow;
+  /** The resolved color of the tag: its own color, else the inherited color. */
+  effectiveColor?: string | null;
   aliases: Alias[];
   instances: TagInstance[];
   parents?: TagHierarchyItem[];

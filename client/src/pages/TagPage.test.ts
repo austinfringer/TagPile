@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LibrarySummary, QueriedFile, TagSummary } from '../lib/api';
+import type { LibrarySummary, QueriedFile, TagGraph, TagSummary } from '../lib/api';
 import { clearPreviews } from '../lib/previews.svelte';
 import { setQueryParam, queryParam } from '../lib/router.svelte';
 import { clearSelection, selectedDirectories } from '../lib/selection.svelte';
@@ -79,6 +79,31 @@ const DETAIL: QueriedFile = {
 
 const FOLDER_FILE = LAKE;
 
+/** The tag graph of a tag list: each `parentName` becomes a primary parent edge. */
+function graphOf(tags: TagSummary[]): TagGraph {
+  const byName = new Map(tags.map((t) => [t.name, t.tagId]));
+  return {
+    tags: [...tags]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((t) => ({ ...t, aliases: [] })),
+    edges: tags.flatMap((t) => {
+      const parent = t.parentName === null ? undefined : byName.get(t.parentName);
+      return parent === undefined
+        ? []
+        : [
+            {
+              subjectTagId: t.tagId,
+              tagId: parent,
+              parent: true,
+              primary: true,
+              component: false,
+              valueCount: 0,
+            },
+          ];
+    }),
+  };
+}
+
 /** Stubs global fetch: libraries, tags, files, file queries, batch/tag writes recorded. */
 function stubFetch(
   options: {
@@ -97,7 +122,13 @@ function stubFetch(
     calls.push({ url, init });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === '/api/libraries') return json({ libraries: [PHOTOS] });
-    if (url.startsWith('/api/libraries/3/tags') && !init) return json({ total: tags.length, tags });
+    if (url === '/api/libraries/3/tag-graph') return json(graphOf(tags));
+    if (url === '/api/libraries/3/tag-counts') {
+      return json({
+        counts: Object.fromEntries(tags.map((t) => [t.tagId, t.fileCount])),
+        truncated: false,
+      });
+    }
     if (url.startsWith('/api/libraries/3/tags') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { alias: string; color: string };
       return json(
@@ -197,19 +228,31 @@ describe('TagPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders tag groups (uncategorized last) and file tiles once loaded', async () => {
+  it('ranks the common tags, shows the tree under a category, and file tiles once loaded', async () => {
     stubFetch();
     render(TagPage, { debounceMs: 1 });
 
+    // With no category and no search: the most used tags, without the categories.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Landscape' })));
-    expect(screen.getByRole('heading', { name: 'Art' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Uncategorized' })).toBeInTheDocument();
-    // The category tag itself is a heading through its children, not a chip.
+    expect(screen.getByRole('button', { name: 'Moody' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Art' })).not.toBeInTheDocument();
+
+    // "/" shows the full tree: the category Art is open and holds Landscape.
+    const category = screen.getByLabelText<HTMLInputElement>('Category');
+    await fireEvent.input(category, { target: { value: '/' } });
+    expect(screen.getByRole('button', { name: 'Collapse Art' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Landscape' })).toBeInTheDocument();
+
+    // On the Tag page, a click on a category shows only the tags in it.
+    const tree = () => within(screen.getByLabelText('Tag tree'));
+    await fireEvent.click(tree().getByRole('button', { name: 'Art' }));
+    expect(category).toHaveValue('Art/');
+    expect(screen.getByRole('button', { name: 'Landscape' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Moody' })).not.toBeInTheDocument();
 
     await waitFor(() => expect(screen.getByText('alpine-lake.jpg')).toBeInTheDocument());
     expect(screen.getByText('release-notes.txt')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search tags')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search tags')).toHaveAttribute('placeholder', 'Search in Art');
     expect(screen.getByRole('button', { name: 'Quick tag' })).toBeInTheDocument();
   });
 
@@ -359,16 +402,17 @@ describe('TagPage', () => {
     });
   });
 
-  it('searches tags by alias prefix on the server after the input debounce', async () => {
-    const calls = stubFetch();
+  it('filters the tags after the search debounce', async () => {
+    stubFetch();
     render(TagPage, { debounceMs: 1 });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Landscape' })));
 
     await fireEvent.input(screen.getByLabelText('Search tags'), { target: { value: 'land' } });
 
-    await waitFor(() => {
-      expect(calls.some((c) => c.url.includes('/tags?q=land'))).toBe(true);
-    });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Moody' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Landscape' })).toBeInTheDocument();
   });
 
   it('creates a tag from the quick tag dialog', async () => {
@@ -392,7 +436,7 @@ describe('TagPage', () => {
     );
   });
 
-  it('shows category tags as category headings even when empty, and only groups children under categories', async () => {
+  it('shows empty categories in the tree, and plain parents as closed rows', async () => {
     stubFetch({
       tags: [
         {
@@ -423,10 +467,13 @@ describe('TagPage', () => {
     });
     render(TagPage, { debounceMs: 1 });
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'EmptyCat' })));
-    // PlainParent is not a category, so it does not become a category heading; both tags stay in Uncategorized.
-    expect(screen.queryByRole('heading', { name: 'PlainParent' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'PlainParent' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'PlainParent' })));
+    await fireEvent.input(screen.getByLabelText('Category'), { target: { value: '/' } });
+    const tree = within(screen.getByLabelText('Tag tree'));
+    expect(tree.getByRole('button', { name: 'EmptyCat' })).toBeInTheDocument();
+    // A plain parent is closed by default; a category is open by default.
+    expect(screen.queryByRole('button', { name: 'ChildOfPlain' })).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand PlainParent' }));
     expect(screen.getByRole('button', { name: 'ChildOfPlain' })).toBeInTheDocument();
   });
 

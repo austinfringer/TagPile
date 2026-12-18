@@ -92,7 +92,13 @@ export function upsertTagDetail(
     tagsById.set(tagId, {
       tagId,
       name,
-      color: detail.tag.color !== undefined ? detail.tag.color : (existing?.color ?? null),
+      color:
+        detail.effectiveColor !== undefined
+          ? detail.effectiveColor
+          : detail.tag.color !== undefined
+            ? detail.tag.color
+            : (existing?.color ?? null),
+      colorInherited: detail.tag.color === null,
       isCategory:
         detail.tag.is_category !== undefined
           ? detail.tag.is_category === 1

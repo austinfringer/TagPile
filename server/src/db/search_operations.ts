@@ -1,5 +1,6 @@
 import type { Db } from './index.ts';
 import { inClause } from './library_operations.ts';
+import { resolveTagColors } from './tag_colors.ts';
 
 /** Thrown when a query string does not parse (see docs/tags.md for the query language). */
 export class SearchSyntaxError extends Error {
@@ -742,6 +743,53 @@ export function search(
   return { total, fileIds: rows.map((r) => r.file_id) };
 }
 
+/** Tag id to the number of files with that tag (direct instances only), for tags of the library. */
+export type TagCounts = Record<number, number>;
+
+/** Counts the tags on the files that match `query` and have a location in `libraryId`.
+ *  The sort commands of the query do not matter. Invalid queries throw SearchSyntaxError. */
+export function tagCountsForQuery(db: Db, query: string, libraryId: number): TagCounts {
+  const compiled = compileSearch(db, query, libraryId);
+  //The subquery compiles to an uncorrelated IN list: it runs one time, not once per row.
+  const files =
+    compiled.where === null
+      ? { sql: 'SELECT file_id FROM locations WHERE library_id = ?', params: [libraryId] }
+      : {
+          sql: `SELECT files.file_id FROM files
+            WHERE EXISTS (SELECT 1 FROM locations vl
+              WHERE vl.file_id = files.file_id AND vl.library_id = ?)
+            AND ${compiled.where.sql}`,
+          params: [libraryId, ...compiled.where.params],
+        };
+  const rows = db
+    .prepare(
+      `SELECT r.tag_id AS tagId, COUNT(*) AS count FROM file_tag_relationships r
+       JOIN tags t ON t.tag_id = r.tag_id AND t.library_id = ?
+       WHERE r.file_id IN (${files.sql})
+       GROUP BY r.tag_id`,
+    )
+    .all(libraryId, ...files.params) as { tagId: number; count: number }[];
+  return Object.fromEntries(rows.map((row) => [row.tagId, row.count]));
+}
+
+/** Counts the tags of the library on `fileIds`. The caller checks that the files are in the library. */
+export function tagCountsForFiles(
+  db: Db,
+  fileIds: readonly number[],
+  libraryId: number,
+): TagCounts {
+  if (fileIds.length === 0) return {};
+  const rows = db
+    .prepare(
+      `SELECT r.tag_id AS tagId, COUNT(*) AS count FROM file_tag_relationships r
+       JOIN tags t ON t.tag_id = r.tag_id AND t.library_id = ?
+       WHERE r.file_id IN (SELECT value FROM json_each(?))
+       GROUP BY r.tag_id`,
+    )
+    .all(libraryId, JSON.stringify([...new Set(fileIds)])) as { tagId: number; count: number }[];
+  return Object.fromEntries(rows.map((row) => [row.tagId, row.count]));
+}
+
 //Autocomplete. A separate, lenient tokenizer keeps character positions and reads an open
 //quote as a partial quoted word, so a half-typed query never throws. parseQuery keeps the
 //strict tokenizer.
@@ -857,7 +905,7 @@ function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] |
     params.push(...underParams, SEGMENT_UNSAFE_GLOB);
   }
   params.push(limit);
-  return ctx.db
+  const rows = ctx.db
     .prepare(
       `SELECT r.tag_id, r.text, r.file_count, r.color,
          (SELECT pa.text FROM tag_tag_values v
@@ -879,6 +927,13 @@ function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] |
        LIMIT ?`,
     )
     .all(...params) as TagRow[];
+  const colors = resolveTagColors(
+    ctx.db,
+    rows.filter((row) => row.color === null).map((row) => row.tag_id),
+  );
+  return rows.map((row) =>
+    row.color === null ? { ...row, color: colors.get(row.tag_id) ?? null } : row,
+  );
 }
 
 const tagCompletion = (row: TagRow, text: string): Completion => ({

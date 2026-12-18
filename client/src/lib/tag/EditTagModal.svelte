@@ -92,6 +92,8 @@
   let loadError = $state<string | null>(null);
 
   let colorDraft = $state(DEFAULT_TAG_COLOR);
+  /** True when the tag has no color of its own and shows the color of its parent chain. */
+  let inheritColor = $state(false);
   let isCategory = $state(false);
   let settingsBusy = $state(false);
   let settingsError = $state<string | null>(null);
@@ -236,7 +238,8 @@
 
   function applyDetail(detail: TagDetail) {
     upsertTagDetail(detail, resolvedLibraryId);
-    colorDraft = detail.tag.color ?? DEFAULT_TAG_COLOR;
+    inheritColor = detail.tag.color === null;
+    colorDraft = detail.tag.color ?? detail.effectiveColor ?? DEFAULT_TAG_COLOR;
     isCategory = detail.tag.is_category === 1;
     aliasRows = detail.aliases.map(toAliasRow);
     relationships = detail.instances.map(toRelationship);
@@ -279,9 +282,11 @@
 
   // ---- Tag settings (color & category) --------------------------------------
 
-  async function saveColor(nextColor: string) {
+  /** Saves a color of the tag's own, or null to inherit the color of the parent chain. */
+  async function saveColor(nextColor: string | null) {
     if (settingsBusy) return;
-    colorDraft = nextColor;
+    if (nextColor !== null) colorDraft = nextColor;
+    inheritColor = nextColor === null;
     settingsBusy = true;
     settingsError = null;
     try {
@@ -757,6 +762,17 @@
                 />
                 <span class="color-value">{colorDraft}</span>
               </span>
+            </label>
+
+            <label class="checkbox-label" title="Use the color of the parent tag">
+              <input
+                type="checkbox"
+                aria-label="Inherit color"
+                checked={inheritColor}
+                disabled={settingsBusy}
+                onchange={(e) => void saveColor(e.currentTarget.checked ? null : colorDraft)}
+              />
+              <span>Inherit from parent</span>
             </label>
 
             <label class="checkbox-label">

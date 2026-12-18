@@ -343,4 +343,13 @@ export const migrations: Migration[] = [
       CREATE INDEX idx_locations_library_file ON locations (library_id, file_id);
     `,
   },
+  {
+    name: '0005_inherited_tag_colors',
+    sql: `
+      -- A tag with a NULL color now inherits the color of its parent chain. Before this
+      -- change, Quick tag gave every new tag the color #2563eb. Clear that default, so
+      -- these tags inherit. A color that a user chose stays.
+      UPDATE tags SET color = NULL WHERE lower(trim(color)) = '#2563eb';
+    `,
+  },
 ];

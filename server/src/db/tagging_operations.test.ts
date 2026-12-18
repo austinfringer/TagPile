@@ -1211,6 +1211,7 @@ describe('tagging_operations', () => {
           tagId: luigi,
           name: 'luigi',
           color: null,
+          colorInherited: true,
           isCategory: false,
           fileCount: 2,
           parentName: null,

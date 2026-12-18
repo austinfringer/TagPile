@@ -4,6 +4,17 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- One tag browser for the Browse, Tag, and Manage tags pages. A category path box above the search narrows the list to a category and its descendants; type `/` to step into a child category, or `/` alone for the full tree. The search looks in the category. Tags with children fold open and closed, and categories show as headings.
+- With no category and no search, the browser ranks the most used tags: in the selection, folder, or search results on the Browse and Tag pages, and in the library on the Manage tags page.
+- Each tag shows its total file count and, in parentheses, its count in the current selection or view (`POST /tag-counts`).
+- Tag colors cascade: a tag with no color of its own shows the color of its parent, up the parent chain. A change to a parent color shows on all inheriting tags. The Edit tag dialog has an "Inherit from parent" option, and Quick tag under a parent inherits by default.
+
+### Changed
+
+- Migration `0005_inherited_tag_colors` clears the old Quick tag default color (`#2563eb`) so that those tags inherit. Other colors stay.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
