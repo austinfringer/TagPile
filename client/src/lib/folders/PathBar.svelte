@@ -2,6 +2,8 @@
   import { tick } from 'svelte';
   import { completeFolders } from '../api';
   import Icon from '../Icon.svelte';
+  import SuggestionList from '../suggest/SuggestionList.svelte';
+  import { handleSuggestionKey, optionId } from '../suggest/keys';
   import { applyCompletion, crumbs, normalizeTypedPath, splitForCompletion } from './path';
 
   let {
@@ -28,6 +30,8 @@
   /** True after the user typed: the opened bar shows no list until then. */
   let touched = false;
   let input = $state<HTMLInputElement | null>(null);
+  const uid = $props.id();
+  const listId = `path-suggestions-${uid}`;
 
   const parts = $derived(crumbs(path, rootLabel));
   const open = $derived(editing && names.length > 0);
@@ -87,22 +91,23 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    // Escape leaves the edit, also with the list open.
     if (event.key === 'Escape') {
       event.preventDefault();
       cancel();
-    } else if (event.key === 'ArrowDown' && open) {
+      return;
+    }
+    const used = handleSuggestionKey(event, {
+      count: open ? names.length : 0,
+      active,
+      setActive: (i) => (active = i),
+      pick: (i) => accept(names[i]!),
+      dismiss: cancel,
+    });
+    // Enter with no highlighted name goes to the typed path.
+    if (!used && event.key === 'Enter') {
       event.preventDefault();
-      active = (active + 1) % names.length;
-    } else if (event.key === 'ArrowUp' && open) {
-      event.preventDefault();
-      active = (active - 1 + names.length) % names.length;
-    } else if (event.key === 'Tab' && open) {
-      event.preventDefault();
-      accept(names[active < 0 ? 0 : active]!);
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      if (open && active >= 0) accept(names[active]!);
-      else submit();
+      submit();
     }
   }
 
@@ -119,8 +124,8 @@
       role="combobox"
       aria-autocomplete="list"
       aria-expanded={open}
-      aria-controls="path-suggestions"
-      aria-activedescendant={open && active >= 0 ? `path-suggestion-${active}` : undefined}
+      aria-controls={listId}
+      aria-activedescendant={open && active >= 0 ? optionId(listId, active) : undefined}
       spellcheck="false"
       bind:value={text}
       oninput={() => (touched = true)}
@@ -128,28 +133,20 @@
       onblur={cancel}
     />
     {#if open}
-      <ul class="suggestions" role="listbox" id="path-suggestions" aria-label="Folder suggestions">
-        {#each names as name, i (name)}
-          <li
-            role="option"
-            id={`path-suggestion-${i}`}
-            aria-selected={i === active}
-            class:active={i === active}
-          >
-            <button
-              type="button"
-              tabindex="-1"
-              onmousemove={() => (active = i)}
-              onmousedown={(event) => {
-                event.preventDefault();
-                accept(name);
-              }}
-            >
-              <span class="text">{name}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
+      <SuggestionList
+        id={listId}
+        items={names}
+        key={(name) => name}
+        {active}
+        ariaLabel="Folder suggestions"
+        onActivate={(i) => (active = i)}
+        onPick={(name) => accept(name)}
+      >
+        {#snippet row(name)}
+          <Icon name="folder" size={12} />
+          <span class="text">{name}</span>
+        {/snippet}
+      </SuggestionList>
     {/if}
   </div>
 {:else}
@@ -253,45 +250,5 @@
 
   .edit {
     color: $color-text-dim;
-  }
-
-  .suggestions {
-    position: absolute;
-    z-index: 100;
-    top: calc(100% + 4px);
-    right: 0;
-    left: 0;
-    max-height: 260px;
-    margin: 0;
-    padding: 4px;
-    overflow-y: auto;
-    list-style: none;
-    background: $color-panel-bg;
-    border: 0;
-    border-radius: 2px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 50%);
-
-    li button {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      text-align: left;
-      background: none;
-      border: 0;
-      cursor: pointer;
-    }
-
-    li.active button {
-      background: $color-chip-bg;
-    }
-
-    .text {
-      font-weight: 600;
-    }
   }
 </style>

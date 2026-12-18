@@ -758,6 +758,8 @@ export type Completion = {
   parent?: string | null;
   /** The tag's primary alias, set when the match came through a secondary alias. */
   primary?: string;
+  /** The tag's color, when it has one. */
+  color?: string;
 };
 
 export type AutocompleteResult = { from: number; to: number; completions: Completion[] };
@@ -835,6 +837,7 @@ type TagRow = {
   tag_id: number;
   text: string;
   file_count: number;
+  color: string | null;
   parent: string | null;
   primary_alias: string | null;
 };
@@ -856,7 +859,7 @@ function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] |
   params.push(limit);
   return ctx.db
     .prepare(
-      `SELECT r.tag_id, r.text, r.file_count,
+      `SELECT r.tag_id, r.text, r.file_count, r.color,
          (SELECT pa.text FROM tag_tag_values v
           JOIN tag_tag_value_parent pp ON pp.value_id = v.value_id
           JOIN aliases pa ON pa.tag_id = v.tag_id AND pa.is_primary = 1
@@ -865,7 +868,7 @@ function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] |
          (SELECT ma.text FROM aliases ma
           WHERE ma.tag_id = r.tag_id AND ma.library_id = ? AND ma.is_primary = 1) AS primary_alias
        FROM (
-         SELECT a.tag_id, a.text, t.file_count,
+         SELECT a.tag_id, a.text, t.file_count, t.color,
            ROW_NUMBER() OVER (PARTITION BY a.tag_id ORDER BY a.is_primary DESC, a.text) AS rn
          FROM aliases a JOIN tags t ON t.tag_id = a.tag_id
          WHERE a.library_id = ? AND t.library_id = a.library_id
@@ -884,6 +887,7 @@ const tagCompletion = (row: TagRow, text: string): Completion => ({
   tagId: row.tag_id,
   fileCount: row.file_count,
   parent: row.parent,
+  ...(row.color !== null ? { color: row.color } : {}),
   ...(row.primary_alias !== null && row.primary_alias !== row.text
     ? { primary: row.primary_alias }
     : {}),

@@ -1291,16 +1291,19 @@ type tagListRow = {
   isCategory: number;
   fileCount: number;
   parentName: string | null;
+  matchedAlias?: string | null;
 };
 
 /** Lists the tags of the library, most used first. `q` keeps tags that have an alias
- *  starting with `q` (case-insensitive) and puts the closest match (shortest alias) first. `parentName` is the name of the primary parent,
- *  else of any parent, for telling tags with the same name apart. */
+ *  starting with `q` (case-insensitive) and puts the closest match (shortest alias) first.
+ *  When that shortest matching alias is not the primary alias, it is in `matchedAlias`.
+ *  `parentName` is the name of the primary parent, else of any parent, for telling tags
+ *  with the same name apart. */
 export function listTags(
   db: Db,
   libraryId: number,
   { q, limit, offset }: { q?: string; limit: number; offset: number },
-): { total: number; tags: TagListItem[] } {
+): { total: number; tags: (TagListItem & { matchedAlias?: string })[] } {
   const prefix = q?.trim() ? `${escapeLike(q.trim())}%` : null;
   const where = `t.library_id = ?${
     prefix === null
@@ -1319,19 +1322,29 @@ export function listTags(
           JOIN tag_tag_value_parent p ON p.value_id = v.value_id
           JOIN aliases a ON a.tag_id = v.tag_id AND a.is_primary = 1
           WHERE v.subject_tag_id = t.tag_id AND v.kind = 'parent'
-          ORDER BY p.is_primary DESC, v.value_id LIMIT 1) AS parentName
+          ORDER BY p.is_primary DESC, v.value_id LIMIT 1) AS parentName${
+            prefix === null
+              ? ''
+              : `,
+         (SELECT m.text FROM aliases m WHERE m.tag_id = t.tag_id AND m.text LIKE ? ESCAPE '\\'
+          ORDER BY LENGTH(m.text), m.is_primary DESC, m.text LIMIT 1) AS matchedAlias`
+          }
        FROM tags t
        LEFT JOIN aliases pa ON pa.tag_id = t.tag_id AND pa.is_primary = 1
        WHERE ${where}
-       ORDER BY ${
-         prefix === null
-           ? ''
-           : `(SELECT MIN(LENGTH(m.text)) FROM aliases m WHERE m.tag_id = t.tag_id AND m.text LIKE ? ESCAPE '\\'),`
-       } t.file_count DESC, pa.text COLLATE NOCASE, t.tag_id
+       ORDER BY ${prefix === null ? '' : 'LENGTH(matchedAlias),'} t.file_count DESC,
+         pa.text COLLATE NOCASE, t.tag_id
        LIMIT ? OFFSET ?`,
     )
-    .all(...params, ...(prefix === null ? [] : [prefix]), limit, offset) as tagListRow[];
-  return { total, tags: rows.map((row) => ({ ...row, isCategory: row.isCategory === 1 })) };
+    .all(...(prefix === null ? [] : [prefix]), ...params, limit, offset) as tagListRow[];
+  return {
+    total,
+    tags: rows.map(({ matchedAlias, ...row }) => ({
+      ...row,
+      isCategory: row.isCategory === 1,
+      ...(matchedAlias && matchedAlias !== row.name ? { matchedAlias } : {}),
+    })),
+  };
 }
 
 export type TagGraphNode = TagListItem & { aliases: string[] };

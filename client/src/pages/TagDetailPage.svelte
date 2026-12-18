@@ -1,12 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import Button from '../lib/Button.svelte';
   import TagChip from '../lib/TagChip.svelte';
   import {
     addAlias,
     addTagValue,
-    autocompleteQuery,
     deleteAlias,
     deleteTag,
     deleteTagValue,
@@ -37,6 +35,9 @@
   import { tagStore, upsertTag, upsertTagDetail } from '../lib/tagStore.svelte';
   import { DEFAULT_TAG_COLOR } from '../lib/tagColors';
   import TagAutocompleteInput, { type SelectedTag } from '../lib/tag/TagAutocompleteInput.svelte';
+  import SuggestionList from '../lib/suggest/SuggestionList.svelte';
+  import TagSuggestionRow from '../lib/suggest/TagSuggestionRow.svelte';
+  import { handleSuggestionKey } from '../lib/suggest/keys';
   import {
     applyWikiLinkCompletion,
     buildWikiTagLookup,
@@ -137,6 +138,8 @@
   let wikiDismissedQuery = $state<string | null>(null);
   /** Dropdown anchor in px, relative to the editor wrap; null falls back to the bottom. */
   let wikiAnchor = $state<{ top: number; left: number } | null>(null);
+  const uid = $props.id();
+  const wikiListId = `wiki-suggestions-${uid}`;
 
   // ---- Hierarchy sidebar state ----------------------------------------------
 
@@ -409,30 +412,18 @@
     const q = link.query.trim();
     const timer = setTimeout(() => {
       const reqId = ++wikiSuggestRequest;
-      Promise.all([
-        listTags(lib, q, { limit: 10 }),
-        q ? autocompleteQuery(lib, q, 10).catch(() => null) : Promise.resolve(null),
-      ])
-        .then(([tagRes, autoRes]) => {
+      listTags(lib, q, { limit: 10 })
+        .then((res) => {
           if (reqId !== wikiSuggestRequest) return;
-
-          const matchedAliasByTagId = new SvelteMap<number, string>();
-          for (const comp of autoRes?.completions ?? []) {
-            if (comp.kind === 'tag' && comp.tagId !== undefined) {
-              const unquoted = comp.text.replace(/^"(.*)"$/, '$1').replace(/\\(["\\])/g, '$1');
-              matchedAliasByTagId.set(comp.tagId, unquoted);
-            }
-          }
-
-          const items: WikiTagSuggestion[] = tagRes.tags.map((t) => ({
+          // Link with the alias that the user typed, which can be a secondary alias.
+          wikiSuggestions = res.tags.map((t) => ({
             tagId: t.tagId,
-            aliasText: matchedAliasByTagId.get(t.tagId) ?? t.name,
+            aliasText: t.matchedAlias ?? t.name,
             primaryName: t.name,
             color: t.color,
             parentName: t.parentName,
             fileCount: t.fileCount,
           }));
-          wikiSuggestions = items;
           wikiActiveIndex = 0;
         })
         .catch(() => {
@@ -532,21 +523,16 @@
   }
 
   function onWikiKeydown(event: KeyboardEvent) {
-    if (!wikiAutocompleteOpen) return;
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      wikiActiveIndex = (wikiActiveIndex + 1) % wikiSuggestions.length;
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      wikiActiveIndex = (wikiActiveIndex - 1 + wikiSuggestions.length) % wikiSuggestions.length;
-    } else if (event.key === 'Enter' || event.key === 'Tab') {
-      event.preventDefault();
-      pickWikiSuggestion(wikiSuggestions[wikiActiveIndex]!);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      wikiDismissedQuery = activeWikiLink?.query ?? null;
-      wikiSuggestions = [];
-    }
+    handleSuggestionKey(event, {
+      count: wikiAutocompleteOpen ? wikiSuggestions.length : 0,
+      active: wikiActiveIndex,
+      setActive: (i) => (wikiActiveIndex = i),
+      pick: (i) => pickWikiSuggestion(wikiSuggestions[i]!),
+      dismiss: () => {
+        wikiDismissedQuery = activeWikiLink?.query ?? null;
+        wikiSuggestions = [];
+      },
+    });
   }
 
   // ---- Tag settings (color & category) --------------------------------------
@@ -1152,43 +1138,28 @@
                 onscroll={positionWikiSuggestions}></textarea>
 
               {#if wikiAutocompleteOpen}
-                <ul
-                  class="wiki-suggestions"
-                  role="listbox"
-                  aria-label="Wiki tag suggestions"
-                  style:top={wikiAnchor ? `${wikiAnchor.top}px` : undefined}
-                  style:left={wikiAnchor ? `${wikiAnchor.left}px` : undefined}
+                <SuggestionList
+                  id={wikiListId}
+                  items={wikiSuggestions}
+                  key={(suggestion) => suggestion.tagId}
+                  active={wikiActiveIndex}
+                  ariaLabel="Wiki tag suggestions"
+                  maxHeight={220}
+                  width={WIKI_SUGGESTION_WIDTH}
+                  anchor={wikiAnchor}
+                  onActivate={(i) => (wikiActiveIndex = i)}
+                  onPick={pickWikiSuggestion}
                 >
-                  {#each wikiSuggestions as suggestion, i (suggestion.tagId)}
-                    <li
-                      role="option"
-                      aria-selected={i === wikiActiveIndex}
-                      class:active={i === wikiActiveIndex}
-                    >
-                      <button
-                        type="button"
-                        tabindex="-1"
-                        onmousemove={() => (wikiActiveIndex = i)}
-                        onmousedown={(event) => {
-                          event.preventDefault();
-                          pickWikiSuggestion(suggestion);
-                        }}
-                      >
-                        <TagChip name={suggestion.aliasText} color={suggestion.color} />
-                        {#if suggestion.aliasText !== suggestion.primaryName}
-                          <span class="meta">→ {suggestion.primaryName}</span>
-                        {/if}
-                        {#if suggestion.parentName}
-                          <span class="meta">({suggestion.parentName})</span>
-                        {/if}
-                        <span class="count">
-                          {suggestion.fileCount}
-                          {suggestion.fileCount === 1 ? 'file' : 'files'}
-                        </span>
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
+                  {#snippet row(suggestion)}
+                    <TagSuggestionRow
+                      name={suggestion.primaryName}
+                      color={suggestion.color}
+                      alias={suggestion.aliasText}
+                      parentName={suggestion.parentName}
+                      fileCount={suggestion.fileCount}
+                    />
+                  {/snippet}
+                </SuggestionList>
               {/if}
             </div>
 
@@ -1811,55 +1782,6 @@
 
     &:focus {
       outline: none;
-    }
-  }
-
-  .wiki-suggestions {
-    position: absolute;
-    z-index: 160;
-    // Fallback when the caret cannot be measured: inline top/left override this.
-    top: calc(100% + 4px);
-    left: 0;
-    width: 320px;
-    max-width: 100%;
-    max-height: 220px;
-    margin: 0;
-    padding: 4px;
-    overflow-y: auto;
-    list-style: none;
-    background: $color-panel-bg;
-    border: 0;
-    border-radius: 2px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 50%);
-
-    li button {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 8px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      text-align: left;
-      background: none;
-      border: 0;
-      border-radius: 2px;
-      cursor: pointer;
-    }
-
-    li.active button {
-      background: $color-chip-bg;
-    }
-
-    .meta {
-      color: $color-text-dim;
-    }
-
-    .count {
-      margin-left: auto;
-      color: $color-text-dim;
-      white-space: nowrap;
     }
   }
 

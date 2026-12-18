@@ -1214,8 +1214,18 @@ describe('tagging_operations', () => {
           isCategory: false,
           fileCount: 2,
           parentName: null,
+          matchedAlias: 'green_mario',
         },
       ]);
+    });
+
+    it('names the matched alias when it is not the primary alias', () => {
+      const green = tagOps.listTags(db, libraryId, { q: 'gre', limit: 10, offset: 0 });
+      expect(green.tags[0]?.matchedAlias).toBe('green_mario');
+      const primary = tagOps.listTags(db, libraryId, { q: 'lu', limit: 10, offset: 0 });
+      expect(primary.tags[0]).not.toHaveProperty('matchedAlias');
+      const all = tagOps.listTags(db, libraryId, { limit: 10, offset: 0 });
+      expect(all.tags.every((t) => !('matchedAlias' in t))).toBe(true);
     });
 
     it('escapes LIKE wildcards', () => {

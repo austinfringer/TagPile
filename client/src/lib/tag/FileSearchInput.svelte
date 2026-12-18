@@ -1,6 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
+  import SuggestionList from '../suggest/SuggestionList.svelte';
+  import TagSuggestionRow from '../suggest/TagSuggestionRow.svelte';
+  import { handleSuggestionKey, optionId } from '../suggest/keys';
   import { autocompleteQuery, type AutocompleteResult, type Completion } from '../api';
 
   let {
@@ -23,7 +26,8 @@
   let typed = '';
 
   let input = $state<HTMLInputElement | null>(null);
-  let list = $state<HTMLUListElement | null>(null);
+  const uid = $props.id();
+  const listId = `file-search-${uid}`;
 
   const completions = $derived(result?.completions ?? []);
   const open = $derived(completions.length > 0);
@@ -52,12 +56,6 @@
     return () => clearTimeout(timer);
   });
 
-  // Keep the active row visible while arrowing through the list.
-  $effect(() => {
-    const i = active;
-    if (open) list?.children[i]?.scrollIntoView?.({ block: 'nearest' });
-  });
-
   /** Replaces the current identifier (the from/to span) with the picked completion. */
   function apply(completion: Completion) {
     const res = result;
@@ -72,22 +70,20 @@
     });
   }
 
+  /** A completion as the user reads it: without the quotes that the query needs. */
+  const unquote = (text: string) => text.replace(/^"(.*)"$/s, '$1').replace(/\\(["\\])/g, '$1');
+
   function onKeydown(event: KeyboardEvent) {
-    if (!open) return;
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      active = (active + 1) % completions.length;
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      active = (active - 1 + completions.length) % completions.length;
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      apply(completions[active]!);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      dismissed = value;
-      result = null;
-    }
+    handleSuggestionKey(event, {
+      count: open ? completions.length : 0,
+      active,
+      setActive: (i) => (active = i),
+      pick: (i) => apply(completions[i]!),
+      dismiss: () => {
+        dismissed = value;
+        result = null;
+      },
+    });
   }
 </script>
 
@@ -101,8 +97,8 @@
     role="combobox"
     aria-autocomplete="list"
     aria-expanded={open}
-    aria-controls="file-search-suggestions"
-    aria-activedescendant={open ? `file-search-suggestion-${active}` : undefined}
+    aria-controls={listId}
+    aria-activedescendant={open ? optionId(listId, active) : undefined}
     spellcheck="false"
     bind:value
     oninput={(event) => (typed = event.currentTarget.value)}
@@ -111,44 +107,30 @@
     onblur={() => (result = null)}
   />
   {#if open}
-    <ul
-      bind:this={list}
-      class="suggestions"
-      role="listbox"
-      id="file-search-suggestions"
-      aria-label="Search suggestions"
+    <SuggestionList
+      id={listId}
+      items={completions}
+      key={(c) => `${c.kind}:${c.text}`}
+      {active}
+      ariaLabel="Search suggestions"
+      onActivate={(i) => (active = i)}
+      onPick={(c) => apply(c)}
     >
-      {#each completions as completion, i (completion.text)}
-        <li
-          role="option"
-          id={`file-search-suggestion-${i}`}
-          aria-selected={i === active}
-          class:active={i === active}
-        >
-          <button
-            type="button"
-            tabindex="-1"
-            onmousemove={() => (active = i)}
-            onmousedown={(event) => {
-              event.preventDefault();
-              apply(completion);
-            }}
-          >
-            <span class="text">{completion.text}</span>
-            {#if completion.kind === 'tag'}
-              {#if completion.primary}<span class="meta">→ {completion.primary}</span>{/if}
-              {#if completion.parent}<span class="meta">({completion.parent})</span>{/if}
-              <span class="count">
-                {completion.fileCount ?? 0}
-                {completion.fileCount === 1 ? 'file' : 'files'}
-              </span>
-            {:else}
-              <span class="meta">{completion.kind}</span>
-            {/if}
-          </button>
-        </li>
-      {/each}
-    </ul>
+      {#snippet row(completion)}
+        {#if completion.kind === 'tag'}
+          <TagSuggestionRow
+            name={completion.primary ?? unquote(completion.text)}
+            color={completion.color ?? null}
+            alias={completion.primary ? unquote(completion.text) : null}
+            parentName={completion.parent}
+            fileCount={completion.fileCount ?? 0}
+          />
+        {:else}
+          <span class="text">{completion.text}</span>
+          <span class="meta">{completion.kind}</span>
+        {/if}
+      {/snippet}
+    </SuggestionList>
   {/if}
 </div>
 
@@ -185,56 +167,6 @@
 
     &:focus-within {
       background: $color-border;
-    }
-  }
-
-  .suggestions {
-    position: absolute;
-    z-index: 100;
-    top: calc(100% + 4px);
-    right: 0;
-    left: 0;
-    max-height: 260px;
-    margin: 0;
-    padding: 4px;
-    overflow-y: auto;
-    list-style: none;
-    background: $color-panel-bg;
-    border: 0;
-    border-radius: 2px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 50%);
-
-    li button {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      text-align: left;
-      background: none;
-      border: 0;
-      cursor: pointer;
-    }
-
-    li.active button {
-      background: $color-chip-bg;
-    }
-
-    .text {
-      font-weight: 600;
-    }
-
-    .meta {
-      color: $color-text-dim;
-    }
-
-    .count {
-      margin-left: auto;
-      color: $color-text-dim;
-      white-space: nowrap;
     }
   }
 </style>

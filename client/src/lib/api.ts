@@ -588,6 +588,8 @@ export interface Completion {
   parent?: string | null;
   /** The tag's primary alias when the match came through a secondary alias. */
   primary?: string;
+  /** The tag's color, when it has one. */
+  color?: string;
 }
 
 export interface AutocompleteResult {
@@ -913,6 +915,8 @@ export interface TagSummary {
   isCategory: boolean;
   fileCount: number;
   parentName: string | null;
+  /** From a `q` search: the matched alias, when it is not the primary alias. */
+  matchedAlias?: string;
 }
 
 export interface TagListResult {

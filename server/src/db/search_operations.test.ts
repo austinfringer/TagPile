@@ -501,6 +501,13 @@ describe('search_operations', () => {
         ]);
       });
 
+      it('carries the tag color when the tag has one', () => {
+        tagOps.updateTag(db, car, libraryId, { color: '#ff0000' });
+        const byId = new Map(complete('ca').completions.map((c) => [c.tagId, c]));
+        expect(byId.get(car)?.color).toBe('#ff0000');
+        expect(byId.get(cat)).not.toHaveProperty('color');
+      });
+
       it('matches case-insensitively and on any alias, one completion per tag', () => {
         tagOps.addAlias(db, carrot, 'Karotte', libraryId);
         tagOps.addAlias(db, carrot, 'carota', libraryId);

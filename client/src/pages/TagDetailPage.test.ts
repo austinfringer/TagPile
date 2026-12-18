@@ -115,23 +115,12 @@ function createStubState() {
       const filtered = q
         ? TAGS.filter(
             (t) => t.name.toLowerCase().startsWith(q) || (t.tagId === 7 && 'dusk'.startsWith(q)),
+          ).map((t) =>
+            // The server names a matched secondary alias.
+            !t.name.toLowerCase().startsWith(q) ? { ...t, matchedAlias: 'dusk' } : t,
           )
         : TAGS;
       return json({ total: filtered.length, tags: filtered });
-    }
-    if (url.startsWith('/api/libraries/3/autocomplete') && !init) {
-      const parsed = new URL(url, 'http://localhost');
-      const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
-      if ('dusk'.startsWith(q)) {
-        return json({
-          from: 0,
-          to: q.length,
-          completions: [
-            { text: 'dusk', kind: 'tag', tagId: 7, fileCount: 1, primary: 'Moody', parent: null },
-          ],
-        });
-      }
-      return json({ from: 0, to: q.length, completions: [] });
     }
     if (url === '/api/libraries/3/tags/6' && !init) {
       return json({ tag: currentDetail() });
@@ -277,8 +266,9 @@ describe('TagDetailPage', () => {
       expect(screen.getByRole('listbox', { name: 'Wiki tag suggestions' })).toBeInTheDocument(),
     );
     const listbox = screen.getByRole('listbox', { name: 'Wiki tag suggestions' });
-    expect(within(listbox).getByText('dusk')).toBeInTheDocument();
-    expect(within(listbox).getByText('→ Moody')).toBeInTheDocument();
+    // The row shows the primary alias and the alias that matched.
+    expect(within(listbox).getByText('Moody')).toBeInTheDocument();
+    expect(within(listbox).getByText('alias “dusk”')).toBeInTheDocument();
 
     // The list is anchored at the caret's line with inline top/left, not the textarea bottom.
     await waitFor(() => {
@@ -287,7 +277,8 @@ describe('TagDetailPage', () => {
       expect(listbox.style.left).toMatch(/^\d+(\.\d+)?px$/);
     });
 
-    await fireEvent.mouseDown(within(listbox).getByText('dusk'));
+    // Tab picks the highlighted suggestion and links with the typed alias.
+    await fireEvent.keyDown(textarea, { key: 'Tab' });
     expect(textarea.value).toBe('Linked to [[7|dusk]]');
 
     await fireEvent.click(screen.getByRole('button', { name: 'Save Wiki' }));

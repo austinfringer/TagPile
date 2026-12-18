@@ -2,7 +2,11 @@
   import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import TagChip from '../TagChip.svelte';
-  import { listTags, type TagSummary } from '../api';
+  import SuggestionList from '../suggest/SuggestionList.svelte';
+  import TagSuggestionRow from '../suggest/TagSuggestionRow.svelte';
+  import { handleSuggestionKey, optionId } from '../suggest/keys';
+  import { createTag, listTags, type TagSummary } from '../api';
+  import { showToast } from '../toast.svelte';
 
   export interface SelectedTag {
     tagId: number;
@@ -10,11 +14,14 @@
     color: string | null;
   }
 
+  type Row = { kind: 'tag'; tag: TagSummary } | { kind: 'create'; text: string };
+
   let {
     libraryId,
     selected = $bindable<SelectedTag | null>(null),
     excludeTagId,
     disabled = false,
+    allowCreate = true,
     debounceMs = 150,
     placeholder = 'Search tags',
     ariaLabel = 'Tag value',
@@ -25,6 +32,9 @@
     selected?: SelectedTag | null;
     excludeTagId?: number;
     disabled?: boolean;
+    /** Offer a "Create" row when no tag has the typed text as an alias. The new tag gets
+     *  the server defaults and is then picked like any other tag. */
+    allowCreate?: boolean;
     debounceMs?: number;
     placeholder?: string;
     ariaLabel?: string;
@@ -34,34 +44,52 @@
 
   let query = $state('');
   let suggestions = $state<TagSummary[]>([]);
+  /** The text the Create row offers, or null for no Create row. */
+  let createText = $state<string | null>(null);
+  let creating = $state(false);
   let active = $state(0);
   let dismissed = $state('');
   let input = $state<HTMLInputElement | null>(null);
-  let list = $state<HTMLUListElement | null>(null);
+  const uid = $props.id();
+  const listId = `tag-autocomplete-${uid}`;
 
-  const open = $derived(selected === null && suggestions.length > 0);
+  const rows = $derived<Row[]>([
+    ...suggestions.map((tag): Row => ({ kind: 'tag', tag })),
+    ...(createText === null ? [] : [{ kind: 'create', text: createText } as Row]),
+  ]);
+  const open = $derived(selected === null && rows.length > 0);
 
   let request = 0;
+
+  function clearSuggestions() {
+    suggestions = [];
+    createText = null;
+  }
 
   $effect(() => {
     const lib = libraryId;
     const draft = query;
     const currentSelected = selected;
     const excluded = excludeTagId;
+    const canCreate = allowCreate;
     const timer = setTimeout(() => {
       const trimmed = draft.trim();
       if (lib === null || currentSelected !== null || !trimmed || draft === dismissed) {
-        suggestions = [];
+        clearSuggestions();
         return;
       }
       const id = ++request;
       listTags(lib, trimmed, { limit: 10 })
         .then((res) => {
           if (id !== request || query !== draft || selected !== null) return;
-          const allowed = res.tags.filter((tag) => tag.tagId !== excluded);
           const lower = trimmed.toLowerCase();
-          const byName = allowed.filter((tag) => tag.name.toLowerCase().includes(lower));
-          suggestions = byName.length > 0 ? byName : allowed;
+          // The server ranks the shortest matching alias first, so an exact match is in the
+          // list when it exists. An excluded tag still counts: its alias is taken.
+          const exact = res.tags.some(
+            (tag) => tag.name.toLowerCase() === lower || tag.matchedAlias?.toLowerCase() === lower,
+          );
+          suggestions = res.tags.filter((tag) => tag.tagId !== excluded);
+          createText = canCreate && !exact ? trimmed : null;
           active = 0;
         })
         .catch(() => {
@@ -71,18 +99,31 @@
     return () => clearTimeout(timer);
   });
 
-  $effect(() => {
-    const i = active;
-    if (open) list?.children[i]?.scrollIntoView?.({ block: 'nearest' });
-  });
-
-  function pick(tag: TagSummary) {
-    const chosen: SelectedTag = { tagId: tag.tagId, name: tag.name, color: tag.color };
+  function choose(chosen: SelectedTag) {
     selected = chosen;
     query = '';
     dismissed = '';
-    suggestions = [];
+    clearSuggestions();
     void onSelect?.(chosen);
+  }
+
+  async function create(text: string) {
+    if (creating || libraryId === null) return;
+    creating = true;
+    try {
+      const detail = await createTag(libraryId, { alias: text });
+      const primary = detail.aliases.find((alias) => alias.is_primary === 1)?.text ?? text;
+      choose({ tagId: detail.tag.tag_id, name: primary, color: detail.tag.color });
+    } catch (e) {
+      showToast(`Could not create tag “${text}”: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      creating = false;
+    }
+  }
+
+  function pick(row: Row) {
+    if (row.kind === 'create') void create(row.text);
+    else choose({ tagId: row.tag.tagId, name: row.tag.name, color: row.tag.color });
   }
 
   function clear() {
@@ -90,29 +131,23 @@
     selected = null;
     query = '';
     dismissed = '';
-    suggestions = [];
+    clearSuggestions();
     onClear?.();
     void tick().then(() => input?.focus());
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (!open) return;
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      active = (active + 1) % suggestions.length;
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      active = (active - 1 + suggestions.length) % suggestions.length;
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      event.stopPropagation();
-      pick(suggestions[active]!);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      dismissed = query;
-      suggestions = [];
-    }
+    handleSuggestionKey(event, {
+      count: open ? rows.length : 0,
+      active,
+      setActive: (i) => (active = i),
+      pick: (i) => pick(rows[i]!),
+      dismiss: () => {
+        dismissed = query;
+        clearSuggestions();
+      },
+      stopPropagation: true,
+    });
   }
 </script>
 
@@ -134,51 +169,42 @@
       role="combobox"
       aria-autocomplete="list"
       aria-expanded={open}
-      aria-controls="tag-autocomplete-suggestions"
-      aria-activedescendant={open ? `tag-autocomplete-suggestion-${active}` : undefined}
+      aria-controls={listId}
+      aria-activedescendant={open ? optionId(listId, active) : undefined}
       spellcheck="false"
       {disabled}
       bind:value={query}
       onkeydown={onKeydown}
       onfocus={() => (dismissed = '')}
-      onblur={() => (suggestions = [])}
+      onblur={clearSuggestions}
     />
     {#if open}
-      <ul
-        bind:this={list}
-        class="suggestions"
-        role="listbox"
-        id="tag-autocomplete-suggestions"
-        aria-label="Tag suggestions"
+      <SuggestionList
+        id={listId}
+        items={rows}
+        key={(row) => (row.kind === 'tag' ? row.tag.tagId : 'create')}
+        {active}
+        ariaLabel="Tag suggestions"
+        maxHeight={200}
+        onActivate={(i) => (active = i)}
+        onPick={pick}
       >
-        {#each suggestions as tag, i (tag.tagId)}
-          <li
-            role="option"
-            id={`tag-autocomplete-suggestion-${i}`}
-            aria-selected={i === active}
-            class:active={i === active}
-          >
-            <button
-              type="button"
-              tabindex="-1"
-              onmousemove={() => (active = i)}
-              onmousedown={(event) => {
-                event.preventDefault();
-                pick(tag);
-              }}
-            >
-              <TagChip name={tag.name} color={tag.color} />
-              {#if tag.parentName}
-                <span class="meta">({tag.parentName})</span>
-              {/if}
-              <span class="count">
-                {tag.fileCount}
-                {tag.fileCount === 1 ? 'file' : 'files'}
-              </span>
-            </button>
-          </li>
-        {/each}
-      </ul>
+        {#snippet row(row)}
+          {#if row.kind === 'tag'}
+            <TagSuggestionRow
+              name={row.tag.name}
+              color={row.tag.color}
+              alias={row.tag.matchedAlias}
+              parentName={row.tag.parentName}
+              fileCount={row.tag.fileCount}
+            />
+          {:else}
+            <Icon name="plus" size={12} />
+            <span>Create <span class="text">“{row.text}”</span></span>
+            {#if creating}<span class="meta">Creating…</span>{/if}
+          {/if}
+        {/snippet}
+      </SuggestionList>
     {/if}
   </div>
 {/if}
@@ -251,53 +277,6 @@
 
     &:focus-within {
       background: $color-border;
-    }
-  }
-
-  .suggestions {
-    position: absolute;
-    z-index: 160;
-    top: calc(100% + 4px);
-    right: 0;
-    left: 0;
-    max-height: 200px;
-    margin: 0;
-    padding: 4px;
-    overflow-y: auto;
-    list-style: none;
-    background: $color-panel-bg;
-    border: 0;
-    border-radius: 2px;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 50%);
-
-    li button {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 8px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      text-align: left;
-      background: none;
-      border: 0;
-      border-radius: 2px;
-      cursor: pointer;
-    }
-
-    li.active button {
-      background: $color-chip-bg;
-    }
-
-    .meta {
-      color: $color-text-dim;
-    }
-
-    .count {
-      margin-left: auto;
-      color: $color-text-dim;
-      white-space: nowrap;
     }
   }
 </style>

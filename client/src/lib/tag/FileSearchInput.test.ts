@@ -59,8 +59,8 @@ describe('FileSearchInput', () => {
     expect(screen.getByText('Landscape')).toBeInTheDocument();
     expect(screen.getByText('2 files')).toBeInTheDocument();
     // The match came through the secondary alias Karotte: the row names the primary alias.
-    expect(screen.getByText('Karotte')).toBeInTheDocument();
-    expect(screen.getByText('→ carrot')).toBeInTheDocument();
+    expect(screen.getByText('carrot')).toBeInTheDocument();
+    expect(screen.getByText('alias “Karotte”')).toBeInTheDocument();
     expect(screen.getByText('3 files')).toBeInTheDocument();
   });
 
@@ -88,6 +88,18 @@ describe('FileSearchInput', () => {
     // Only the current identifier (from/to) is replaced.
     await fireEvent.keyDown(input, { key: 'Enter' });
     expect(input).toHaveValue('cat and Karotte');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('applies the highlighted suggestion with Tab', async () => {
+    stubFetch(() => RESULT);
+    render(FileSearchInput, { libraryId: 3, value: '', debounceMs: 1 });
+
+    const input = searchInput();
+    await fireEvent.input(input, { target: { value: 'cat and lan' } });
+    await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
+    await fireEvent.keyDown(input, { key: 'Tab' });
+    expect(input).toHaveValue('cat and Landscape');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
