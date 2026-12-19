@@ -372,6 +372,22 @@ describe('BrowsePage', () => {
     expect(queryParam('path')).toBe('');
   });
 
+  it('keeps the query and the folder for the next visit', async () => {
+    const { searches } = await renderLoaded();
+    await fireEvent.input(searchInput(), { target: { value: 'Moody' } });
+    await waitFor(() => expect(searches()).toContain('Moody'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+    await fireEvent.dblClick(await screen.findByRole('button', { name: /trips/ }));
+    await waitFor(() => expect(queryParam('path')).toBe('trips'));
+
+    // The user goes to another page and comes back to `/` with no `?path=`.
+    cleanup();
+    setQueryParam('path', null, { replace: true });
+    render(BrowsePage, { debounceMs: 1 });
+    await waitFor(() => expect(searchInput()).toHaveValue('Moody'));
+    await waitFor(() => expect(queryParam('path')).toBe('trips'));
+  });
+
   it('a double-click on a folder opens it and clears the selection', async () => {
     const { calls } = stubFetch2();
     await fireEvent.click(await screen.findByRole('button', { name: /trips/ }));

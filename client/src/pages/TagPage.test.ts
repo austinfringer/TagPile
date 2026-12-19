@@ -440,6 +440,24 @@ describe('TagPage', () => {
     });
   });
 
+  it('keeps the query and the folder for the next visit, apart from the Browse page', async () => {
+    const calls = stubFetch();
+    render(TagPage, { debounceMs: 1 });
+    await waitFor(() => expect(screen.getByText('alpine-lake.jpg')).toBeInTheDocument());
+    await fireEvent.input(screen.getByLabelText('Search files'), { target: { value: 'lake' } });
+    await waitFor(() => expect(calls.some((c) => c.url.includes('/files?q=lake'))).toBe(true));
+    await fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+    await fireEvent.dblClick(await screen.findByRole('button', { name: /trips/ }));
+    await waitFor(() => expect(queryParam('path')).toBe('trips'));
+
+    cleanup();
+    setQueryParam('path', null, { replace: true });
+    render(TagPage, { debounceMs: 1 });
+    await waitFor(() => expect(screen.getByLabelText('Search files')).toHaveValue('lake'));
+    await waitFor(() => expect(queryParam('path')).toBe('trips'));
+    expect(JSON.parse(localStorage.getItem('tagpile.page.browse') ?? '{}')).toEqual({});
+  });
+
   it('filters the tags after the search debounce', async () => {
     stubFetch();
     render(TagPage, { debounceMs: 1 });

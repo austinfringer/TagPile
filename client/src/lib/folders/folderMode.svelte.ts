@@ -1,10 +1,12 @@
 /** Shared logic of the Browse and Tag pages for the Folders view mode. Call
  *  `createFolderMode` during component initialization. The mode lives in the URL: a `?path=`
  *  parameter (the folder, '' for the root) means Folders. A visit without it starts in the
- *  mode that `localStorage` holds under `tagpile.viewMode`. */
+ *  folder that the page stored with `stateKey` (`lib/pageState.ts`), else in the mode that
+ *  `localStorage` holds under `tagpile.viewMode`. */
 
 import { untrack } from 'svelte';
 import { batchUpdateSelection, resolveSelection, type FileSummary, type FolderEntry } from '../api';
+import { loadPageState, savePageState } from '../pageState';
 import { queryParam, setQueryParam } from '../router.svelte';
 import {
   addDirectoriesToSelection,
@@ -30,6 +32,9 @@ export interface FolderModeOptions {
   pageSize: () => number;
   /** Receives every file summary that the mode loads. */
   onFiles?: (files: FileSummary[]) => void;
+  /** Stores the view (grid, or the folder) under this page key, and restores it on a visit
+   *  without `?path=`. Omit it for a view that must not change the stored state. */
+  stateKey?: string;
 }
 
 export interface FolderMode {
@@ -78,9 +83,11 @@ function storeMode(mode: ViewMode): void {
 }
 
 export function createFolderMode(options: FolderModeOptions): FolderMode {
-  // A visit with no `?path=` takes the stored mode.
-  if (untrack(() => queryParam('path')) === null && storedMode() === 'folders') {
-    setQueryParam('path', '', { replace: true });
+  // A visit with no `?path=` takes the stored folder of the page, else the stored mode.
+  if (untrack(() => queryParam('path')) === null) {
+    const saved = options.stateKey ? loadPageState(options.stateKey).path : undefined;
+    const restored = saved === undefined ? (storedMode() === 'folders' ? '' : null) : saved;
+    if (restored !== null) setQueryParam('path', restored, { replace: true });
   }
 
   const pathParam = $derived(queryParam('path'));
@@ -90,6 +97,11 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
   function navigate(next: string): void {
     setQueryParam('path', next);
   }
+
+  $effect(() => {
+    const view = mode === 'folders' ? path : null;
+    if (options.stateKey) savePageState(options.stateKey, { path: view });
+  });
 
   // A new folder clears the selection, also after the Back button.
   let previousPath = untrack(() => path);

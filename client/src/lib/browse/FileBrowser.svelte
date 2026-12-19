@@ -9,6 +9,7 @@
   import SlideshowViewer from './SlideshowViewer.svelte';
   import { clearFolderContext, setFolderContext } from '../contextmenu/contextmenu.svelte';
   import { createFileSearch } from '../fileSearch.svelte';
+  import { loadPageState, savePageState } from '../pageState';
   import {
     addToSelection,
     clearSelection,
@@ -36,6 +37,7 @@
     debounceMs = 300,
     query = $bindable(''),
     onEscape,
+    stateKey,
   }: {
     library: LibrarySummary;
     debounceMs?: number;
@@ -43,6 +45,9 @@
     query?: string;
     /** Called on Escape when the selection is empty. */
     onEscape?: () => void;
+    /** Keeps the query and the folder under this page key (`lib/pageState.ts`), so they
+     *  come back on the next visit. Omit it in a dialog. */
+    stateKey?: string;
   } = $props();
 
   let previousLibraryId: number | null = null;
@@ -97,8 +102,10 @@
 
   // ---- File search: the search box drives the grid; the shortcuts edit its text ----
 
-  let searchDraft = $state('');
-  let searchQuery = $state('');
+  // svelte-ignore state_referenced_locally
+  const savedQuery = stateKey ? loadPageState(stateKey).query : '';
+  let searchDraft = $state(savedQuery);
+  let searchQuery = $state(savedQuery.trim());
   /** Every file summary seen so far, keyed by id; the viewer shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
 
@@ -110,6 +117,10 @@
 
   $effect(() => {
     query = searchQuery;
+  });
+
+  $effect(() => {
+    if (stateKey) savePageState(stateKey, { query: searchQuery });
   });
 
   /** Sets the query from a shortcut. The search starts immediately, without the debounce. */
@@ -132,6 +143,8 @@
     libraryId: () => library.library_id,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    // svelte-ignore state_referenced_locally
+    stateKey,
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },

@@ -27,6 +27,7 @@
   } from '../lib/selection.svelte';
   import { showToast } from '../lib/toast.svelte';
   import { createFileSearch } from '../lib/fileSearch.svelte';
+  import { loadPageState, savePageState } from '../lib/pageState';
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
@@ -110,8 +111,15 @@
   /** Grid tile size, chosen from the dropdown under the search bar. */
   let tileSize = $state<TileSize>('medium');
 
-  let searchDraft = $state('');
-  let searchQuery = $state('');
+  /** The page keeps its query and folder in `localStorage` for the next visit. */
+  const STATE_KEY = 'tag';
+  const savedQuery = loadPageState(STATE_KEY).query;
+  let searchDraft = $state(savedQuery);
+  let searchQuery = $state(savedQuery.trim());
+
+  $effect(() => {
+    savePageState(STATE_KEY, { query: searchQuery });
+  });
   /** Every file summary seen so far, keyed by id; the deck shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
 
@@ -135,6 +143,7 @@
     libraryId: () => library?.library_id ?? null,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    stateKey: STATE_KEY,
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },

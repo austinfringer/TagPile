@@ -36,7 +36,7 @@
     <p class="placeholder">Create a library first to browse its files.</p>
   {:else}
     {#key library.library_id}
-      <FileBrowser {library} {debounceMs} />
+      <FileBrowser {library} {debounceMs} stateKey="browse" />
     {/key}
   {/if}
 </div>
