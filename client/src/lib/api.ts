@@ -913,7 +913,8 @@ export async function fetchTagCounts(
   );
 }
 
-/** Applies tag and untag ops to every file of a selection as one transaction. */
+/** Applies tag, untag, and addValue ops to every file of a selection as one transaction.
+ *  The server skips a value that a file has already. */
 export async function batchUpdateSelection(
   libraryId: number,
   selection: ClientSelection,

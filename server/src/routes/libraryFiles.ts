@@ -118,9 +118,6 @@ export function parseBatchOp(raw: unknown): BatchOp | string {
   }
 }
 
-/** The tag ids a value refers to, besides the tag it is on. */
-const refTagsOf = (value: FileValueInput) => (value.kind === 'tag' ? [value.refTagId] : []);
-
 /** Adds one value to the instance (fileId, tagId). The single route and the batch route both
  *  call this. Returns the value id. */
 export function applyValue(
@@ -142,8 +139,26 @@ export function applyValue(
   }
 }
 
+/** True when the instance (fileId, tagId) already has an equal text, number, or tag value.
+ *  An anchor value never counts as equal. */
+export function hasEqualValue(db: Db, fileId: number, tagId: number, value: FileValueInput) {
+  switch (value.kind) {
+    case 'text':
+      return tagOps.hasFileValue(db, fileId, tagId, value.text);
+    case 'number':
+      return tagOps.hasFileValue(db, fileId, tagId, value.number);
+    case 'tag':
+      return tagOps.hasRefFileValue(db, fileId, tagId, value.refTagId);
+    case 'anchor':
+      return false;
+  }
+}
+
+/** The tag ids a value refers to, besides the tag it is on. */
+export const refTagsOf = (value: FileValueInput) => (value.kind === 'tag' ? [value.refTagId] : []);
+
 /** Returns the first id in `tagIds` that is not a tag of the library, or null. */
-function firstMissingTag(db: Db, tagIds: number[], libraryId: number): number | null {
+export function firstMissingTag(db: Db, tagIds: number[], libraryId: number): number | null {
   for (const tagId of tagIds) {
     const tag = tagOps.getTag(db, tagId);
     if (!tag || tag.library_id !== libraryId) return tagId;

@@ -787,6 +787,19 @@ export function hasFileValue(
   return db.prepare(sql).get(fileId, tagId, value) !== undefined;
 }
 
+/** True when the instance (fileId, tagId) already has a tag value that points at `refTagId`. */
+export function hasRefFileValue(db: Db, fileId: number, tagId: number, refTagId: number): boolean {
+  return (
+    db
+      .prepare(
+        `SELECT 1 FROM file_tag_values v
+         JOIN file_tag_value_tag t ON t.value_id = v.value_id
+         WHERE v.file_id = ? AND v.tag_id = ? AND t.ref_tag_id = ? LIMIT 1`,
+      )
+      .get(fileId, tagId, refTagId) !== undefined
+  );
+}
+
 /** Normalizes an anchor to all six fields (missing parts are null). It must have a time part
  *  (`tStart` >= 0, `tEnd` null or >= `tStart`), a full region part (each field in [0, 1],
  *  `rx + rw <= 1`, `ry + rh <= 1`), or both. */
@@ -868,14 +881,7 @@ export function createRefFileValue(
       throw new ValidationError(`Tag ${tagId} cannot reference its own instance`);
     }
     if (!fileHasInstance(db, fileId, refTagId)) tagFile(db, fileId, refTagId, libraryId);
-    const duplicate = db
-      .prepare(
-        `SELECT 1 FROM file_tag_values v
-         JOIN file_tag_value_tag t ON t.value_id = v.value_id
-         WHERE v.file_id = ? AND v.tag_id = ? AND t.ref_tag_id = ? LIMIT 1`,
-      )
-      .get(fileId, tagId, refTagId);
-    if (duplicate) {
+    if (hasRefFileValue(db, fileId, tagId, refTagId)) {
       throw new ConflictError(`Tag ${tagId} on file ${fileId} already references tag ${refTagId}`);
     }
     const valueId = insertFileValue(db, fileId, tagId, 'tag');

@@ -142,10 +142,31 @@ describe('library selection routes', () => {
       expect(hasTag(ids['p/b.png']!, dog)).toBe(true);
     });
 
+    it('adds values once and tags the files first', async () => {
+      const note = tagOps.createTag(db, { alias: 'note', libraryId: libA });
+      const selection = { fileIds: [ids['q/c.png']!] };
+      const ops = [
+        { op: 'addValue', tagId: note, value: { kind: 'text', text: 'abc' } },
+        { op: 'addValue', tagId: note, value: { kind: 'text', text: 'efg' } },
+        { op: 'addValue', tagId: note, value: { kind: 'number', number: 5 } },
+        { op: 'addValue', tagId: note, value: { kind: 'tag', refTagId: cat } },
+      ];
+      expect((await post('/selection/batch', { selection, ops })).body).toEqual({ fileCount: 1 });
+      expect((await post('/selection/batch', { selection, ops })).status).toBe(200);
+      const instance = tagOps
+        .getFileInstances(db, [ids['q/c.png']!], libA)
+        .get(ids['q/c.png']!)
+        ?.find((i) => i.tagId === note);
+      expect(instance?.values).toHaveLength(4);
+      expect(hasTag(ids['q/c.png']!, cat)).toBe(true);
+    });
+
     it('rejects other ops, foreign tags and viewers', async () => {
       const selection = { directories: ['p'] };
-      const addValue = { op: 'addValue', tagId: dog, value: { kind: 'text', text: 'x' } };
-      expect((await post('/selection/batch', { selection, ops: [addValue] })).status).toBe(400);
+      const clear = { op: 'clearValues', tagId: dog };
+      expect((await post('/selection/batch', { selection, ops: [clear] })).status).toBe(400);
+      const foreignRef = { op: 'addValue', tagId: dog, value: { kind: 'tag', refTagId: foreign } };
+      expect((await post('/selection/batch', { selection, ops: [foreignRef] })).status).toBe(404);
       expect(
         (await post('/selection/batch', { selection, ops: [{ op: 'tag', tagId: foreign }] }))
           .status,

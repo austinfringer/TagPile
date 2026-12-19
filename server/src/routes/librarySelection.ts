@@ -9,7 +9,15 @@ import { tagCountsForFiles, tagCountsForQuery } from '../db/search_operations.ts
 import * as tagOps from '../db/tagging_operations.ts';
 import { DbSelectionWalker } from '../JobModules/dbSelection.ts';
 import { parseSelection, type JobSelection } from '../JobModules/selection.ts';
-import { MAX_BATCH_OPS, parseBatchOp, type BatchOp } from './libraryFiles.ts';
+import {
+  applyValue,
+  firstMissingTag,
+  hasEqualValue,
+  MAX_BATCH_OPS,
+  parseBatchOp,
+  refTagsOf,
+  type BatchOp,
+} from './libraryFiles.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import { sendError } from './util.ts';
 
@@ -101,16 +109,17 @@ export function librarySelectionRouter({ db }: { db: Db }) {
     for (const [opIndex, raw] of rawOps.entries()) {
       const op = parseBatchOp(raw);
       if (typeof op === 'string') return res.status(400).json({ error: op, opIndex });
-      if (op.op !== 'tag' && op.op !== 'untag') {
-        return res.status(400).json({ error: "op must be 'tag' or 'untag'", opIndex });
+      if (op.op === 'clearValues') {
+        return res.status(400).json({ error: "op must be 'tag', 'untag', or 'addValue'", opIndex });
       }
       ops.push(op);
     }
     const libraryId = scopeOf(res).library.library_id;
     for (const [opIndex, op] of ops.entries()) {
-      const tag = tagOps.getTag(db, op.tagId);
-      if (!tag || tag.library_id !== libraryId) {
-        return res.status(404).json({ error: 'Tag not found', opIndex, tagId: op.tagId });
+      const tagIds = [op.tagId, ...(op.op === 'addValue' ? refTagsOf(op.value) : [])];
+      const missing = firstMissingTag(db, tagIds, libraryId);
+      if (missing !== null) {
+        return res.status(404).json({ error: 'Tag not found', opIndex, tagId: missing });
       }
     }
     try {
@@ -118,8 +127,22 @@ export function librarySelectionRouter({ db }: { db: Db }) {
       db.transaction(() => {
         for (const op of ops) {
           for (const fileId of fileIds) {
-            if (op.op === 'tag') tagOps.tagFile(db, fileId, op.tagId, libraryId);
-            else tagOps.untagFile(db, fileId, op.tagId, libraryId);
+            switch (op.op) {
+              case 'tag':
+                tagOps.tagFile(db, fileId, op.tagId, libraryId);
+                break;
+              case 'untag':
+                tagOps.untagFile(db, fileId, op.tagId, libraryId);
+                break;
+              case 'addValue':
+                //Applies the tag first. A value that the file has already is not added
+                //again, so the same op twice changes nothing.
+                tagOps.tagFile(db, fileId, op.tagId, libraryId);
+                if (!hasEqualValue(db, fileId, op.tagId, op.value)) {
+                  applyValue(db, fileId, op.tagId, op.value, libraryId);
+                }
+                break;
+            }
           }
         }
       })();

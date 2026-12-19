@@ -2,6 +2,8 @@
   import { SvelteMap } from 'svelte/reactivity';
   import {
     batchUpdateFiles,
+    batchUpdateSelection,
+    type BatchOp,
     clearFolderPreviews,
     fetchFolderInfo,
     type FolderInfo,
@@ -15,12 +17,15 @@
   } from '../lib/api';
   import {
     clearSelection,
+    clientSelection,
     isSelected,
     mostRecentEntry,
     select,
     selectedDirectories,
+    selectionCount,
     selectionIds,
   } from '../lib/selection.svelte';
+  import { showToast } from '../lib/toast.svelte';
   import { createFileSearch } from '../lib/fileSearch.svelte';
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
@@ -38,6 +43,7 @@
   import FileTile from '../lib/tag/FileTile.svelte';
   import GridControls, { type TileSize } from '../lib/tag/GridControls.svelte';
   import { setSort, sortOf } from '../lib/browse/query';
+  import QuickApplyBar from '../lib/tag/QuickApplyBar.svelte';
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import SelectionInspector from '../lib/tag/SelectionInspector.svelte';
   import TagPalette from '../lib/tag/TagPalette.svelte';
@@ -245,6 +251,7 @@
   let actionError = $state<string | null>(null);
   let applying = $state(false);
   let quickTagOpen = $state(false);
+  let quickApplyOpen = $state(false);
 
   /** A tag click with folders selected waits here for the user to confirm. */
   let pendingTag = $state<{ tag: TagGraphNode; files: number; folders: number } | null>(null);
@@ -297,16 +304,58 @@
     refreshTags();
   }
 
+  /** What Quick apply applies to, such as "3 files and 1 folder". */
+  const quickApplyTarget = $derived.by(() => {
+    const parts: string[] = [];
+    const fileCount = selectionIds().length;
+    const folderCount = selectedDirectories().length;
+    if (fileCount > 0) parts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`);
+    if (folderCount > 0) parts.push(`${folderCount} ${folderCount === 1 ? 'folder' : 'folders'}`);
+    return parts.join(' and ');
+  });
+
+  /** Sends the Quick apply ops to every file of the selection, folders included. */
+  async function quickApply(ops: BatchOp[]): Promise<void> {
+    const lib = library;
+    if (!lib) throw new Error('No library selected');
+    const { fileCount } = await batchUpdateSelection(
+      lib.library_id,
+      clientSelection(searchQuery),
+      ops,
+    );
+    quickApplyOpen = false;
+    showToast(`Applied to ${fileCount} ${fileCount === 1 ? 'file' : 'files'}.`, 'success');
+    detailStamp++;
+    refreshTags();
+  }
+
+  function openQuickApply() {
+    if (!library?.permissions.canTagFiles) return;
+    if (selectionCount() === 0) {
+      showToast('Select files or folders first, then press ` to apply tags.');
+      return;
+    }
+    quickApplyOpen = true;
+  }
+
   function onKeydown(event: KeyboardEvent) {
-    if (!folderMode || !library) return;
+    if (!library) return;
     const target = event.target;
     if (
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
     ) {
       return;
     }
+    const modalOpen = quickApplyOpen || quickTagOpen || pendingTag !== null;
+    if (event.key === '`' && !event.ctrlKey && !event.metaKey && !event.altKey && !modalOpen) {
+      event.preventDefault();
+      openQuickApply();
+      return;
+    }
+    if (!folderMode) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
       event.preventDefault();
       folders.selectPage();
@@ -331,7 +380,7 @@
       countsLabel={countView.label}
       {debounceMs}
       openCategoryOnClick
-      hint="Click a tag to add it to the selected files."
+      hint="Click a tag to add it to the selected files. Press ` to type tags and values."
       canCreate={library.permissions.canCreateTag}
       onTagClick={(tag) => void onTagClick(tag)}
       onQuickTag={() => (quickTagOpen = true)}
@@ -438,6 +487,16 @@
     confirmLabel="Tag files"
     onConfirm={confirmTag}
     onCancel={() => (pendingTag = null)}
+  />
+{/if}
+
+{#if quickApplyOpen && library}
+  <QuickApplyBar
+    libraryId={library.library_id}
+    canCreate={library.permissions.canCreateTag}
+    targetLabel={quickApplyTarget}
+    onApply={quickApply}
+    onClose={() => (quickApplyOpen = false)}
   />
 {/if}
 

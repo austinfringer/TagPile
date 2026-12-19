@@ -142,6 +142,11 @@ function stubFetch(
         201,
       );
     }
+    if (url.startsWith('/api/libraries/3/tags?')) {
+      const q = (new URL(url, 'https://test').searchParams.get('q') ?? '').toLowerCase();
+      const found = tags.filter((t) => t.name.toLowerCase().startsWith(q));
+      return json({ total: found.length, tags: found });
+    }
     if (url.startsWith('/api/libraries/3/folders/info')) {
       return json({
         folder: {
@@ -316,6 +321,39 @@ describe('TagPage', () => {
     expect(batchCalls()[0]?.init?.body).toBe(
       JSON.stringify({ fileIds: [10], ops: [{ op: 'tag', tagId: 6 }] }),
     );
+  });
+
+  it('` opens Quick apply for the selection, and Enter applies tags and values', async () => {
+    const calls = stubFetch();
+    render(TagPage, { debounceMs: 1 });
+    await waitFor(() => expect(screen.getByRole('button', { name: /alpine-lake/ })));
+
+    // With no selection, the key only explains what to do.
+    await fireEvent.keyDown(window, { key: '`' });
+    expect(screen.queryByLabelText('Tags to apply')).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: /alpine-lake/ }));
+    await fireEvent.keyDown(window, { key: '`' });
+    const box = screen.getByLabelText('Tags to apply');
+    expect(screen.getByText(/Applies to 1 file\./)).toBeInTheDocument();
+
+    await fireEvent.input(box, { target: { value: 'moody landscape:dawn landscape:4' } });
+    await fireEvent.keyDown(box, { key: 'Enter' });
+
+    const batch = () =>
+      calls.filter(
+        (c) => c.url === '/api/libraries/3/selection/batch' && c.init?.method === 'POST',
+      );
+    await waitFor(() => expect(batch()).toHaveLength(1));
+    expect(JSON.parse(String(batch()[0]?.init?.body))).toEqual({
+      selection: { fileIds: [10] },
+      ops: [
+        { op: 'tag', tagId: 7 },
+        { op: 'addValue', tagId: 6, value: { kind: 'text', text: 'dawn' } },
+        { op: 'addValue', tagId: 6, value: { kind: 'number', number: 4 } },
+      ],
+    });
+    await waitFor(() => expect(screen.queryByLabelText('Tags to apply')).not.toBeInTheDocument());
   });
 
   it('paginates file results with Prev/Next buttons and a page readout', async () => {
