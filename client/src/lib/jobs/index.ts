@@ -3,6 +3,7 @@
 import './libraryScan';
 import './jsonImport';
 import './llm';
+import './decision';
 
 export * from './registry';
 export * from './present';

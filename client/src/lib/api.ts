@@ -1545,15 +1545,27 @@ export interface LlmSettings {
   timeoutSeconds: number;
   /** How many requests an LLM job sends at the same time (1 to 10). */
   maxConcurrentRequests: number;
+  /** The Decision model job endpoint (an OpenRouter Decisions API). It uses the same key. */
+  decisionBaseUrl: string;
+  decisionModel: string;
+  /** A probability at or above this applies the tag (0 to 1). */
+  applyThreshold: number;
+  /** A probability at or above this, but below `applyThreshold`, is uncertain (0 to 1). */
+  uncertainThreshold: number;
 }
 
-/** `apiKey` omitted keeps the saved key, `''` clears it, a string replaces it. */
+/** `apiKey` omitted keeps the saved key, `''` clears it, a string replaces it. An omitted
+ *  decision field keeps its saved value. */
 export interface LlmSettingsInput {
   baseUrl: string;
   model: string;
   apiKey?: string;
   timeoutSeconds: number;
   maxConcurrentRequests: number;
+  decisionBaseUrl?: string;
+  decisionModel?: string;
+  applyThreshold?: number;
+  uncertainThreshold?: number;
 }
 
 export interface LlmTestResult {

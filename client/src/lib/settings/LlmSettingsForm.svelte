@@ -12,6 +12,10 @@
   let apiKey = $state('');
   let timeoutSeconds = $state(120);
   let maxConcurrentRequests = $state(1);
+  let decisionBaseUrl = $state('');
+  let decisionModel = $state('');
+  let applyThreshold = $state(0.8);
+  let uncertainThreshold = $state(0.5);
   let hasApiKey = $state(false);
   let clearKey = $state(false);
   let saving = $state(false);
@@ -25,6 +29,10 @@
     model = settings.model;
     timeoutSeconds = settings.timeoutSeconds;
     maxConcurrentRequests = settings.maxConcurrentRequests;
+    decisionBaseUrl = settings.decisionBaseUrl;
+    decisionModel = settings.decisionModel;
+    applyThreshold = settings.applyThreshold;
+    uncertainThreshold = settings.uncertainThreshold;
     hasApiKey = settings.hasApiKey;
     apiKey = '';
     clearKey = false;
@@ -51,6 +59,10 @@
           model,
           timeoutSeconds: Number(timeoutSeconds),
           maxConcurrentRequests: Number(maxConcurrentRequests),
+          decisionBaseUrl,
+          decisionModel,
+          applyThreshold: Number(applyThreshold),
+          uncertainThreshold: Number(uncertainThreshold),
           ...(clearKey ? { apiKey: '' } : apiKey !== '' ? { apiKey } : {}),
         }),
       );
@@ -122,6 +134,56 @@
   <p class="hint">
     The endpoint must be OpenAI compatible. For llama.cpp, start <code>llama-server</code> with
     <code>--jinja</code> (tool calls) and <code>--mmproj</code> (images).
+  </p>
+  <h3>Decision model</h3>
+  <p class="hint">
+    The Decision model job sends each image to an OpenRouter Decisions API endpoint. It uses the API
+    key, the timeout, and the request limit above.
+  </p>
+  <label>
+    <span>Decision endpoint</span>
+    <input
+      type="text"
+      bind:value={decisionBaseUrl}
+      placeholder="https://openrouter.ai/api/v1"
+      disabled={saving}
+    />
+  </label>
+  <label>
+    <span>Decision model</span>
+    <input
+      type="text"
+      bind:value={decisionModel}
+      placeholder="typesafe/jev-1.16"
+      disabled={saving}
+    />
+  </label>
+  <label>
+    <span>Application threshold (0 to 1)</span>
+    <input
+      type="number"
+      min="0"
+      max="1"
+      step="0.01"
+      bind:value={applyThreshold}
+      disabled={saving}
+    />
+  </label>
+  <label>
+    <span>Uncertain threshold (0 to 1)</span>
+    <input
+      type="number"
+      min="0"
+      max="1"
+      step="0.01"
+      bind:value={uncertainThreshold}
+      disabled={saving}
+    />
+  </label>
+  <p class="hint">
+    A probability at or above the application threshold applies the tag. A probability at or above
+    the uncertain threshold, but below the application threshold, does not apply the tag: the job
+    lists the file for review.
   </p>
   {#if error}
     <p class="error" role="alert">{error}</p>
@@ -203,6 +265,13 @@
         opacity: 0.5;
         cursor: wait;
       }
+    }
+
+    h3 {
+      margin: 8px 0 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: $color-text-strong;
     }
 
     .hint,

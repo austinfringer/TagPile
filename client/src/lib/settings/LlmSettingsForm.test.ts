@@ -17,6 +17,10 @@ function stubFetch(hasApiKey = false) {
             hasApiKey: body.apiKey === undefined ? hasApiKey : body.apiKey !== '',
             timeoutSeconds: body.timeoutSeconds,
             maxConcurrentRequests: body.maxConcurrentRequests,
+            decisionBaseUrl: body.decisionBaseUrl,
+            decisionModel: body.decisionModel,
+            applyThreshold: body.applyThreshold,
+            uncertainThreshold: body.uncertainThreshold,
           },
         }),
       );
@@ -29,6 +33,10 @@ function stubFetch(hasApiKey = false) {
           hasApiKey,
           timeoutSeconds: 60,
           maxConcurrentRequests: 4,
+          decisionBaseUrl: 'https://or.test/api/v1',
+          decisionModel: 'typesafe/jev-1.16',
+          applyThreshold: 0.8,
+          uncertainThreshold: 0.5,
         },
       }),
     );
@@ -68,7 +76,29 @@ describe('LlmSettingsForm', () => {
       model: 'gemma',
       timeoutSeconds: 60,
       maxConcurrentRequests: 6,
+      decisionBaseUrl: 'https://or.test/api/v1',
+      decisionModel: 'typesafe/jev-1.16',
+      applyThreshold: 0.8,
+      uncertainThreshold: 0.5,
     });
+  });
+
+  it('loads and saves the decision settings', async () => {
+    const fetchFn = stubFetch();
+    render(LlmSettingsForm);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Decision model')).toHaveValue('typesafe/jev-1.16'),
+    );
+    expect(screen.getByLabelText('Decision endpoint')).toHaveValue('https://or.test/api/v1');
+    await fireEvent.input(screen.getByLabelText('Application threshold (0 to 1)'), {
+      target: { value: '0.9' },
+    });
+    await fireEvent.input(screen.getByLabelText('Uncertain threshold (0 to 1)'), {
+      target: { value: '0.3' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Settings saved.');
+    expect(putBody(fetchFn)).toMatchObject({ applyThreshold: 0.9, uncertainThreshold: 0.3 });
   });
 
   it('sends a new key and clears a saved key', async () => {

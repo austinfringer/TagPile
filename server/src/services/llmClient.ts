@@ -12,6 +12,13 @@ export type LlmClient = {
     body: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<LlmChatResult>;
+  /** POSTs to `{decisionBaseUrl}/decisions` (the OpenRouter Decisions API) with the same key,
+   *  timeout, and errors as `chat`. */
+  decide(
+    settings: LlmSettings,
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<LlmChatResult>;
   /** GETs `{baseUrl}/models` and returns the model ids. */
   listModels(settings: LlmSettings): Promise<string[]>;
 };
@@ -52,26 +59,37 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 export function createLlmClient(fetchFn: FetchFn = fetch): LlmClient {
-  return {
-    async chat(settings, body, signal) {
-      const combined = timeoutSignal(settings, signal);
-      try {
-        const response = await fetchFn(`${settings.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: headersFor(settings, true),
-          body: JSON.stringify(body),
-          signal: combined,
-        });
-        return { status: response.status, body: await readJson(response) };
-      } catch (error) {
-        if (error instanceof LlmRequestError) throw error;
-        if (signal?.aborted) throw new LlmRequestError('The request was halted');
-        if (combined.aborted) {
-          throw new LlmRequestError(`The request timed out after ${settings.timeoutSeconds} s`);
-        }
-        throw new LlmRequestError((error as Error).message);
+  async function post(
+    settings: LlmSettings,
+    url: string,
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<LlmChatResult> {
+    const combined = timeoutSignal(settings, signal);
+    try {
+      const response = await fetchFn(url, {
+        method: 'POST',
+        headers: headersFor(settings, true),
+        body: JSON.stringify(body),
+        signal: combined,
+      });
+      return { status: response.status, body: await readJson(response) };
+    } catch (error) {
+      if (error instanceof LlmRequestError) throw error;
+      if (signal?.aborted) throw new LlmRequestError('The request was halted');
+      if (combined.aborted) {
+        throw new LlmRequestError(`The request timed out after ${settings.timeoutSeconds} s`);
       }
-    },
+      throw new LlmRequestError((error as Error).message);
+    }
+  }
+
+  return {
+    chat: (settings, body, signal) =>
+      post(settings, `${settings.baseUrl}/chat/completions`, body, signal),
+
+    decide: (settings, body, signal) =>
+      post(settings, `${settings.decisionBaseUrl}/decisions`, body, signal),
 
     async listModels(settings) {
       const combined = timeoutSignal(settings);

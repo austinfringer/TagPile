@@ -57,6 +57,10 @@ describe('settings routes', () => {
       hasApiKey: false,
       timeoutSeconds: 120,
       maxConcurrentRequests: 1,
+      decisionBaseUrl: 'https://openrouter.ai/api/v1',
+      decisionModel: 'typesafe/jev-1.16',
+      applyThreshold: 0.8,
+      uncertainThreshold: 0.5,
     });
   });
 
@@ -69,6 +73,10 @@ describe('settings routes', () => {
       hasApiKey: true,
       timeoutSeconds: 120,
       maxConcurrentRequests: 1,
+      decisionBaseUrl: 'https://openrouter.ai/api/v1',
+      decisionModel: 'typesafe/jev-1.16',
+      applyThreshold: 0.8,
+      uncertainThreshold: 0.5,
     });
     expect(JSON.stringify(res.body)).not.toContain('secret');
     expect(getLlmSettings(db).apiKey).toBe('secret');
@@ -108,6 +116,48 @@ describe('settings routes', () => {
     expect((await put({ ...base, maxConcurrentRequests: 11 })).status).toBe(400);
     expect((await put({ ...base, maxConcurrentRequests: 2.5 })).status).toBe(400);
     expect((await put({ ...base, maxConcurrentRequests: '3' })).status).toBe(400);
+  });
+
+  it('saves the decision settings and keeps an omitted field', async () => {
+    const base = { baseUrl: 'http://x/v1', model: 'm' };
+    let res = await put({
+      ...base,
+      decisionBaseUrl: 'https://or.test/api/v1/',
+      decisionModel: ' typesafe/jev-1.16 ',
+      applyThreshold: 0.9,
+      uncertainThreshold: 0.4,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.settings).toMatchObject({
+      decisionBaseUrl: 'https://or.test/api/v1',
+      decisionModel: 'typesafe/jev-1.16',
+      applyThreshold: 0.9,
+      uncertainThreshold: 0.4,
+    });
+    res = await put({ ...base, applyThreshold: 0.95 });
+    expect(res.body.settings).toMatchObject({
+      decisionBaseUrl: 'https://or.test/api/v1',
+      applyThreshold: 0.95,
+      uncertainThreshold: 0.4,
+    });
+    expect(getLlmSettings(db).applyThreshold).toBe(0.95);
+  });
+
+  it('validates the decision settings', async () => {
+    const base = {
+      baseUrl: 'http://x/v1',
+      model: 'm',
+      applyThreshold: 0.8,
+      uncertainThreshold: 0.5,
+    };
+    expect((await put({ ...base, decisionBaseUrl: 'ftp://x' })).status).toBe(400);
+    expect((await put({ ...base, decisionModel: 4 })).status).toBe(400);
+    expect((await put({ ...base, applyThreshold: 1.5 })).status).toBe(400);
+    expect((await put({ ...base, uncertainThreshold: -0.1 })).status).toBe(400);
+    expect((await put({ ...base, applyThreshold: '0.5' })).status).toBe(400);
+    const res = await put({ ...base, applyThreshold: 0.4 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('uncertainThreshold');
   });
 
   it('tests the endpoint with a bearer key', async () => {

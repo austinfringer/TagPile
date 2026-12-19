@@ -1,4 +1,5 @@
 import type { Db } from '../db/index.ts';
+import DecisionModule from '../JobModules/decision.ts';
 import LlmModule from '../JobModules/llm.ts';
 import JsonImportModule from '../JobModules/jsonImport.ts';
 import LibraryScanModule from '../JobModules/libraryScan.ts';
@@ -26,6 +27,7 @@ export function createServices(
   jobManager.registerModule(new LibraryScanModule());
   jobManager.registerModule(new JsonImportModule());
   jobManager.registerModule(new LlmModule({ llmClient }));
+  jobManager.registerModule(new DecisionModule({ llmClient }));
   const previewService = new PreviewService(previewsDb, {
     generators: [new ImagePreviews(), new VideoPreviews(ffmpegPath)],
   });
