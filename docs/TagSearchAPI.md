@@ -116,7 +116,7 @@ The global `GET /api/files/:id` stays. It is the cross-library view of one file.
 
 ## File groups and similar images
 
-A group is one primary file and its members (see `docs/` plan for similar images). Each id in a request must have a location in the library, else the reply is `404 { error: 'File not found' }`. Writes need `can_tag_files`. The list needs `can_read`.
+A group is one primary file and its members (see "Similar images" in the README). Each id in a request must have a location in the library, else the reply is `404 { error: 'File not found' }`. Writes need `can_tag_files`. The list needs `can_read`.
 
 - `POST /merges` with `{ fileIds, primaryFileId? }` (2 to 100 positive integers) merges the files and their groups. It replies `200 { primaryFileId }`. `400` when `primaryFileId` is not among the files.
 - `PUT /merges/:fileId/primary` makes a member the primary. `204`. `400` when the file is not a member.

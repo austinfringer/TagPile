@@ -67,7 +67,7 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
 
 ### Database
 
-- Schema changes are new entries appended to `server/src/db/migrations.ts`. Never edit, reorder, or remove a released migration (`0001_init` is frozen since 0.1.0). Test a migration against a database with data made by the previous migrations, not only an empty one.
+- Schema changes are new entries appended to `server/src/db/migrations.ts`. Never edit, reorder, or remove a released migration (`0001_init` is frozen since 0.1.0). Test a migration against a database with data made by the previous migrations, not only an empty one. Upgrade tests use `namesFrom(first)` (`test/helpers.ts`) for the migration names from `first` on; do not list the names by hand.
 - `optimizeDatabase()` (`PRAGMA optimize`, `db/index.ts`) runs after open, before close, and when `JobManager` finishes a job. Without statistics SQLite can pick a slow index.
 - Search (`db/search_operations.ts`) compiles a tag term with a value filter to `files.file_id IN (SELECT v.file_id FROM file_tag_values v ...)`. Keep this subquery uncorrelated; a correlated subquery runs once per file.
 - Folders (`db/folder_operations.ts`) come from `locations.path` prefixes; there is no folder table. Query with a range scan (`childRange` in `db/folder_paths.ts`) on the `(library_id, path)` index. The API path uses `/`, the stored path uses `Path.sep`: convert at the route with `parseApiPath` and `toStoredPath`. Default folder previews use `PreviewService.extensions` (passed as `previewExtensions`); do not add a separate extension list.
@@ -100,6 +100,15 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
   - Each question is a `noul` question with key `tag_<id>`. It skips tags the file has already. At or above `applyThreshold` it applies the tag; at or above `uncertainThreshold` it lists the file in `review`.
   - `resolveQuestions` (in `createJob`) follows the same rules as `resolveRunTags`, plus a non-recursive category is a 400; at most `MAX_QUESTIONS` (200). Keep `expandQuestions` (`lib/jobs/decision/questions.ts`) in step with it.
   - Jev needs a PNG or JPEG, each side 256 to 1568 px, 78,400 px or more in total. `jevCanvasSize` keeps each side from 280 to 1568 and pads a long, thin image.
+
+### Similar images
+
+- The `similar-images` job (`JobModules/similarImages.ts`, client `lib/jobs/similarImages/`) finds re-encodes and re-uploads. It uses a 64-bit pHash (`services/fingerprint/`). It does not find bursts or other "similar" pictures.
+- `image_fingerprints` is global: one row for each file, with `algo` = `FINGERPRINT_ALGO`. Store the hash as `phash_hi` and `phash_lo` (unsigned 32-bit). better-sqlite3 loses precision above 2^53. A generator supplies the pixels through the optional `PreviewGenerator.fingerprintPixels`. Do not add format checks to the job.
+- Groups are per library (`file_merges`, one row for each member). The primary holds all tags, values, and exemplars of the library. A member holds none. Library-scoped writes that take a file id call `resolvePrimary` first. Lists of ids call `primaryIds` (`routes/util.ts`). `search` hides members only when `libraryHasMerges` is true. Location metadata terms match through `file_merges` with an uncorrelated subquery.
+- Never delete a primary without `promoteForDeletion`. `deleteOrphanFiles` calls it. Without it, the cascade deletes the tags of the group. `migrateFileData` reads from `resolvePrimary(oldFileId)`.
+- Detach copies the primary's data to the member. It records a `rejected` candidate, so the job does not propose the pair again.
+- Each run matches every selected file. Fingerprints are global, but groups are per library. A file that another library hashed is still matched. The job checks candidates and rejections per pair of groups (`candidateStatus`): a rejected pair between two groups blocks the match, and a pending pair stops a second candidate.
 
 ### Previews
 
@@ -148,6 +157,7 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
 - Wiki editor: `lib/tag/WikiEditor.svelte` (Tiptap, stored as markdown). `TagDetailPage` loads it with a dynamic `import()`; keep Tiptap out of the main bundle. Links load only addresses that `isSafeHref` (`lib/tag/wiki.ts`) allows. Tests reach the editor as `element.editor`; `src/test-setup.ts` adds the `getClientRects` ProseMirror needs.
 - Exemplars: `lib/tag/ExemplarsSection.svelte`, `ExemplarStrip.svelte`, `ExemplarModal.svelte`. Give `TagChip` the instance's `exemplar` when it has `attachedFileId`. After an exemplar write, call `notifyRelationshipChanged()`.
 - Quick apply: `lib/tag/QuickApplyBar.svelte` (parser `lib/tag/quickApply.ts`, pure) on the Tag page; it sends one `POST /selection/batch`.
+- Similar images: `FileTile` shows the `×N` (copies) and `≈` (a copy) badges. The file page has a "Similar files" section with Make primary and Detach. The viewer shows a strip of copies only for an image slide with `memberCount > 0`.
 - Jobs: each job type registers in `client/src/lib/jobs/registry.ts` (label, `Options` form, `describe`/`counters`, optional `Details`, `selection`, `minimumVisibility`). Add a type under `lib/jobs/<type>/` and import it in `lib/jobs/index.ts`. Options forms get `libraryId` and `initial` and emit options without the library or selection. Admins edit automations in `lib/jobs/AutomationModal.svelte`; there is no automation page.
 - Folder view: `client/src/lib/folders/`. A page registers `FolderContext` with `setFolderContext` and clears it on exit.
 - Context menu (`client/src/lib/contextmenu/`): one delegated listener builds the menu from data attributes: `data-context="tag"` (+ `data-tag-id`, `data-tag-name`, `data-attached-file`, `data-exemplar`), `data-context="file"` (+ `data-file-id`, `data-file-name`), or `data-context="directory"` (+ `data-directory-path`, `data-directory-name`). `ContextMenuItem.children` makes a submenu (one level). The "Automations ▸" submenu reads `selectionAutomations()` (`lib/automations.svelte.ts`).

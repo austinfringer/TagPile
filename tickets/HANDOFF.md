@@ -9,8 +9,8 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 | A     | T01-01 to 05 | in progress |         |
 | B     | T01-06 to 11 | todo        |         |
 | C     | T01-12 to 14 | done        | 68bbedf |
-| D     | T01-15 to 19 | done        | (this)  |
-| E     | T01-20, 21   | in progress |         |
+| D     | T01-15 to 19 | done        | 24eea36 |
+| E     | T01-20, 21   | done        | (this)  |
 
 ## Ticket log
 
@@ -33,6 +33,8 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 - T01-17 done (Sonnet). `FileTile` badges `×N` and `≈`; `data-file-id` is the primary; `FolderView` selects the primary and opens the member's bytes.
 - T01-18 done (Sonnet). File page "Similar files (N)" with Make primary and Detach.
 - T01-19 done (Haiku). Viewer strip for `memberCount > 0` and image slides only. Not done: a viewer opened on a member shows no strip (the viewer does not know the primary).
+- T01-20 done (Sonnet). `e2e/tests/similar-images.spec.ts`; full E2E suite passes (8 tests). The folder view shows no tags, so the test checks the member's file page for the tag.
+- T01-21 done (Haiku). AGENTS.md, README "Similar images" (with Limits), CHANGELOG, `docs/tags.md`, `docs/TagSearchAPI.md`. A job run does not repair the primary-location gap; the README names Make primary as the fix.
 
 ## Notes and deviations
 

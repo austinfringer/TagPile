@@ -173,6 +173,34 @@ The model gets each image with its metadata and the tags that you choose for the
 
 The Decision model job asks the [OpenRouter Decisions API](https://openrouter.ai) one yes/no question for each chosen tag and each image, and applies the tags whose probability is at or above the apply threshold. A probability between the uncertain threshold and the apply threshold puts the file under **Files to review**. Set the endpoint, the model, and the two thresholds in **Settings > LLM endpoint**. It uses the API key of the LLM endpoint.
 
+## Similar images
+
+The **Similar images** job finds copies of a picture. It finds re-encoded files, re-exports, resized copies, and re-uploads. It does not find rotated or cropped pictures, or bursts of photos taken one after another. Only PNG, JPEG, and WebP files are compared. A user who can tag files can run the job.
+
+The job compares the pictures of the library with two distances. Each distance counts the bits that differ between two picture fingerprints (0 to 7):
+
+- **Merge at distance** (default 2): a picture at or below this distance joins the group of the picture it matches.
+- **Review up to distance** (default 6): a picture above the merge distance, up to this distance, becomes a candidate for review.
+
+The job compares two pictures only when their width-to-height ratios match within 2%.
+
+A group has one primary file and its copies. The primary keeps the tags, and the copies show the tags of the primary. A group belongs to one library. The same file can be in a group in one library and alone in another.
+
+To review candidates, open the job page and use **Candidates to review**:
+
+- **Merge** joins the two groups.
+- **Reject** keeps the two files apart. The job does not propose the pair again.
+
+On a file page, **Similar files** lists the group of the file. **Make primary** makes a copy the primary of the group. **Detach** removes a copy from the group. The copy gets the tags of the primary, and the job does not propose it again.
+
+In search, a group counts as one file. A tile of a primary shows `×N`, where N counts the primary and its copies. In the folder view, a tile of a copy shows `≈`.
+
+The API route `GET /api/files/:id` covers all libraries and shows the tags of the file itself. A copy shows no tags there. Use `GET /api/libraries/:libraryId/files/:fileId` to see the tags of its group.
+
+### Limits
+
+- If the content at the path of a primary changes, and the old file is still in another library, the group can disappear from search in this library. A user can fix it with **Make primary** on a copy that has a location in this library.
+
 ## Development
 
 ```sh
