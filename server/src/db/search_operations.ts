@@ -667,6 +667,8 @@ export type CompiledSearch = {
   orderBy: string[];
   /** The parameters of `orderBy`, in order. */
   orderParams: SqlValue[];
+  /** The `sort:` commands, in order. The folder view also sorts directories by them. */
+  sorts: SortCommand[];
 };
 
 /** Compiles `query` to SQL parts over the `files` row. The caller adds the library visibility
@@ -695,7 +697,7 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
     orderBy.push(`${key} IS NULL, ${key} ${dir}`); //locations without a recorded time sort last
     orderParams.push(libraryId, libraryId);
   }
-  return { where, orderBy, orderParams };
+  return { where, orderBy, orderParams, sorts: parsed.sorts };
 }
 
 /** Runs `query` (the docs/tags.md search language) and returns the ids of the files that match

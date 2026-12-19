@@ -147,6 +147,65 @@ describe('folder_operations', () => {
       ]);
     });
 
+    it('sorts the directories by the total size of the matching files below them', () => {
+      add('small/a.png', { size: 2 });
+      add('big/a.png', { size: 5 });
+      add('big/deep/b.png', { size: 5 });
+      add('mid/a.png', { size: 3 });
+      add('mid/b.txt', { size: 4 });
+      add('tie/a.png', { size: 7 });
+      add('file.png', { size: 100 });
+      expect(names(list('', { query: 'sort:-size' }).entries)).toEqual([
+        'd:big',
+        'd:mid',
+        'd:tie',
+        'd:small',
+        'f:file.png',
+      ]);
+      expect(names(list('', { query: 'sort:size' }).entries)).toEqual([
+        'd:small',
+        'd:mid',
+        'd:tie',
+        'd:big',
+        'f:file.png',
+      ]);
+      //The query filters the files that count.
+      expect(names(list('', { query: 'type:image sort:-size' }).entries)).toEqual([
+        'd:big',
+        'd:tie',
+        'd:mid',
+        'd:small',
+        'f:file.png',
+      ]);
+      const big = dirsOf(list('', { query: 'sort:-size' }).entries)[0]!;
+      expect(big).toMatchObject({ fileCount: 2, previewFileIds: [expect.any(Number)] });
+    });
+
+    it('sorts the directories by their latest change, with no time last', () => {
+      const at = (path: string, modified: number | null) =>
+        fileOps.createLocation(
+          db,
+          path,
+          libraryId,
+          fileOps.createFile(db, `hash${nextHash++}`, 1),
+          fileOps.locationMetadata(path, 1, modified),
+        );
+      at('old/a.png', 10);
+      at('new/a.png', 5);
+      at('new/b.png', 50);
+      at('none/a.png', null);
+      expect(names(list('', { query: 'sort:-modified_at' }).entries)).toEqual([
+        'd:new',
+        'd:old',
+        'd:none',
+      ]);
+      expect(names(list('', { query: 'sort:modified_at' }).entries)).toEqual([
+        'd:old',
+        'd:new',
+        'd:none',
+      ]);
+    });
+
     it('pages across the boundary between directories and files', () => {
       for (const d of ['d1', 'd2', 'd3']) add(`${d}/x.txt`);
       for (const f of ['f1', 'f2', 'f3']) add(`${f}.txt`);

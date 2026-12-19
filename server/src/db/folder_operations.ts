@@ -11,7 +11,12 @@ import Path from 'node:path';
 import { getFileSummaries, type FileSummary } from './file_operations.ts';
 import { baseName, childRange, toApiPath } from './folder_paths.ts';
 import type { Db } from './index.ts';
-import { compileSearch, type CompiledSearch, type SqlValue } from './search_operations.ts';
+import {
+  compileSearch,
+  type CompiledSearch,
+  type SortCommand,
+  type SqlValue,
+} from './search_operations.ts';
 
 const inClause = (values: readonly string[]) => ({
   sql: values.map(() => '?').join(', '),
@@ -51,7 +56,7 @@ export type FolderEntry = DirectoryEntry | FileEntry;
 export type FolderListing = {
   /** Directories plus direct files, ignoring limit and offset. */
   total: number;
-  /** Directories by name first, then files. */
+  /** Directories first, then files, each by the `sort:` commands and then by name. */
   entries: FolderEntry[];
 };
 
@@ -152,6 +157,39 @@ function sortByName(names: string[]) {
   for (let i = 0; i < keyed.length; i++) names[i] = keyed[i]!.name;
 }
 
+/** The sort keys of one subdirectory: the sum of the file sizes, the latest `modified_at`
+ *  and the earliest `created_at` of the matching locations below it. */
+type DirKeys = {
+  total_size: number;
+  latest_modified: number | null;
+  earliest_created: number | null;
+};
+
+const keyOf = (keys: DirKeys, field: SortCommand['field']): number | null =>
+  field === 'size'
+    ? keys.total_size
+    : field === 'modified_at'
+      ? keys.latest_modified
+      : keys.earliest_created;
+
+/** Sorts names in place by the `sort:` commands, then by name. A null key sorts last in
+ *  both directions, as it does for files. */
+function sortByKeys(names: string[], keys: Map<string, DirKeys>, sorts: readonly SortCommand[]) {
+  sortByName(names);
+  const rank = new Map(names.map((name, i) => [name, i]));
+  names.sort((a, b) => {
+    for (const { field, descending } of sorts) {
+      const x = keyOf(keys.get(a)!, field);
+      const y = keyOf(keys.get(b)!, field);
+      if (x === y) continue;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return descending ? y - x : x - y;
+    }
+    return rank.get(a)! - rank.get(b)!;
+  });
+}
+
 type DirectoryScan = {
   /** The subdirectory names, in listing order. */
   names: string[];
@@ -180,7 +218,7 @@ function subtreeCounts(db: Db, libraryId: number, child: string, sep: string): D
     .get(libraryId, lo, hi) as DirCounts;
 }
 
-type GroupRow = { name: string | null } & DirCounts;
+type GroupRow = { name: string | null } & DirCounts & Partial<DirKeys>;
 
 /** Adds grouped rows (a null name holds the direct files) to a scan. */
 function addGroups(scan: DirectoryScan, rows: readonly GroupRow[]) {
@@ -193,8 +231,9 @@ function addGroups(scan: DirectoryScan, rows: readonly GroupRow[]) {
   }
 }
 
-/** The subdirectories and the direct file count of a directory. A query with terms groups the
- *  matching locations in one pass. Without terms, the scan first skips: it finds the first
+/** The subdirectories and the direct file count of a directory. A query with terms or with
+ *  `sort:` commands groups the matching locations in one pass; with `sort:` commands the pass
+ *  also gets the sort keys, and the names are in sort order. Without either, the scan first skips: it finds the first
  *  location of a subdirectory, then jumps to the end of that subtree, so it does not read the
  *  rows of the subtrees. This is fast for a few large subdirectories. For many small
  *  subdirectories one statement for each skip costs more than reading the rows, so after each
@@ -207,6 +246,22 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
     `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
        COUNT(*) AS file_count, COALESCE(SUM(l.missing), 0) AS missing_count
      FROM ${from} ${where} GROUP BY name`;
+  const { sorts } = scope.compiled;
+  if (sorts.length > 0) {
+    //The size is on the files row, so this pass needs the join.
+    const rows = db
+      .prepare(
+        `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
+           COUNT(*) AS file_count, COALESCE(SUM(l.missing), 0) AS missing_count,
+           COALESCE(SUM(files.size), 0) AS total_size,
+           MAX(l.modified_at) AS latest_modified, MIN(l.created_at) AS earliest_created
+         FROM ${scope.from} GROUP BY name`,
+      )
+      .all(...scope.params, scope.named) as (GroupRow & DirKeys)[];
+    addGroups(scan, rows);
+    sortByKeys(scan.names, new Map(rows.map((row) => [row.name ?? '', row])), sorts);
+    return scan;
+  }
   if (scope.compiled.where !== null) {
     addGroups(
       scan,
@@ -314,8 +369,10 @@ function defaultPreviews(
   return rows.map((r) => r.file_id);
 }
 
-/** One page of the entries of the stored directory `dir`: subdirectories by name, then direct
- *  files (by the query's `sort:` commands, then by path). Each directory on the page gets its
+/** One page of the entries of the stored directory `dir`: subdirectories, then direct files.
+ *  Both go by the query's `sort:` commands, then by name (directories) or path (files). A
+ *  directory sorts by the sum of its file sizes (`size`), its latest `modified_at`, or its
+ *  earliest `created_at`, over the matching locations below it. Each directory on the page gets its
  *  preview files. Throws SearchSyntaxError for a bad query. */
 export function listFolder(
   db: Db,

@@ -4,6 +4,7 @@ import {
   setSort,
   setType,
   sortOf,
+  sortOptions,
   splitTerms,
   termMarks,
   toggleTag,
@@ -104,6 +105,14 @@ describe('sort', () => {
     expect(setSort('cat', '-size')).toBe('cat sort:-size');
     expect(setSort('sort:size cat', '-created_at')).toBe('cat sort:-created_at');
     expect(setSort('cat sort:size', '')).toBe('cat');
+  });
+
+  it('gives the same sort commands in both modes, with folder labels in the folder view', () => {
+    const grid = sortOptions('grid');
+    const folders = sortOptions('folders');
+    expect(folders.map((o) => o.value)).toEqual(grid.map((o) => o.value));
+    expect(folders[0]).toEqual({ value: '', label: 'Name' });
+    expect(folders.find((o) => o.value === '-size')?.label).toContain('folder size');
   });
 });
 

@@ -37,6 +37,7 @@
   import FileSearchInput from '../lib/tag/FileSearchInput.svelte';
   import FileTile from '../lib/tag/FileTile.svelte';
   import GridControls, { type TileSize } from '../lib/tag/GridControls.svelte';
+  import { setSort, sortOf } from '../lib/browse/query';
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import SelectionInspector from '../lib/tag/SelectionInspector.svelte';
   import TagPalette from '../lib/tag/TagPalette.svelte';
@@ -352,6 +353,11 @@
               ? null
               : files.pageCount}
           onPage={folderMode ? folders.listing.goToPage : files.goToPage}
+          sort={sortOf(searchDraft)}
+          onSort={(next) => {
+            searchDraft = setSort(searchDraft, next);
+            searchQuery = searchDraft.trim();
+          }}
         >
           {#if folderMode}
             {#if folders.listing.results !== null}

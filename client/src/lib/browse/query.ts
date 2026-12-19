@@ -113,6 +113,24 @@ export function toggleTag(query: string, name: string, exclude = false): string 
   return (excluded === exclude ? rest : addTerms(rest, added)).join(' ');
 }
 
+export type SortOption = { value: string; label: string };
+
+/** The choices of the Sort dropdown, as `sort:` arguments. `''` is no sort command. In the
+ *  folder view the sort also orders the folders: by the sum of their file sizes, their
+ *  latest change, or their earliest file. */
+export function sortOptions(mode: 'grid' | 'folders'): SortOption[] {
+  const folders = mode === 'folders';
+  return [
+    { value: '', label: folders ? 'Name' : 'Default' },
+    { value: '-size', label: folders ? 'Largest first (folder size)' : 'Largest first' },
+    { value: 'size', label: folders ? 'Smallest first (folder size)' : 'Smallest first' },
+    { value: '-modified_at', label: 'Newest change first' },
+    { value: 'modified_at', label: 'Oldest change first' },
+    { value: '-created_at', label: folders ? 'Newest first' : 'Newest file first' },
+    { value: 'created_at', label: folders ? 'Oldest first' : 'Oldest file first' },
+  ];
+}
+
 /** The sort of the query as the `sort:` argument (`-size`, `modified_at`), or `''`. */
 export function sortOf(query: string): string {
   const term = splitTerms(query).find(isSort);

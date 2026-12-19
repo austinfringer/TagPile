@@ -172,15 +172,6 @@
   const marks = $derived(termMarks(searchDraft));
   const markOf = (tag: TagGraphNode) => marks.get(quoteTagName(tag.name));
 
-  const SORTS = [
-    { value: '-modified_at', label: 'Newest change first' },
-    { value: 'modified_at', label: 'Oldest change first' },
-    { value: '-created_at', label: 'Newest file first' },
-    { value: 'created_at', label: 'Oldest file first' },
-    { value: '-size', label: 'Largest first' },
-    { value: 'size', label: 'Smallest first' },
-  ];
-
   const sort = $derived(sortOf(searchDraft));
 
   // ---- Selection and the viewer ----
@@ -287,19 +278,9 @@
             ? null
             : files.pageCount}
         onPage={folderMode ? folders.listing.goToPage : files.goToPage}
+        {sort}
+        onSort={(next) => setQuery(setSort(searchDraft, next))}
       >
-        <label class="field">
-          <span class="label">Sort</span>
-          <select
-            value={sort}
-            onchange={(event) => setQuery(setSort(searchDraft, event.currentTarget.value))}
-          >
-            <option value="">Default</option>
-            {#each SORTS as option (option.value)}
-              <option value={option.value}>{option.label}</option>
-            {/each}
-          </select>
-        </label>
         {#if folderMode}
           {#if folders.listing.results !== null}
             <span class="readout">
@@ -427,27 +408,6 @@
     gap: 12px;
     padding: 12px 16px;
     background: $color-sidebar-bg;
-  }
-
-  .field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .label {
-      font-size: 11px;
-      color: $color-text-dim;
-    }
-
-    select {
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-    }
   }
 
   .readout {

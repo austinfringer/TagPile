@@ -764,7 +764,12 @@ describe('compileSearch', () => {
   afterEach(() => db.close());
 
   it('gives no predicate and no sort for an empty query', () => {
-    expect(compileSearch(db, '', libraryId)).toEqual({ where: null, orderBy: [], orderParams: [] });
+    expect(compileSearch(db, '', libraryId)).toEqual({
+      where: null,
+      orderBy: [],
+      orderParams: [],
+      sorts: [],
+    });
   });
 
   it('compiles the predicate and the sort terms without a tiebreak', () => {

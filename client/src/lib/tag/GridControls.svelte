@@ -9,6 +9,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Button from '../Button.svelte';
+  import { sortOptions } from '../browse/query';
   import ViewModeToggle from '../folders/ViewModeToggle.svelte';
   import type { ViewMode } from '../folders/folderMode.svelte';
 
@@ -19,6 +20,8 @@
     page,
     pageCount,
     onPage,
+    sort,
+    onSort,
     children,
   }: {
     mode?: ViewMode;
@@ -30,6 +33,10 @@
     /** Total page count, or null to hide the paging buttons (no results loaded). */
     pageCount: number | null;
     onPage: (page: number) => void;
+    /** The `sort:` argument of the query (`-size`), or `''` for none. */
+    sort?: string;
+    /** Called with the chosen `sort:` argument. Without it, the Sort dropdown does not show. */
+    onSort?: (sort: string) => void;
     /** Extra controls on the same line, before the paging buttons. */
     children?: Snippet;
   } = $props();
@@ -47,6 +54,21 @@
       <option value={size}>{size} per page</option>
     {/each}
   </select>
+  {#if onSort}
+    {@const options = sortOptions(mode)}
+    <select
+      aria-label="Sort"
+      value={sort ?? ''}
+      onchange={(event) => onSort(event.currentTarget.value)}
+    >
+      {#each options as option (option.value)}
+        <option value={option.value}>Sort: {option.label}</option>
+      {/each}
+      {#if sort && !options.some((option) => option.value === sort)}
+        <option value={sort}>Sort: {sort}</option>
+      {/if}
+    </select>
+  {/if}
   {@render children?.()}
   {#if pageCount !== null}
     <div class="paging">
