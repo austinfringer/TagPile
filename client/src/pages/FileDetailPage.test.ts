@@ -94,6 +94,36 @@ function detail(overrides: Partial<FileDetail['file']> = {}): FileDetail {
   };
 }
 
+const graphNode = (tagId: number, name: string, isCategory = false) => ({
+  tagId,
+  name,
+  color: null,
+  isCategory,
+  fileCount: 0,
+  parentName: null,
+  aliases: [],
+});
+const graphParent = (subjectTagId: number, tagId: number) => ({
+  subjectTagId,
+  tagId,
+  parent: true,
+  primary: true,
+  component: false,
+  valueCount: 0,
+});
+// Scenes(1, category) > Outdoor(2, plain) > Landscape(5). Moody(9) has no parent.
+const GRAPH = {
+  tags: [
+    graphNode(1, 'Scenes', true),
+    graphNode(2, 'Outdoor'),
+    graphNode(5, 'Landscape'),
+    graphNode(6, 'Golden Hour'),
+    graphNode(8, 'Sun'),
+    graphNode(9, 'Moody'),
+  ],
+  edges: [graphParent(2, 1), graphParent(5, 2)],
+};
+
 function stubFetch(body: () => FileDetail | null) {
   const calls: string[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -105,6 +135,7 @@ function stubFetch(body: () => FileDetail | null) {
       const value = body();
       return value ? json(value) : json({ error: 'File not found' }, 404);
     }
+    if (url === '/api/libraries/3/tag-graph') return json(GRAPH);
     return json({ error: 'Not found' }, 404);
   });
   return calls;
@@ -137,18 +168,17 @@ describe('FileDetailPage', () => {
     expect(within(tags).getByRole('heading', { name: 'Tags (3)' })).toBeInTheDocument();
     expect(within(tags).getByText('Coastline')).toBeInTheDocument();
     expect(within(tags).getByRole('button', { name: 'Sun' })).toBeInTheDocument();
-    expect(within(tags).getByRole('button', { name: 'Landscape' })).toHaveAttribute(
-      'data-attached-file',
-      '10',
-    );
+    expect(
+      within(tags).getByRole('button', { name: 'Landscape' }).closest('[data-context="tag"]'),
+    ).toHaveAttribute('data-attached-file', '10');
 
     expect(within(tags).getByRole('button', { name: 'Moody' })).toHaveAttribute(
       'data-exemplar',
       'positive',
     );
-    expect(within(tags).getByRole('button', { name: 'Landscape' })).not.toHaveAttribute(
-      'data-exemplar',
-    );
+    expect(
+      within(tags).getByRole('button', { name: 'Landscape' }).closest('[data-context="tag"]'),
+    ).not.toHaveAttribute('data-exemplar');
 
     const locations = screen.getByRole('region', { name: 'Locations' });
     expect(
@@ -157,6 +187,16 @@ describe('FileDetailPage', () => {
     expect(within(locations).getByText('Present')).toBeInTheDocument();
     expect(within(locations).getByText('Missing')).toBeInTheDocument();
     expect(within(locations).getByRole('button', { name: 'File #7' })).toBeInTheDocument();
+  });
+
+  it('groups the tags under their nearest category through plain parents', async () => {
+    setActiveLibraryId(3);
+    stubFetch(() => detail());
+    render(FileDetailPage, { id: 10 });
+    const scenes = await screen.findByRole('region', { name: 'Scenes' });
+    expect(within(scenes).getByRole('button', { name: 'Landscape' })).toBeInTheDocument();
+    const other = screen.getByRole('region', { name: 'Uncategorized' });
+    expect(within(other).getByRole('button', { name: 'Moody' })).toBeInTheDocument();
   });
 
   it('opens the tag page and the folder of a location', async () => {

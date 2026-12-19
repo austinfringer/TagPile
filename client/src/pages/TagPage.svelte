@@ -472,6 +472,7 @@
       selection={selectionIds()}
       filesById={knownFiles}
       {tagInfo}
+      {tagIndex}
     />
   {/if}
 </div>

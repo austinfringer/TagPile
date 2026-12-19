@@ -4,7 +4,8 @@
   import { extensionLabel, formatBytes, formatDate } from '../format';
   import Icon from '../Icon.svelte';
   import { ensurePreviews, previewSource } from '../previews.svelte';
-  import TagChip from '../TagChip.svelte';
+  import FileTagList from '../tag/FileTagList.svelte';
+  import type { TagGraphIndex } from '../tagGraph/model';
   import { tagStore } from '../tagStore.svelte';
   import { viewerKind } from './viewers';
   import { FIT, ZOOM_STEP, panBy, zoomAt, type ZoomState } from './zoom';
@@ -17,6 +18,7 @@
     autoplay = false,
     onClose,
     onTagClick,
+    tagIndex,
   }: {
     libraryId: number;
     /** The files to show, in order. */
@@ -29,6 +31,8 @@
     onClose: () => void;
     /** A click on a tag in the info panel. Omit to show the tags as plain chips. */
     onTagClick?: (tagName: string) => void;
+    /** The tag graph of the library. Omit it to load the graph in the info panel. */
+    tagIndex?: TagGraphIndex | null;
   } = $props();
 
   /** Choices for the time that the slideshow shows each file. */
@@ -151,19 +155,6 @@
   const detail = $derived(loaded?.fileId === fileId ? loaded : null);
   const location = $derived(detail?.locations?.[0] ?? null);
   const tagInfo = tagStore();
-
-  const tags = $derived(
-    (detail?.instances ?? [])
-      .filter((instance) => !tagInfo.get(instance.tagId)?.isCategory)
-      .map((instance) => {
-        const info = tagInfo.get(instance.tagId);
-        return {
-          tagId: instance.tagId,
-          name: instance.name ?? info?.name ?? `#${instance.tagId}`,
-          color: info?.color ?? null,
-        };
-      }),
-  );
 
   $effect(() => {
     const id = fileId;
@@ -444,18 +435,17 @@
         <h2>Tags</h2>
         {#if detail === null}
           <p class="dim">Loading…</p>
-        {:else if tags.length === 0}
+        {:else if detail.instances === undefined || detail.instances.length === 0}
           <p class="dim">This file has no tags.</p>
         {:else}
-          <div class="tags">
-            {#each tags as tag (tag.tagId)}
-              <TagChip
-                name={tag.name}
-                color={tag.color}
-                onclick={onTagClick ? () => onTagClick(tag.name) : undefined}
-              />
-            {/each}
-          </div>
+          <FileTagList
+            instances={detail.instances}
+            fileId={detail.fileId}
+            {tagInfo}
+            index={tagIndex}
+            {libraryId}
+            onTagClick={onTagClick ? (tag) => onTagClick(tag.name) : undefined}
+          />
           {#if onTagClick}
             <p class="dim">Click a tag to add it to the search.</p>
           {/if}
@@ -706,13 +696,6 @@
       font-size: 12px;
       font-weight: 600;
     }
-  }
-
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin-bottom: 8px;
   }
 
   .dim {

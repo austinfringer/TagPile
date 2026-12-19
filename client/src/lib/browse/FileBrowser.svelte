@@ -374,6 +374,7 @@
     startIndex={viewer.startIndex}
     onClose={() => (viewer = null)}
     onTagClick={searchForTag}
+    {tagIndex}
   />
 {/if}
 

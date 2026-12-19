@@ -1,27 +1,20 @@
 <script lang="ts">
-  import { SvelteMap } from 'svelte/reactivity';
-  import TagChip from '../TagChip.svelte';
+  import FileTagList from './FileTagList.svelte';
   import StackViewerModal from './StackViewerModal.svelte';
-  import { fileValueText, formatBytes, formatDate } from '../format';
+  import { formatBytes, formatDate } from '../format';
   import { ensurePreviews, previewSource } from '../previews.svelte';
   import { tagStore } from '../tagStore.svelte';
-  import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
+  import type { TagGraphIndex } from '../tagGraph/model';
   import FolderPreview from '../folders/FolderPreview.svelte';
   import Button from '../Button.svelte';
-  import type {
-    ExemplarPolarity,
-    FileSummary,
-    FileValue,
-    FolderInfo,
-    QueriedFile,
-    TagSummary,
-  } from '../api';
+  import type { FileSummary, FolderInfo, QueriedFile, TagSummary } from '../api';
 
   let {
     detail,
     selection,
     filesById,
     tagInfo = tagStore(),
+    tagIndex = null,
     folder = null,
     directories = [],
     canTag = false,
@@ -33,6 +26,8 @@
     selection: number[];
     filesById: ReadonlyMap<number, FileSummary>;
     tagInfo?: ReadonlyMap<number, TagSummary>;
+    /** The tag graph of the library. The tag list groups the tags by category with it. */
+    tagIndex?: TagGraphIndex | null;
     /** Set when the most recent entry is a folder. It replaces the deck and the file detail. */
     folder?: FolderInfo | null;
     /** Selected folder paths, for the selection count. */
@@ -42,61 +37,6 @@
     /** Called when the user resets the custom folder preview. */
     onResetPreview?: () => void;
   } = $props();
-
-  const UNCATEGORIZED = 'Uncategorized';
-
-  interface InspectorGroup {
-    name: string;
-    valued: InstanceView[];
-    plain: InstanceView[];
-  }
-
-  interface InstanceView {
-    tagId: number;
-    name: string;
-    color: string | null;
-    values: FileValue[];
-    exemplar: ExemplarPolarity | null;
-  }
-
-  /** Instances of the active file grouped by their tag's category, in library-vocabulary
-   *  order they arrive in. Tags with values render as full rows first; tags without
-   *  values wrap in a grid below them. */
-  const groups = $derived.by((): InspectorGroup[] => {
-    const byCategory = new SvelteMap<string, { valued: InstanceView[]; plain: InstanceView[] }>();
-    const tagsByName = new SvelteMap<string, TagSummary>();
-    for (const t of tagInfo.values()) {
-      tagsByName.set(t.name, t);
-    }
-    for (const inst of detail?.instances ?? []) {
-      const info = tagInfo.get(inst.tagId);
-      const instName = inst.name ?? info?.name ?? `#${inst.tagId}`;
-      if (info?.isCategory) {
-        if (!byCategory.has(instName)) byCategory.set(instName, { valued: [], plain: [] });
-        continue;
-      }
-      const parentName = info?.parentName ?? null;
-      const parent = parentName ? tagsByName.get(parentName) : undefined;
-      const key =
-        parentName && (parent === undefined || parent.isCategory) ? parentName : UNCATEGORIZED;
-      const bucket = byCategory.get(key) ?? { valued: [], plain: [] };
-      const view: InstanceView = {
-        tagId: inst.tagId,
-        name: instName,
-        color: info?.color ?? null,
-        values: inst.values,
-        exemplar: inst.exemplar ?? null,
-      };
-      (inst.values.length > 0 ? bucket.valued : bucket.plain).push(view);
-      byCategory.set(key, bucket);
-    }
-    const named = [...byCategory.entries()]
-      .filter(([name]) => name !== UNCATEGORIZED)
-      .map(([name, bucket]) => ({ name, ...bucket }));
-    const uncategorized = byCategory.get(UNCATEGORIZED);
-    if (uncategorized) named.push({ name: UNCATEGORIZED, ...uncategorized });
-    return named;
-  });
 
   /** The deck shows the last files selected, most recent on top, fanned to the top-left.
    *  Clicking it opens the full-screen stack viewer. */
@@ -117,21 +57,6 @@
     const name = file?.name ?? `#${fileId}`;
     const raw = file?.extension ?? /\.([^.]+)$/.exec(name)?.[1] ?? null;
     return raw ? raw.toUpperCase() : 'FILE';
-  }
-
-  function tagChipsOf(values: FileValue[]): { valueId: number; tagId: number }[] {
-    return values.flatMap((v) =>
-      v.kind === 'tag' ? [{ valueId: v.valueId, tagId: v.refTagId }] : [],
-    );
-  }
-
-  function textValuesOf(values: FileValue[]): FileValue[] {
-    return values.filter((v) => v.kind !== 'tag');
-  }
-
-  function specOf(color: string | null): string {
-    const spec = tagColorSpec(color ?? DEFAULT_TAG_COLOR);
-    return `background-color: ${spec.fill}; border-color: ${spec.border}; color: ${spec.text};`;
   }
 
   const location = $derived(detail?.locations?.[0] ?? null);
@@ -225,60 +150,12 @@
           </div>
         </div>
 
-        {#each groups as group (group.name)}
-          <section class="category">
-            <h2>{group.name}</h2>
-            {#each group.valued as inst (inst.tagId)}
-              {@const chips = tagChipsOf(inst.values)}
-              <div
-                class="tag-value"
-                style={specOf(inst.color)}
-                data-context="tag"
-                data-tag-id={inst.tagId}
-                data-tag-name={inst.name}
-                data-attached-file={detail.fileId}
-                data-exemplar={inst.exemplar ?? undefined}
-              >
-                <span class="tag-value-name">
-                  {inst.name}{#if inst.exemplar}<span class="exemplar-badge" aria-hidden="true">
-                      {inst.exemplar === 'positive' ? '★' : '⊘'}
-                    </span>{/if}
-                </span>
-                <span class="tag-value-values">
-                  {#each textValuesOf(inst.values) as value (value.valueId)}
-                    <p>{fileValueText(value)}</p>
-                  {/each}
-                  {#if chips.length > 0}
-                    <span class="tag-value-chips">
-                      {#each chips as chip (chip.valueId)}
-                        {@const info = tagInfo.get(chip.tagId)}
-                        <TagChip
-                          name={info?.name ?? `#${chip.tagId}`}
-                          color={info?.color ?? null}
-                          tagId={chip.tagId}
-                          attachedFileId={detail.fileId}
-                        />
-                      {/each}
-                    </span>
-                  {/if}
-                </span>
-              </div>
-            {/each}
-            {#if group.plain.length > 0}
-              <div class="category-tags">
-                {#each group.plain as inst (inst.tagId)}
-                  <TagChip
-                    name={inst.name}
-                    color={inst.color}
-                    tagId={inst.tagId}
-                    attachedFileId={detail.fileId}
-                    exemplar={inst.exemplar}
-                  />
-                {/each}
-              </div>
-            {/if}
-          </section>
-        {/each}
+        <FileTagList
+          instances={detail.instances ?? []}
+          fileId={detail.fileId}
+          {tagInfo}
+          index={tagIndex}
+        />
       </div>
     {/if}
   {/if}
@@ -390,67 +267,5 @@
     color: $color-text-strong;
     text-align: right;
     overflow-wrap: break-word;
-  }
-
-  .category {
-    h2 {
-      margin: 0 0 5px;
-      font-size: 12px;
-      font-weight: 600;
-      color: white;
-    }
-  }
-
-  .category-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    align-items: center;
-  }
-
-  .tag-value {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 20px;
-    padding: 4px;
-    margin-bottom: 5px;
-    border: 1px solid transparent;
-    border-radius: 2px;
-  }
-
-  .exemplar-badge {
-    margin-left: 3px;
-    font-size: 10px;
-    line-height: 1;
-  }
-
-  .tag-value-name {
-    flex-shrink: 0;
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  .tag-value-values {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    flex-direction: column;
-    gap: 5px;
-    font-size: 10px;
-    font-weight: 500;
-
-    p {
-      margin: 0;
-      overflow-wrap: break-word;
-    }
-  }
-
-  .tag-value-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    align-items: center;
   }
 </style>

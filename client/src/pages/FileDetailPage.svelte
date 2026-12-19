@@ -3,10 +3,10 @@
   import { viewerKind } from '../lib/browse/viewers';
   import { relationshipStamp, resolveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
   import { parentPath } from '../lib/folders/path';
-  import { extensionLabel, fileValueText, formatBytes, formatDateTime } from '../lib/format';
+  import { extensionLabel, formatBytes, formatDateTime } from '../lib/format';
   import { ensurePreviews, previewSource } from '../lib/previews.svelte';
   import { goBack, navigate } from '../lib/router.svelte';
-  import TagChip from '../lib/TagChip.svelte';
+  import FileTagList from '../lib/tag/FileTagList.svelte';
   import { tagStore } from '../lib/tagStore.svelte';
 
   let { id, libraryId = null }: { id: string | number; libraryId?: number | null } = $props();
@@ -16,6 +16,8 @@
   let detail = $state<FileDetail | null>(null);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
+  /** The library of the loaded file. The tag list loads its tag graph. */
+  let loadedLibraryId = $state<number | null>(null);
   /** The browser could not load or decode the content. */
   let contentFailed = $state(false);
 
@@ -38,9 +40,11 @@
     let cancelled = false;
     (async () => {
       try {
-        const result = await fetchFile(await resolveLibraryId(explicit), fId);
+        const resolved = await resolveLibraryId(explicit);
+        const result = await fetchFile(resolved, fId);
         if (!cancelled) {
           detail = result;
+          loadedLibraryId = resolved;
           loadError = null;
         }
       } catch (e) {
@@ -61,25 +65,6 @@
     if (Number.isInteger(fileId) && fileId > 0) return ensurePreviews([fileId]);
   });
   const preview = $derived(previewSource(fileId));
-
-  const tags = $derived(
-    (detail?.instances ?? []).map((instance) => {
-      const info = tagInfo.get(instance.tagId);
-      return {
-        tagId: instance.tagId,
-        name: instance.name ?? info?.name ?? `#${instance.tagId}`,
-        color: info?.color ?? null,
-        isCategory: info?.isCategory ?? false,
-        values: instance.values,
-        exemplar: instance.exemplar ?? null,
-      };
-    }),
-  );
-
-  function chipOf(tagId: number) {
-    const info = tagInfo.get(tagId);
-    return { name: info?.name ?? `#${tagId}`, color: info?.color ?? null };
-  }
 
   /** The location path in the API form (`/` between segments). */
   const apiPath = (location: FileLocation) => location.path.replace(/\\/g, '/');
@@ -178,47 +163,17 @@
         </section>
 
         <section class="panel" aria-label="Tags">
-          <h2 class="section-title">Tags ({tags.length})</h2>
-          {#if tags.length === 0}
+          <h2 class="section-title">Tags ({detail.instances.length})</h2>
+          {#if detail.instances.length === 0}
             <p class="placeholder">This file has no tags.</p>
           {:else}
-            <ul class="tag-list">
-              {#each tags as tag (tag.tagId)}
-                <li>
-                  <TagChip
-                    name={tag.name}
-                    color={tag.color}
-                    tagId={tag.tagId}
-                    attachedFileId={file.fileId}
-                    exemplar={tag.exemplar}
-                    onclick={() => navigate(`/tags/${tag.tagId}`)}
-                  />
-                  {#if tag.isCategory}
-                    <span class="note">category</span>
-                  {/if}
-                  {#if tag.values.length > 0}
-                    <ul class="values">
-                      {#each tag.values as value (value.valueId)}
-                        <li>
-                          <span class="kind">{value.kind}</span>
-                          {#if value.kind === 'tag'}
-                            {@const ref = chipOf(value.refTagId)}
-                            <TagChip
-                              name={ref.name}
-                              color={ref.color}
-                              tagId={value.refTagId}
-                              onclick={() => navigate(`/tags/${value.refTagId}`)}
-                            />
-                          {:else}
-                            <span class="value">{fileValueText(value)}</span>
-                          {/if}
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
+            <FileTagList
+              instances={detail.instances}
+              fileId={file.fileId}
+              {tagInfo}
+              libraryId={loadedLibraryId}
+              onTagClick={(tag) => navigate(`/tags/${tag.tagId}`)}
+            />
             <p class="hint">Right-click a tag to add a value or remove it from the file.</p>
           {/if}
         </section>
@@ -449,44 +404,6 @@
     &.columns {
       grid-template-columns: repeat(auto-fill, minmax(110px, auto) minmax(160px, 1fr));
     }
-  }
-
-  .tag-list,
-  .values {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .values {
-    gap: 4px;
-    margin: 4px 0 0 12px;
-
-    li {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-    }
-  }
-
-  .kind,
-  .note {
-    font-size: 10px;
-    font-weight: 600;
-    color: $color-text-dim;
-    text-transform: uppercase;
-  }
-
-  .note {
-    margin-left: 6px;
-  }
-
-  .value {
-    overflow-wrap: anywhere;
   }
 
   .location {
