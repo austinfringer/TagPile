@@ -1095,6 +1095,47 @@ export async function fetchTagGraph(
   return res;
 }
 
+/** A tag export (docs/TagExport.md). The client does not read the tags; it only saves the
+ *  export as a file and sends a file back to the import. */
+export interface TagExport {
+  format: 'tagpile-tags';
+  version: number;
+  exportedAt: string;
+  library: string;
+  tags: unknown[];
+}
+
+export interface TagImportResult {
+  tagsCreated: number;
+  tagsMatched: number;
+  aliasesAdded: number;
+  relationshipsAdded: number;
+  valuesAdded: number;
+}
+
+/** All tags of the library with their aliases, relationships and values. No file data. */
+export async function exportLibraryTags(
+  libraryId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<TagExport> {
+  return apiRequest<TagExport>(fetchFn, 'export tags', libraryPath(libraryId, 'tag-export'));
+}
+
+/** Adds the tags of an export to the library. Tags that match by name and place merge. */
+export async function importLibraryTags(
+  libraryId: number,
+  data: unknown,
+  fetchFn: typeof fetch = fetch,
+): Promise<TagImportResult> {
+  return apiRequest<TagImportResult>(
+    fetchFn,
+    'import tags',
+    libraryPath(libraryId, 'tag-import'),
+    'POST',
+    data,
+  );
+}
+
 export async function createTag(
   libraryId: number,
   input: CreateTagInput,

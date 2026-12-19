@@ -36,6 +36,30 @@ function stubFetch(libraries: LibrarySummary[], createError?: string) {
       if (index >= 0) libraries.splice(index, 1);
       return new Response(null, { status: 204 });
     }
+    if (url === '/api/libraries/1/tag-export') {
+      return new Response(
+        JSON.stringify({
+          format: 'tagpile-tags',
+          version: 1,
+          exportedAt: '',
+          library: 'Photos',
+          tags: [{}, {}],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url === '/api/libraries/1/tag-import' && init?.method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          tagsCreated: 2,
+          tagsMatched: 1,
+          aliasesAdded: 0,
+          relationshipsAdded: 3,
+          valuesAdded: 4,
+        }),
+        { status: 200 },
+      );
+    }
     if (url === '/api/libraries')
       return new Response(JSON.stringify({ libraries }), { status: 200 });
     return new Response(JSON.stringify({}), { status: 404 });
@@ -204,5 +228,59 @@ describe('LibrariesPage', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('');
+  });
+
+  it('exports the tags of a library as a JSON download', async () => {
+    const calls = stubFetch([library({ library_id: 1, name: 'My Photos' })]);
+    const createObjectURL = vi.fn(() => 'blob:tags');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(LibrariesPage);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Export tags' }));
+
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(calls.some((c) => c.url === '/api/libraries/1/tag-export')).toBe(true);
+    const anchor = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe('My_Photos-tags.json');
+    click.mockRestore();
+  });
+
+  it('imports a chosen tag export file, and offers Import only with canCreateTag', async () => {
+    const calls = stubFetch([
+      library({ library_id: 1, name: 'Photos' }),
+      library({
+        library_id: 2,
+        name: 'Docs',
+        permissions: {
+          canRead: true,
+          canCreateTag: false,
+          canTagFiles: false,
+          canManageLibrary: false,
+        },
+      }),
+    ]);
+    render(LibrariesPage);
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Export tags' })).toHaveLength(2),
+    );
+    const importButtons = screen.getAllByRole('button', { name: 'Import tags' });
+    expect(importButtons).toHaveLength(1);
+
+    const input = screen.getByLabelText('Tag export file') as HTMLInputElement;
+    const inputClick = vi.spyOn(input, 'click').mockImplementation(() => {});
+    await fireEvent.click(importButtons[0]!);
+    expect(inputClick).toHaveBeenCalled();
+
+    const body = JSON.stringify({ format: 'tagpile-tags', version: 1, tags: [] });
+    const file = new File([body], 'tags.json', { type: 'application/json' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await fireEvent.change(input);
+
+    await waitFor(() => {
+      const post = calls.find((c) => c.url === '/api/libraries/1/tag-import');
+      expect(post?.init?.body).toBe(body);
+    });
   });
 });

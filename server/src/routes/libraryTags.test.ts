@@ -470,4 +470,39 @@ describe('library tag routes', () => {
       }).expect(400);
     });
   });
+
+  describe('tag export and import', () => {
+    it('exports the tags as a JSON download', async () => {
+      const t = tag();
+      const res = await get('/tag-export', carol).expect(200);
+      expect(res.headers['content-disposition']).toBe('attachment; filename="A-tags.json"');
+      expect(res.body.format).toBe('tagpile-tags');
+      expect(res.body.tags.some((x: { id: number }) => x.id === t)).toBe(true);
+      await get('/tag-export', bob).expect(404);
+    });
+
+    it('imports an export and needs can_create_tag', async () => {
+      const exported = (await get('/tag-export')).body;
+      const res = await request(app)
+        .post(`/api/libraries/${libB}/tag-import`)
+        .set('Cookie', bob)
+        .send(exported)
+        .expect(200);
+      expect(res.body.tagsCreated).toBe(exported.tags.length);
+      await send('post', '/tag-import', exported, carol).expect(403);
+      await send('post', '/tag-import', { format: 'x' }).expect(400);
+      await request(app).post(`${base()}/tag-import`).send(exported).expect(401);
+    });
+
+    it('accepts a body above the default JSON limit', async () => {
+      const tags = Array.from({ length: 3000 }, (_, i) => ({
+        id: i + 1,
+        aliases: [{ text: `bulk-${i}-${'x'.repeat(40)}`, primary: true }],
+      }));
+      const body = { format: 'tagpile-tags', version: 1, tags };
+      expect(JSON.stringify(body).length).toBeGreaterThan(100_000);
+      const res = await send('post', '/tag-import', body).expect(200);
+      expect(res.body.tagsCreated).toBe(3000);
+    });
+  });
 });

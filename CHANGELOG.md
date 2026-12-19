@@ -23,6 +23,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The LLM job puts the details of each tag of the run (the data that `get_tag` gives) in the first message for each file. The tags come before the file metadata, so an endpoint with a prompt cache can use the cache.
 - The `recommend_tag` tool of the LLM job records a recommended new tag with a description, which can mention tags as `[[tag name]]`. The job page lists the recommendations under "Recommended tags", each with an Import button that creates the tag with the description as its wiki. "Show only recommended tags" filters the request log.
 - A `[[tag]]` link in a wiki links the two tags. The graph shows links as dotted lines, with an arrow to the linked tag, or no arrow when the tags link to each other. The graph of a tag includes the tags that link to it, and the relationship editor lists them under "Linked from". Removing the link from the wiki removes the relationship, unless the relationship also has a parent, component, or value.
+- Tag export and import. On the Libraries page, **Export tags** saves all tags of a library as a JSON file: aliases, color, category, wiki, and the relationships with their values (parents, components, text, number, and tag values). It does not save file tags or exemplars. **Import tags** reads the file into a library. A tag with the same name in the same place merges; the import adds and never removes, and if one tag fails, no tag changes. See `docs/TagExport.md`.
 
 ### Changed
 

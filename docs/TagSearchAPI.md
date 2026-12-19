@@ -108,6 +108,8 @@ Tag colors cascade. A tag with no color of its own (`color: null` in `POST`/`PAT
 
 `GET /tag-graph` returns `{ tags, edges }` for the tag browser and the Manage tags page. `tags` holds every tag of the library, ordered by name: `{ tagId, name, color, isCategory, fileCount, parentName, aliases }`. `edges` holds every tag-tag relationship: `{ subjectTagId, tagId, parent, primary, component, valueCount }`. `valueCount` counts the values that are not `parent` or `component`.
 
+`GET /tag-export` (`can_read`) and `POST /tag-import` (`can_create_tag`) move the tag vocabulary of a library as JSON, without file data. See `TagExport.md`.
+
 Alias text must be unique among siblings (see `tags.md`). The empty text and `*` are rejected.
 
 The global `GET /api/files/:id` stays. It is the cross-library view of one file.

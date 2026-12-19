@@ -2,7 +2,16 @@
   import Button from '../lib/Button.svelte';
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import Pill from '../lib/Pill.svelte';
-  import { createLibrary, deleteLibrary, fetchLibraries, type LibrarySummary } from '../lib/api';
+  import {
+    createLibrary,
+    deleteLibrary,
+    exportLibraryTags,
+    fetchLibraries,
+    importLibraryTags,
+    type LibrarySummary,
+  } from '../lib/api';
+  import { notifyRelationshipChanged } from '../lib/contextmenu/contextmenu.svelte';
+  import { showToast } from '../lib/toast.svelte';
 
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
@@ -11,6 +20,66 @@
   let createError = $state<string | null>(null);
   let creating = $state(false);
   let pendingDelete = $state<LibrarySummary | null>(null);
+  let busyLibraryId = $state<number | null>(null);
+  let importTarget: LibrarySummary | null = null;
+  let fileInput: HTMLInputElement | undefined = $state();
+
+  const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  async function exportTags(library: LibrarySummary) {
+    busyLibraryId = library.library_id;
+    try {
+      const data = await exportLibraryTags(library.library_id);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${library.name.replace(/[^\w.-]+/g, '_') || 'library'}-tags.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${data.tags.length} tags from “${library.name}”`, 'success');
+    } catch (e) {
+      showToast(errorText(e), 'error');
+    } finally {
+      busyLibraryId = null;
+    }
+  }
+
+  function chooseImportFile(library: LibrarySummary) {
+    importTarget = library;
+    fileInput?.click();
+  }
+
+  async function onImportFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const library = importTarget;
+    importTarget = null;
+    if (!file || !library) return;
+    let data: unknown;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      showToast(`${file.name} is not valid JSON`, 'error');
+      return;
+    }
+    busyLibraryId = library.library_id;
+    try {
+      const r = await importLibraryTags(library.library_id, data);
+      notifyRelationshipChanged();
+      showToast(
+        `Imported into “${library.name}”: ${r.tagsCreated} tags created, ${r.tagsMatched} matched, ` +
+          `${r.aliasesAdded} aliases, ${r.relationshipsAdded} relationships and ` +
+          `${r.valuesAdded} values added`,
+        'success',
+      );
+    } catch (e) {
+      showToast(`Import failed, no tags changed: ${errorText(e)}`, 'error');
+    } finally {
+      busyLibraryId = null;
+    }
+  }
 
   async function refreshLibraries() {
     try {
@@ -94,6 +163,18 @@
             </div>
             <div class="library-side">
               <Pill label={library.role} accent={library.permissions.canManageLibrary} />
+              <Button
+                label="Export tags"
+                disabled={busyLibraryId !== null}
+                onclick={() => void exportTags(library)}
+              />
+              {#if library.permissions.canCreateTag}
+                <Button
+                  label="Import tags"
+                  disabled={busyLibraryId !== null}
+                  onclick={() => chooseImportFile(library)}
+                />
+              {/if}
               {#if library.permissions.canManageLibrary}
                 <Button label="Delete" onclick={() => (pendingDelete = library)} />
               {/if}
@@ -143,6 +224,15 @@
     </div>
   </aside>
 </div>
+
+<input
+  class="file-input"
+  type="file"
+  accept="application/json,.json"
+  aria-label="Tag export file"
+  bind:this={fileInput}
+  onchange={(e) => void onImportFile(e)}
+/>
 
 {#if pendingDelete}
   <ConfirmationModal
@@ -214,6 +304,10 @@
     padding: 12px;
     background: $color-panel-bg;
     border-radius: 2px;
+  }
+
+  .file-input {
+    display: none;
   }
 
   .library-side {

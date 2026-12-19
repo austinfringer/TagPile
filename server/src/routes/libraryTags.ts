@@ -1,7 +1,7 @@
 //Library-scoped routes for the tag vocabulary: tags, aliases, parents, components and the
 //tags applied to tags. Mounted under /api/libraries/:libraryId behind libraryScope.
 
-import { Router, type Response } from 'express';
+import express, { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import type { TagValue, TagValueUpdate } from '../db/tagging_operations.ts';
@@ -14,11 +14,17 @@ import {
   reorderExemplars,
   setExemplar,
 } from '../db/exemplar_operations.ts';
+import { exportTags, importTags } from '../db/tag_transfer.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import { isPositiveInt, parseId, parseQueryInt, parseQueryString, sendError } from './util.ts';
 
 export const MAX_TAG_PAGE = 500;
 export const MAX_EXEMPLAR_ORDER = 500;
+/** The body limit of a tag import. The app-wide JSON parser (100 kB) skips this path, so
+ *  the route parses the body itself after the auth and capability checks. */
+export const MAX_TAG_IMPORT_BYTES = '50mb';
+/** The path of the tag import route, for the app-wide JSON parser to skip. */
+export const TAG_IMPORT_PATH = /^\/api\/libraries\/[^/]+\/tag-import\/?$/;
 
 /** The body of a new tag-tag value. */
 export type TagValueInput =
@@ -148,6 +154,29 @@ export function libraryTagsRouter({ db }: { db: Db }) {
   router.get('/tag-graph', canRead, (_req, res) => {
     res.status(200).json(tagOps.getTagGraph(db, libraryIdOf(res)));
   });
+
+  //Export and import of the tag vocabulary (docs/TagExport.md). No file data.
+
+  router.get('/tag-export', canRead, (_req, res) => {
+    const { library } = scopeOf(res);
+    const data = exportTags(db, library.library_id, library.name);
+    const fileName = `${library.name.replace(/[^\w.-]+/g, '_') || 'library'}-tags.json`;
+    res.set('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.status(200).json(data);
+  });
+
+  router.post(
+    '/tag-import',
+    canWrite,
+    express.json({ limit: MAX_TAG_IMPORT_BYTES }),
+    (req, res) => {
+      let result: ReturnType<typeof importTags> | undefined;
+      const ok = attempt(res, () => {
+        result = importTags(db, libraryIdOf(res), req.body);
+      });
+      if (ok) res.status(200).json(result);
+    },
+  );
 
   router.post('/tags', canWrite, (req, res) => {
     const { alias, color, isCategory, parentId, wikiText } = req.body ?? {};

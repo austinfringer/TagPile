@@ -21,6 +21,26 @@ export function wikiLinkTargets(markdown: string): string[] {
   return targets;
 }
 
+/** Rewrites the id links (`[[12]]`, `[[12|label]]`) whose id is a key of `ids` to the mapped
+ *  id. Alias links, ids not in the map, and links in code stay as they are. */
+export function remapWikiLinkIds(markdown: string, ids: ReadonlyMap<number, number>): string {
+  const remap = (text: string) =>
+    text.replace(LINK_RE, (whole, inner: string) => {
+      const pipe = inner.indexOf('|');
+      const target = (pipe >= 0 ? inner.slice(0, pipe) : inner).trim();
+      const next = /^[1-9]\d*$/.test(target) ? ids.get(Number(target)) : undefined;
+      if (next === undefined) return whole;
+      return `[[${next}${pipe >= 0 ? inner.slice(pipe) : ''}]]`;
+    });
+  let out = '';
+  let last = 0;
+  for (const code of markdown.matchAll(CODE_RE)) {
+    out += remap(markdown.slice(last, code.index)) + code[0];
+    last = code.index + code[0].length;
+  }
+  return out + remap(markdown.slice(last));
+}
+
 /** The tags of `libraryId` that the links in `markdown` name, without `selfId`. A target
  *  is a tag id, else an alias (case-insensitive). An alias that more than one tag has, and
  *  a target that names no tag, give no link. */

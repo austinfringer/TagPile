@@ -17,7 +17,7 @@ import { libraryFilesRouter } from './routes/libraryFiles.ts';
 import { libraryFoldersRouter } from './routes/libraryFolders.ts';
 import { librarySelectionRouter } from './routes/librarySelection.ts';
 import { libraryScope } from './routes/libraryScope.ts';
-import { libraryTagsRouter } from './routes/libraryTags.ts';
+import { TAG_IMPORT_PATH, libraryTagsRouter } from './routes/libraryTags.ts';
 import { previewsRouter } from './routes/previews.ts';
 import { settingsRouter } from './routes/settings.ts';
 import { usersRouter } from './routes/users.ts';
@@ -102,7 +102,12 @@ export function createApp({
     res.set(headers);
     next();
   });
-  app.use(express.json());
+  //The tag import parses its own, larger body after the auth checks.
+  const jsonBody = express.json();
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && TAG_IMPORT_PATH.test(req.path)) return next();
+    jsonBody(req, res, next);
+  });
 
   app.use('/api', authRouter({ db, config }));
   app.use('/api', healthRouter({ db, version, config }));
