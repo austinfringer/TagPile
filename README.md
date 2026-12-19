@@ -107,6 +107,7 @@ Set environment variables, or put them in a `.env` file. `npm run dev` and `npm 
 | `COOKIE_SECURE` | `true` with TLS files   | `true` or `false`. Marks session cookies `Secure`. Set `true` behind a reverse proxy that ends HTTPS.                        |
 | `TRUST_PROXY`   | `false`                 | `true`, a number of proxy hops, or addresses such as `loopback` or `10.0.0.0/8`. Use it only behind a reverse proxy.         |
 | `JWT_SECRET`    | — (generated)           | Secret that signs session tokens. When unset, the server makes one on first start and keeps it in the database.              |
+| `FFMPEG_PATH`   | —                       | ffmpeg program for video previews. When unset: the bundled copy, a file next to the executable, then `PATH`.                 |
 | `OPEN_BROWSER`  | —                       | `1` or `true` opens the app in the default browser at startup (`--open` does the same). The standalone start scripts set it. |
 
 ### Library directories (`LIBRARY_ROOTS`)
@@ -152,23 +153,25 @@ Keep the list small. An admin account can read all files below the listed direct
 - An admin can remove a user in **Settings > User management**. This ends all sessions of that user at once.
 - After 10 failed logins for one username in 15 minutes, TagPile refuses logins for that username for the rest of the 15 minutes. One address can have 50 failures in 15 minutes.
 
-## LLM job (LLM endpoint)
+## LLM jobs
 
-The LLM job sends images to an LLM that you run or rent. An admin sets the endpoint in **Settings > LLM endpoint**: the base URL of an OpenAI-compatible API (for example `http://localhost:8080/v1` or `https://openrouter.ai/api/v1`), the model name, an optional API key, and a timeout. **Test connection** lists the models of the endpoint. The server sends the requests, not the browser. TagPile saves the API key in the database as plain text and never returns it.
+An admin sets the endpoint in **Settings > LLM endpoint**: the base URL of an OpenAI-compatible API (for example `http://localhost:8080/v1` or `https://openrouter.ai/api/v1`), the model, an optional API key, a timeout, and the number of requests to send at the same time. **Test connection** lists the models of the endpoint. The server sends the requests, not the browser. TagPile keeps the API key in the database as plain text and never returns it.
+
+An editor who can see an LLM automation can run it. Only an admin can start an LLM job without an automation. The job page lists files with unsure results under **Files to review**.
+
+### LLM job
 
 The model must accept images and tool calls. For llama.cpp, start `llama-server` with `--jinja` (tool calls) and `--mmproj` (images).
 
-Create an LLM automation to edit the prompt, choose the tools that the model can call, choose the tags that the model gets in its first message (each with an optional hint), edit the description of each tool (the form shows the tool JSON that the job sends), and set **Max turns** (1 to 20, default 1). The model gets the image, its metadata, and the tags. For each tag of the run, the first message has the data that `get_tag` gives, with the hint. With 1 turn, the model replies one time for each image. With more turns, the job sends the tool results back to the model, and the model can call tools again. A file stops when the model calls no tool or when it gets to the turn limit. With more than 1 turn, the last request ends with a user message that tells the model that it is the final turn: no tool results come back, so it must make its `add_tag` and `recommend_tag` calls in that reply.
+The model gets each image with its metadata and the tags that you choose for the run (each with an optional hint; a recursive entry adds the tags below it). In the automation form you also edit the prompt, choose the tools, edit each tool description, and set **Max turns** (1 to 20). With more than 1 turn, the job sends the tool results back and the model can call tools again. The last turn tells the model that no results come back.
 
-The tools:
+- `add_tag` adds any tag of the library by name or alias, with an optional `text`, `number`, or `tag` value and an optional `unsure` flag.
+- `get_tag` returns the data of the tags with a name or alias. It needs 2 or more turns.
+- `recommend_tag` proposes a new tag with a description. The job page lists these under **Recommended tags**; **Import** creates the tag with the description as its wiki.
 
-- `add_tag` takes the name or an alias of any tag of the library, not only a tag of the list, an optional value with a value type (`text`, `number`, or `tag`), and an optional `unsure` flag. Adding a tag that is already on the file changes nothing. Each call with a value adds the value again.
-- `get_tag` takes a name or alias and returns each tag of the library with that alias: its aliases, parents, children (the first 50), relationships to other tags with their values, wiki, file count, and the name to give to `add_tag`. It needs 2 or more turns.
-- `recommend_tag` takes the name and the description of a new tag. The description can mention tags as `[[tag name]]`. It does not create the tag.
+### Decision model job
 
-The job page lists the files with unsure tags under **Files to review**, and the recommendations under **Recommended tags**. **Import** creates the recommended tag with the description as its wiki. **Show only unsure tags** and **Show only recommended tags** hide the other entries in the request log.
-
-An editor who can see the automation can run it. Only an admin can start the job without an automation.
+The Decision model job asks the [OpenRouter Decisions API](https://openrouter.ai) one yes/no question for each chosen tag and each image, and applies the tags whose probability is at or above the apply threshold. A probability between the uncertain threshold and the apply threshold puts the file under **Files to review**. Set the endpoint, the model, and the two thresholds in **Settings > LLM endpoint**. It uses the API key of the LLM endpoint.
 
 ## Development
 
@@ -222,15 +225,15 @@ Husky installs the hooks on `npm install`:
 ├── server/                 # Express 5 + better-sqlite3
 │   └── src/
 │       ├── db/             # schema migrations and data operations
-│       ├── JobModules/     # library scan and JSON import jobs
+│       ├── JobModules/     # jobs: library scan, JSON import, LLM, decision model
 │       ├── routes/         # Express routers
-│       ├── services/       # job manager, preview cache
+│       ├── services/       # job manager, LLM client, preview cache and generators
 │       ├── test/           # shared test helpers
 │       ├── app.ts          # createApp(): no listen(), no file I/O, so tests can use it
 │       ├── config.ts       # environment variables
 │       └── index.ts        # entry point: opens the database and starts HTTP or HTTPS
 ├── e2e/                    # Playwright tests
-├── docs/                   # query language and API notes
+├── docs/                   # query language, tag model, API, and tag export format
 ├── scripts/                # standalone build, cross-platform script helper
 └── package.json            # npm workspaces root
 ```

@@ -55,13 +55,13 @@ A folder path is relative to the library root. It uses `/` between segments and 
 
 Each location is one entry. A file with 2 locations in a folder shows 2 times and counts 2 times. Missing locations show and count. The search query `q` filters the locations below the folder by their file, recursively.
 
-| Method | Path                                     | Capability      | Response                                                                                                                                                                                                             |
-| ------ | ---------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/folders?path=&q=&limit=&offset=`       | `can_read`      | `{ path, total, entries: FolderEntry[] }`. Directories by name come first, then the direct files (by the `sort:` commands of `q`, then by path). `total` counts both. `limit` defaults to 100 and is clamped to 500. |
-| GET    | `/folders/info?path=&q=`                 | `can_read`      | `{ folder: FolderInfo }`                                                                                                                                                                                             |
-| GET    | `/folders/complete?path=&prefix=&limit=` | `can_read`      | `{ directories: string[] }`: the names of the subfolders that start with `prefix` (case-insensitive). It ignores `q`. `limit` defaults to 10, max 50. An unknown folder gives an empty list.                         |
-| PUT    | `/folders/previews`                      | `can_tag_files` | Body `{ path, fileIds (1–500) }`. Replaces the pinned preview files of the folder. Each file must have a location in the library, else `404 { error: 'File not found', fileId }`. `204`.                             |
-| DELETE | `/folders/previews?path=`                | `can_tag_files` | `204`. Removes the pins. It does not check that the folder exists.                                                                                                                                                   |
+| Method | Path                                     | Capability      | Response                                                                                                                                                                                                                                                                                                                                      |
+| ------ | ---------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/folders?path=&q=&limit=&offset=`       | `can_read`      | `{ path, total, entries: FolderEntry[] }`. Directories come first, then the direct files. Each group is ordered by the `sort:` commands of `q` (a directory sorts by the total size, latest `modified_at`, or earliest `created_at` of the files below it), then by name. `total` counts both. `limit` defaults to 100 and is clamped to 500. |
+| GET    | `/folders/info?path=&q=`                 | `can_read`      | `{ folder: FolderInfo }`                                                                                                                                                                                                                                                                                                                      |
+| GET    | `/folders/complete?path=&prefix=&limit=` | `can_read`      | `{ directories: string[] }`: the names of the subfolders that start with `prefix` (case-insensitive). It ignores `q`. `limit` defaults to 10, max 50. An unknown folder gives an empty list.                                                                                                                                                  |
+| PUT    | `/folders/previews`                      | `can_tag_files` | Body `{ path, fileIds (1–500) }`. Replaces the pinned preview files of the folder. Each file must have a location in the library, else `404 { error: 'File not found', fileId }`. `204`.                                                                                                                                                      |
+| DELETE | `/folders/previews?path=`                | `can_tag_files` | `204`. Removes the pins. It does not check that the folder exists.                                                                                                                                                                                                                                                                            |
 
 An unknown folder gets `404 { error: 'Folder not found' }` (except for `complete` and `DELETE /folders/previews`). Bad query syntax gets `400`.
 
@@ -72,7 +72,7 @@ An unknown folder gets `404 { error: 'Folder not found' }` (except for `complete
 
 `FolderInfo` = `{ path, name, fileCount, directFileCount, directoryCount, missingCount, totalSize, earliestCreated, latestModified, pinnedFileIds, previewFileIds }`. `totalSize` adds the file size one time for each location. `earliestCreated` and `latestModified` are epoch milliseconds or `null`.
 
-Preview files: when a folder has pins, `previewFileIds` holds all of them (in pin order) and `pinned` is `true`. A pin whose file has no location in the library left is ignored. Without pins, `previewFileIds` holds up to 4 present direct files of the folder with a `png`, `jpg`, `jpeg`, or `webp` extension that match `q`, by path. The query does not filter pins.
+Preview files: when a folder has pins, `previewFileIds` holds all of them (in pin order) and `pinned` is `true`. A pin whose file has no location in the library left is ignored. Without pins, `previewFileIds` holds up to 4 present direct files of the folder that can have a preview (an image or video extension) and match `q`, by path. The query does not filter pins.
 
 ## Tags
 
@@ -118,4 +118,4 @@ The global `GET /api/files/:id` stays. It is the cross-library view of one file.
 
 - `group_by` in queries (returns `400`).
 - Copying values in `migrateFileData` when file content changes.
-- Thumbnails, previews, and member management routes.
+- Library member management routes.

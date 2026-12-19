@@ -12,7 +12,7 @@ A selector is made of a **specifier** (which tag or metadata field) and an optio
 
 ### File metadata
 
-Reserved names map to file metadata: `created_at`, `modified_at`, `size`, `type`, `extension`, etc. They need a value or a comparison: `type:image`, `size:>100MB`, `created_at:>2023-01-01`.
+Reserved names map to file metadata: `created_at`, `modified_at`, `size`, `type`, and `extension`. They need a value or a comparison: `type:image`, `size:>100MB`, `created_at:>2023-01-01`. `sort:` takes `size`, `created_at`, or `modified_at` (`sort:-size` for descending). `group_by` is not supported yet.
 
 ## Data model
 
@@ -66,7 +66,7 @@ A tag can be tagged. `tag_tag_relationships(subject_tag_id, tag_id)` is an insta
 - No cycles. Adding parent `P` to tag `T` is rejected if `P = T` or if `T` is already an ancestor of `P`. This is one lookup in the closure table. Check it on submission, in the same transaction as the write.
 - Multiple parents are allowed (a DAG, not a tree). A parent can be marked `primary`. At most one primary parent per tag.
 - Disambiguation in the UI, when several tags share a name: show the primary parent; otherwise the nearest ancestor that is a category; otherwise any parent.
-- Components are not inherited through parents. A child brings only its own components. Deferred: this could become an option on the `parent` value (apply the parent's components on hop).
+- Components are not inherited through parents. A child brings only its own components.
 
 #### `component`
 
@@ -82,130 +82,22 @@ A tag can be tagged. `tag_tag_relationships(subject_tag_id, tag_id)` is an insta
 
 The purpose is to attach tags that usually come with a main tag, so tagging is fast, while the user can still fine-tune the result to match the content. Example: a character and the outfit they usually wear.
 
-### Schema
+### Tables
 
-```sql
-CREATE TABLE tags (
-  tag_id INTEGER PRIMARY KEY,
-  library_id INTEGER NOT NULL,
-  is_category BOOLEAN NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE
-);
+The schema is in `server/src/db/migrations.ts`. `tag_id` is always the applied tag; the subject is `file_id` or `subject_tag_id`.
 
--- `tag_id` is always the applied tag. The subject is `file_id` or `subject_tag_id`.
+| Table                                             | Holds                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `tags`, `aliases`                                 | Tags (category flag, own color, wiki, file count) and their names.                         |
+| `file_tag_relationships`, `tag_tag_relationships` | Instances. Primary key `(subject, tag_id)`. A tag cannot tag itself.                       |
+| `file_tag_values`, `tag_tag_values`               | The base row of each value: subject, tag, and `kind`.                                      |
+| `file_tag_value_<kind>`, `tag_tag_value_<kind>`   | One payload row for each value, in the table for its kind.                                 |
+| `tag_ancestors`                                   | Closure over `parent` values, with a self row for each tag. No depth column (it is a DAG). |
 
-CREATE TABLE file_tag_relationships (
-  file_id INTEGER NOT NULL,
-  tag_id INTEGER NOT NULL,
-  PRIMARY KEY (file_id, tag_id),
-  FOREIGN KEY (file_id) REFERENCES files (file_id) ON DELETE CASCADE,
-  FOREIGN KEY (tag_id) REFERENCES tags (tag_id) ON DELETE CASCADE
-);
-
--- A value is one base row plus exactly one payload row in the table named by `kind`.
--- `kind` has no CHECK: SQLite cannot change a CHECK without a table rebuild, so a new
--- kind is a new payload table plus an entry in the route's kind registry, nothing more.
-
-CREATE TABLE file_tag_values (
-  value_id INTEGER PRIMARY KEY,
-  file_id INTEGER NOT NULL,
-  tag_id INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  FOREIGN KEY (file_id, tag_id) REFERENCES file_tag_relationships (file_id, tag_id) ON DELETE CASCADE
-);
--- indexes: (file_id, tag_id), (kind)
-
-CREATE TABLE file_tag_value_text (
-  value_id INTEGER PRIMARY KEY REFERENCES file_tag_values (value_id) ON DELETE CASCADE,
-  text_value TEXT NOT NULL
-);
--- FTS5 table over text_value
-
-CREATE TABLE file_tag_value_number (
-  value_id INTEGER PRIMARY KEY REFERENCES file_tag_values (value_id) ON DELETE CASCADE,
-  num_value REAL NOT NULL
-);
--- index: (num_value)
-
-CREATE TABLE file_tag_value_tag (
-  value_id INTEGER PRIMARY KEY REFERENCES file_tag_values (value_id) ON DELETE CASCADE,
-  file_id INTEGER NOT NULL,     -- copied from the base row so the FK can enforce "same file"
-  ref_tag_id INTEGER NOT NULL,  -- the tag of another instance on the same file
-  FOREIGN KEY (file_id, ref_tag_id) REFERENCES file_tag_relationships (file_id, tag_id) ON DELETE CASCADE
-);
--- index: (file_id, ref_tag_id)
--- The route (or a trigger) keeps file_id equal to the base row and ref_tag_id <> the base row's tag_id,
--- and rejects a second tag value with the same ref_tag_id on one instance.
-
-CREATE TABLE file_tag_value_anchor (
-  value_id INTEGER PRIMARY KEY REFERENCES file_tag_values (value_id) ON DELETE CASCADE,
-  t_start REAL, t_end REAL,
-  rx REAL, ry REAL, rw REAL, rh REAL
-  -- CHECK: a time part, a region part, or both
-);
-
-CREATE TABLE tag_tag_relationships (
-  subject_tag_id INTEGER NOT NULL,
-  tag_id INTEGER NOT NULL,
-  PRIMARY KEY (subject_tag_id, tag_id),
-  CHECK (subject_tag_id <> tag_id),
-  FOREIGN KEY (subject_tag_id) REFERENCES tags (tag_id) ON DELETE CASCADE,
-  FOREIGN KEY (tag_id) REFERENCES tags (tag_id) ON DELETE CASCADE
-);
-
-CREATE TABLE tag_tag_values (
-  value_id INTEGER PRIMARY KEY,
-  subject_tag_id INTEGER NOT NULL,
-  tag_id INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  FOREIGN KEY (subject_tag_id, tag_id) REFERENCES tag_tag_relationships (subject_tag_id, tag_id) ON DELETE CASCADE
-);
--- indexes: (subject_tag_id, tag_id), (tag_id, kind)
--- unique: (subject_tag_id, tag_id, kind) WHERE kind IN ('parent', 'component')
-
--- text and number payloads: same shape as the file ones.
-CREATE TABLE tag_tag_value_text (
-  value_id INTEGER PRIMARY KEY REFERENCES tag_tag_values (value_id) ON DELETE CASCADE,
-  text_value TEXT NOT NULL
-);
-CREATE TABLE tag_tag_value_number (
-  value_id INTEGER PRIMARY KEY REFERENCES tag_tag_values (value_id) ON DELETE CASCADE,
-  num_value REAL NOT NULL
-);
-
-CREATE TABLE tag_tag_value_tag (
-  value_id INTEGER PRIMARY KEY REFERENCES tag_tag_values (value_id) ON DELETE CASCADE,
-  subject_tag_id INTEGER NOT NULL,  -- copied from the base row
-  ref_tag_id INTEGER NOT NULL,      -- the tag of another instance on the same subject tag
-  FOREIGN KEY (subject_tag_id, ref_tag_id) REFERENCES tag_tag_relationships (subject_tag_id, tag_id) ON DELETE CASCADE
-);
-
-CREATE TABLE tag_tag_value_parent (
-  value_id INTEGER PRIMARY KEY REFERENCES tag_tag_values (value_id) ON DELETE CASCADE,
-  subject_tag_id INTEGER NOT NULL,  -- copied from the base row, for the primary index
-  is_primary BOOLEAN NOT NULL DEFAULT 0
-);
--- unique: (subject_tag_id) WHERE is_primary = 1
-
-CREATE TABLE tag_tag_value_component (
-  value_id INTEGER PRIMARY KEY REFERENCES tag_tag_values (value_id) ON DELETE CASCADE,
-  recursive BOOLEAN NOT NULL DEFAULT 0,
-  attributed BOOLEAN NOT NULL DEFAULT 0
-);
-
--- Closure over `parent` values. Self row for every tag. No depth column:
--- in a DAG one pair can have more than one depth.
-CREATE TABLE tag_ancestors (
-  ancestor_id INTEGER NOT NULL,
-  descendant_id INTEGER NOT NULL,
-  PRIMARY KEY (ancestor_id, descendant_id),
-  FOREIGN KEY (ancestor_id) REFERENCES tags (tag_id) ON DELETE CASCADE,
-  FOREIGN KEY (descendant_id) REFERENCES tags (tag_id) ON DELETE CASCADE
-);
--- index: (descendant_id)
-```
+- `kind` has no `CHECK`, because SQLite cannot change a `CHECK` without a table rebuild. A new kind is a new payload table plus an entry in the server's kind registry.
+- A `tag` payload copies the subject id from the base row, so its foreign key `(subject, ref_tag_id)` enforces "an instance on the same subject". Deleting the referenced instance deletes the value.
+- `parent` and `component` are unique per instance. At most one parent of a tag is `is_primary`.
+- Anchor regions are fractions from 0 to 1. An anchor has a time part, a region part, or both.
 
 ### Parents and names
 
@@ -247,13 +139,9 @@ Rules:
 
 ## Implementation notes
 
-- When file content changes, `migrateFileData` copies instances and values along with tags, still limited to the scanning library. `ref_tag_id` points at a tag on the same file, so it copies unchanged.
-- Read instances and values only through the `getVisible*` helpers, the same as tags.
-- Writing a value is two inserts in one transaction: the base row, then the payload row in the table for `kind`. The server keeps a kind registry (`kind -> payload table, validate, read, write`); adding a kind means a new payload table in a migration and a new registry entry. The db does not enforce "exactly one payload row, in the right table"; the registry does.
-- Reading an instance's values is one query on the base table plus one `LEFT JOIN` per payload table, or one query per kind present. Either way the result is keyed by `value_id`.
-- Both tags in a `tag_tag_relationships` row, and `ref_tag_id` in either `*_value_tag` table, must be in the same library as `tag_id`. Check this in the route.
-- Applying a tag to a file is one transaction: insert the instance, then walk `component` values (with the visited set) and insert each component instance and its link values, then `attributed` back-links.
-- The `tag` view on the client builds the hierarchy from the subject's instances and values alone. No server-side graph walk is needed.
-- Deferred: a nullable `key_tag_id` on values, to label values (`Cat { Name:"Mario", Color:Orange }`). Only add it if real use shows it's needed.
-- Deferred: more than one instance of the same tag on a subject.
-- Deferred: inheriting components through parents, as an option on the `parent` value.
+- When file content changes, `migrateFileData` copies tags and exemplars to the new file, limited to the scanning library. It does not copy values yet.
+- Writing a value is two inserts in one transaction: the base row, then the payload row. The kind registry (`kind -> payload table, validate, read, write`) enforces "exactly one payload row, in the right table"; the database does not.
+- Both tags of a `tag_tag_relationships` row, and `ref_tag_id`, must be in the library of `tag_id`. The route checks this.
+- Applying a tag to a file is one transaction: the instance, then the `component` walk (with the visited set) and its link values, then the `attributed` back-links.
+- The client builds the hierarchy of a file from its instances and values alone. No server-side graph walk is needed.
+- Deferred: a nullable `key_tag_id` on values to label them (`Cat { Name:"Mario", Color:Orange }`), more than one instance of a tag on a subject, and inheriting components through parents.

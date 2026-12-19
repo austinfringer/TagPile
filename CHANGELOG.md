@@ -13,7 +13,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - Tag exemplars: mark a file as an example or a non-example of a tag, with a description (from the tag context menu on a file, "Exemplar of…" on a file, or "Add examples…" and "Add non-examples…" on the Exemplars tab, which open the Browse view in a dialog). Migration `0006_tag_exemplars`.
 - A rich wiki editor: format text with a toolbar or with markdown shortcuts, and type `[[` to link a tag or to create one. The wiki is still stored as markdown.
 - The Wiki tab shows the exemplar previews of the tag as a footer.
-- The LLM settings have "Max concurrent requests" (1 to 10, default 1). The LLM job sends up to this many requests at the same time.
+- The LLM settings have "Max concurrent requests" (1 to 50, default 1). The LLM job sends up to this many requests at the same time.
 - The LLM job has "Max turns" (1 to 20, default 1). With more than 1 turn, the job sends the tool results back to the model, and the model can call tools again for the same file.
 - The `get_tag` tool of the LLM job finds a tag of the library by name or alias and returns its aliases, parents, children, relationships to other tags with their values, and wiki to the model. It needs 2 or more turns.
 - The `add_tag` tool of the LLM job adds any tag of the library, not only a tag of the list. The tool has no list of tag names, and the job can run with no tags.
@@ -24,6 +24,12 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The `recommend_tag` tool of the LLM job records a recommended new tag with a description, which can mention tags as `[[tag name]]`. The job page lists the recommendations under "Recommended tags", each with an Import button that creates the tag with the description as its wiki. "Show only recommended tags" filters the request log.
 - A `[[tag]]` link in a wiki links the two tags. The graph shows links as dotted lines, with an arrow to the linked tag, or no arrow when the tags link to each other. The graph of a tag includes the tags that link to it, and the relationship editor lists them under "Linked from". Removing the link from the wiki removes the relationship, unless the relationship also has a parent, component, or value.
 - Tag export and import. On the Libraries page, **Export tags** saves all tags of a library as a JSON file: aliases, color, category, wiki, and the relationships with their values (parents, components, text, number, and tag values). It does not save file tags or exemplars. **Import tags** reads the file into a library. A tag with the same name in the same place merges; the import adds and never removes, and if one tag fails, no tag changes. See `docs/TagExport.md`.
+- The Decision model job asks the OpenRouter Decisions API a yes/no question for each chosen tag and each image. It applies the tags at or above the apply threshold and lists the uncertain files under "Files to review". Settings > LLM endpoint has its endpoint, model, and thresholds.
+- A tag entry of the LLM job and the Decision model job can be recursive: it also adds the tags below it.
+- Quick apply on the Tag page: press `` ` `` and type terms such as `tag`, `tag:5`, `tag:"text"`, or `tag:#other` to tag the selection. Missing tags are created.
+- The tags of a file (the Tag page inspector, the file page, and the viewer) show under their nearest category, with the full category path as the heading.
+- The Browse and Tag pages remember their last query and folder.
+- `sort:` commands also order the folders in the folder view, by total size or by time.
 
 ### Changed
 
