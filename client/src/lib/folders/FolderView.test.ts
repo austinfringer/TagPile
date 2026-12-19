@@ -92,4 +92,16 @@ describe('FolderView', () => {
     render(FolderView, { entries: [], onNavigate: vi.fn() });
     expect(screen.getByText('No files match.')).toBeInTheDocument();
   });
+
+  it('puts the primary id in the selection for a member tile and opens its own file', async () => {
+    const member: FileEntry = { ...fileEntry(20, 'm.jpg'), primaryFileId: 10 };
+    const onOpenFile = vi.fn();
+    render(FolderView, { entries: [member], onNavigate: vi.fn(), onOpenFile });
+    const tile = screen.getByRole('button', { name: /m\.jpg/ });
+    await fireEvent.click(tile);
+    expect(selectionIds()).toEqual([10]);
+    expect(tile.getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.dblClick(tile);
+    expect(onOpenFile).toHaveBeenCalledWith(20);
+  });
 });

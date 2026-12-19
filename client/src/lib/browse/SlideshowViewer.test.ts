@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FileSummary, TagSummary } from '../api';
+import type { FileDetail, FileSummary, TagSummary } from '../api';
 import { clearPreviews } from '../previews.svelte';
 import { clearTagStore } from '../tagStore.svelte';
 import SlideshowViewer from './SlideshowViewer.svelte';
@@ -22,6 +22,42 @@ const CLIP = file(11, 'clip.mp4', 'video');
 const NOTES = file(12, 'notes.txt', 'text');
 const FILES = new Map([LAKE, CLIP, NOTES].map((f): [number, FileSummary] => [f.fileId, f]));
 
+/** An image that is the primary of a group of two copies. */
+const PRIMARY = file(20, 'album-cover.jpg', 'image');
+PRIMARY.memberCount = 2;
+const PHOTO = file(21, 'photo.png', 'image');
+const GROUPED = new Map([PRIMARY, PHOTO].map((f): [number, FileSummary] => [f.fileId, f]));
+const COPY_DETAIL: FileDetail = {
+  file: { ...PRIMARY, hash: 'hash-20' },
+  locations: [],
+  instances: [],
+  group: {
+    primaryFileId: 20,
+    members: [
+      {
+        fileId: 20,
+        isPrimary: true,
+        width: 640,
+        height: 480,
+        size: 2048,
+        extension: 'jpg',
+        distance: null,
+        locations: [{ locationId: 1, path: 'media/album-cover.jpg', missing: false }],
+      },
+      {
+        fileId: 22,
+        isPrimary: false,
+        width: 320,
+        height: 240,
+        size: 1024,
+        extension: 'png',
+        distance: 3,
+        locations: [{ locationId: 2, path: 'backup/album-cover-copy.png', missing: false }],
+      },
+    ],
+  },
+};
+
 const MOODY: TagSummary = {
   tagId: 7,
   name: 'Moody',
@@ -31,12 +67,14 @@ const MOODY: TagSummary = {
   parentName: null,
 };
 
-/** Stubs global fetch: no previews, and one tag on each queried file. */
+/** Stubs global fetch: no previews, and one tag on each queried file. Returns the spy. */
 function stubFetch() {
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fake = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (url === '/api/previews') return json({ previews: [], notFound: [] });
+    if (url === '/api/libraries/3/files/20') return json(COPY_DETAIL);
+    if (url === '/api/libraries/3/files/21') return json({ ...COPY_DETAIL, group: null });
     if (url.startsWith('/api/libraries/3/files/query')) {
       const { ids } = JSON.parse(String(init?.body)) as { ids: number[] };
       return json({
@@ -51,6 +89,8 @@ function stubFetch() {
     }
     return new Response(JSON.stringify({ error: 'not stubbed' }), { status: 404 });
   });
+  vi.stubGlobal('fetch', fake);
+  return fake;
 }
 
 function renderViewer(props: Partial<Record<string, unknown>> = {}) {
@@ -212,5 +252,64 @@ describe('SlideshowViewer', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Close viewer' }));
     await fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
+  });
+
+  it('makes no file request for a file with no group', async () => {
+    const fake = stubFetch();
+    renderViewer({ fileIds: [21], filesById: GROUPED });
+    await fireEvent.keyDown(window, { key: ']' });
+
+    const calls = fake.mock.calls.map(([input]) => String(input));
+    expect(calls.filter((url) => /^\/api\/libraries\/3\/files\/\d+$/.test(url))).toEqual([]);
+    expect(screen.queryByRole('navigation', { name: 'Copies of this file' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'photo.png' })).toHaveAttribute(
+      'src',
+      '/api/files/21/content',
+    );
+  });
+
+  it('shows the copies of a group, changes the image with a click or the brackets, and resets on a new slide', async () => {
+    stubFetch();
+    renderViewer({ fileIds: [20, 21], filesById: GROUPED });
+
+    const strip = await screen.findByRole('navigation', { name: 'Copies of this file' });
+    expect(strip).toHaveTextContent('Copy 1 of 2');
+    expect(screen.getByRole('button', { name: 'Show copy 1' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Show copy 2' }));
+    expect(strip).toHaveTextContent('Copy 2 of 2');
+    expect(screen.getByRole('img', { name: 'album-cover-copy.png' })).toHaveAttribute(
+      'src',
+      '/api/files/22/content',
+    );
+    // The slideshow position does not change.
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+
+    await fireEvent.keyDown(window, { key: ']' });
+    expect(strip).toHaveTextContent('Copy 1 of 2');
+    expect(screen.getByRole('img', { name: 'album-cover.jpg' })).toHaveAttribute(
+      'src',
+      '/api/files/20/content',
+    );
+    await fireEvent.keyDown(window, { key: '[' });
+    expect(strip).toHaveTextContent('Copy 2 of 2');
+
+    // A new slide shows its own file again.
+    await fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+    expect(screen.getByRole('img', { name: 'photo.png' })).toHaveAttribute(
+      'src',
+      '/api/files/21/content',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Previous file' }));
+    expect(screen.getByRole('img', { name: 'album-cover.jpg' })).toHaveAttribute(
+      'src',
+      '/api/files/20/content',
+    );
+    expect(screen.getByRole('navigation', { name: 'Copies of this file' })).toHaveTextContent(
+      'Copy 1 of 2',
+    );
   });
 });

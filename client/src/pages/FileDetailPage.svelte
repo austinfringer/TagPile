@@ -1,12 +1,25 @@
 <script lang="ts">
-  import { fetchFile, fileContentUrl, type FileDetail, type FileLocation } from '../lib/api';
+  import {
+    detachFile,
+    fetchFile,
+    fileContentUrl,
+    setGroupPrimary,
+    type FileDetail,
+    type FileGroupMember,
+    type FileLocation,
+  } from '../lib/api';
   import { viewerKind } from '../lib/browse/viewers';
-  import { relationshipStamp, resolveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
+  import {
+    notifyRelationshipChanged,
+    relationshipStamp,
+    resolveLibraryId,
+  } from '../lib/contextmenu/contextmenu.svelte';
   import { parentPath } from '../lib/folders/path';
   import { extensionLabel, formatBytes, formatDateTime } from '../lib/format';
   import { ensurePreviews, previewSource } from '../lib/previews.svelte';
   import { goBack, navigate } from '../lib/router.svelte';
   import FileTagList from '../lib/tag/FileTagList.svelte';
+  import { showToast } from '../lib/toast.svelte';
   import { tagStore } from '../lib/tagStore.svelte';
 
   let { id, libraryId = null }: { id: string | number; libraryId?: number | null } = $props();
@@ -66,8 +79,48 @@
   });
   const preview = $derived(previewSource(fileId));
 
+  const group = $derived(detail?.group ?? null);
+  const memberIds = $derived(group ? group.members.map((m) => m.fileId) : []);
+  $effect(() => {
+    if (memberIds.length > 0) return ensurePreviews(memberIds);
+  });
+
+  /** The file name of the first location of a member. */
+  function memberName(member: FileGroupMember): string {
+    const first = member.locations[0];
+    if (!first) return `File #${member.fileId}`;
+    return apiPath(first).split('/').pop() || `File #${member.fileId}`;
+  }
+
+  let groupBusy = $state(false);
+
+  async function changeGroup(action: 'primary' | 'detach', member: FileGroupMember) {
+    if (loadedLibraryId === null || groupBusy) return;
+    if (
+      action === 'detach' &&
+      !confirm('Detach this file? It keeps a copy of the tags and is not proposed again.')
+    ) {
+      return;
+    }
+    groupBusy = true;
+    try {
+      if (action === 'primary') {
+        await setGroupPrimary(loadedLibraryId, member.fileId);
+        showToast('The primary file changed', 'success');
+      } else {
+        await detachFile(loadedLibraryId, member.fileId);
+        showToast('The file is detached', 'success');
+      }
+      notifyRelationshipChanged();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      groupBusy = false;
+    }
+  }
+
   /** The location path in the API form (`/` between segments). */
-  const apiPath = (location: FileLocation) => location.path.replace(/\\/g, '/');
+  const apiPath = (location: { path: string }) => location.path.replace(/\\/g, '/');
 
   function openFolder(location: FileLocation) {
     navigate(`/?path=${encodeURIComponent(parentPath(apiPath(location)))}`);
@@ -223,6 +276,72 @@
         </article>
       {/each}
     </section>
+
+    {#if group}
+      <section class="panel" aria-label="Similar files">
+        <h2 class="section-title">Similar files ({group.members.length})</h2>
+        <p class="hint">These files are copies of one image. They share tags in this library.</p>
+        {#each group.members as member (member.fileId)}
+          {@const thumb = previewSource(member.fileId)}
+          {@const name = memberName(member)}
+          <article class="member" class:current={member.fileId === file.fileId}>
+            <button
+              type="button"
+              class="member-thumb"
+              title="Open this file"
+              data-context="file"
+              data-file-id={member.fileId}
+              data-file-name={name}
+              onclick={() => navigate(`/files/${member.fileId}`)}
+            >
+              {#if thumb}
+                <img src={thumb} alt={name} />
+              {:else}
+                <span class="extension small">{member.extension ?? '?'}</span>
+              {/if}
+            </button>
+            <div class="member-body">
+              <div class="member-head">
+                <strong>{name}</strong>
+                {#if member.isPrimary}
+                  <span class="status">Primary</span>
+                {:else}
+                  <span class="hint">distance {member.distance ?? '—'}</span>
+                {/if}
+              </div>
+              <div class="hint">
+                {member.width !== null && member.height !== null
+                  ? `${member.width} × ${member.height}`
+                  : '—'} · {member.extension ?? '—'} · {formatBytes(member.size)}
+              </div>
+              <ul class="member-locations">
+                {#each member.locations as location (location.locationId)}
+                  <li class:dim={location.missing} class="mono">{apiPath(location)}</li>
+                {/each}
+              </ul>
+            </div>
+            {#if !member.isPrimary}
+              <div class="member-actions">
+                <button
+                  type="button"
+                  disabled={groupBusy}
+                  onclick={() => changeGroup('primary', member)}
+                >
+                  Make primary
+                </button>
+                <button
+                  type="button"
+                  disabled={groupBusy}
+                  onclick={() => changeGroup('detach', member)}
+                >
+                  Detach
+                </button>
+              </div>
+            {/if}
+          </article>
+        {/each}
+      </section>
+    {/if}
   {/if}
 </div>
 
@@ -436,6 +555,78 @@
     &:hover {
       text-decoration: underline;
     }
+  }
+
+  .member {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 10px;
+    background: $color-panel-bg;
+    border: 1px solid transparent;
+    border-radius: 2px;
+
+    &.current {
+      border-color: $color-jobs-accent;
+    }
+  }
+
+  .member-thumb {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 96px;
+    height: 96px;
+    padding: 0;
+    overflow: hidden;
+    color: inherit;
+    background: #000;
+    border: 0;
+    cursor: pointer;
+
+    img {
+      max-width: 100%;
+      max-height: 100%;
+    }
+  }
+
+  .extension.small {
+    font-size: 16px;
+  }
+
+  .member-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .member-head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .member-locations {
+    margin: 0;
+    padding: 0;
+    font-size: 11px;
+    list-style: none;
+    overflow-wrap: anywhere;
+
+    .dim {
+      opacity: 0.5;
+    }
+  }
+
+  .member-actions {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .placeholder,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FolderEntry } from '../api';
+  import type { FileEntry, FolderEntry } from '../api';
   import {
     addDirectoriesToSelection,
     addToSelection,
@@ -29,6 +29,9 @@
     onRangeSelect?: (entries: FolderEntry[]) => void;
   } = $props();
 
+  /** The id that goes into the selection: a member of a group stands for its primary. */
+  const selectionId = (entry: FileEntry) => entry.primaryFileId ?? entry.file.fileId;
+
   const keyOf = (entry: FolderEntry) => `${entry.kind}:${entry.path}`;
 
   /** The position of the most recently selected entry in the list, or -1. */
@@ -37,7 +40,7 @@
     if (anchor === null) return -1;
     return entries.findIndex((e) =>
       anchor.kind === 'file'
-        ? e.kind === 'file' && e.file.fileId === anchor.fileId
+        ? e.kind === 'file' && selectionId(e) === anchor.fileId
         : e.kind === 'directory' && e.path === anchor.path,
     );
   }
@@ -52,7 +55,7 @@
       const range =
         from <= to ? entries.slice(from, to + 1) : entries.slice(to, from + 1).reverse();
       const dirs = range.flatMap((e) => (e.kind === 'directory' ? [e.path] : []));
-      const fileIds = range.flatMap((e) => (e.kind === 'file' ? [e.file.fileId] : []));
+      const fileIds = range.flatMap((e) => (e.kind === 'file' ? [selectionId(e)] : []));
       if (entry.kind === 'file') {
         addDirectoriesToSelection(dirs);
         addToSelection(fileIds);
@@ -64,7 +67,7 @@
     } else if (entry.kind === 'directory') {
       selectDirectory(entry.path, event);
     } else {
-      select(entry.file.fileId, event);
+      select(selectionId(entry), event);
     }
   }
 </script>
@@ -84,7 +87,8 @@
         file={entry.file}
         size={tileSize}
         missing={entry.missing}
-        selected={isSelected(entry.file.fileId)}
+        primaryFileId={entry.primaryFileId}
+        selected={isSelected(selectionId(entry))}
         onclick={(event) => onEntryClick(entry, event as MouseEvent)}
         ondblclick={() => onOpenFile?.(entry.file.fileId)}
       />

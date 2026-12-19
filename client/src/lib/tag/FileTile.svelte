@@ -7,6 +7,7 @@
     selected = false,
     missing = false,
     size = 'medium',
+    primaryFileId = null,
     onclick,
     ondblclick,
   }: {
@@ -16,9 +17,13 @@
     missing?: boolean;
     /** Tile size: scales the tile width and preview height. */
     size?: 'small' | 'medium' | 'large';
+    /** Set when the file is a member of a group: tags and selection use the primary. */
+    primaryFileId?: number | null;
     onclick?: (event: MouseEvent) => void;
     ondblclick?: (event: MouseEvent) => void;
   } = $props();
+
+  const copies = $derived(file.memberCount + 1);
 
   /** The preview image from the shared store, or null when the file has none; the tile then
    *  falls back to the extension placeholder. */
@@ -84,7 +89,8 @@
   aria-pressed={selected}
   title={file.path}
   data-context="file"
-  data-file-id={file.fileId}
+  data-file-id={primaryFileId ?? file.fileId}
+  data-location-file-id={primaryFileId != null ? file.fileId : undefined}
   data-file-name={file.name}
   onmouseenter={onenter}
   onmouseleave={stop}
@@ -104,6 +110,11 @@
       {/if}
     {:else if extension}
       <span class="extension">{extension}</span>
+    {/if}
+    {#if file.memberCount > 0}
+      <span class="badge" title="{copies} copies of this image">×{copies}</span>
+    {:else if primaryFileId != null}
+      <span class="badge" title="A copy of another file. Tags are shared with its group.">≈</span>
     {/if}
   </span>
   <span class="name">{file.name}</span>
@@ -156,6 +167,21 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  .badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    padding: 1px 4px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: $color-text-strong;
+    pointer-events: none;
+    background: $color-chip-bg;
+    border-radius: 2px;
+    opacity: 0.9;
   }
 
   .strip {

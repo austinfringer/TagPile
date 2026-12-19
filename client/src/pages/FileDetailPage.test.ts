@@ -236,6 +236,101 @@ describe('FileDetailPage', () => {
     expect(await screen.findByRole('heading', { name: 'Tags (1)' })).toBeInTheDocument();
   });
 
+  describe('similar files', () => {
+    const member = (fileId: number, isPrimary: boolean, path: string, missing = false) => ({
+      fileId,
+      isPrimary,
+      width: 800,
+      height: 600,
+      size: 2048,
+      extension: 'jpg',
+      distance: isPrimary ? null : 3,
+      locations: [{ locationId: fileId, path, missing }],
+    });
+    const withGroup = (): FileDetail => ({
+      ...detail(),
+      group: {
+        primaryFileId: 11,
+        members: [member(11, true, 'a/main.jpg'), member(10, false, 'b/copy.jpg', true)],
+      },
+    });
+
+    it('does not show the section without a group', async () => {
+      setActiveLibraryId(3);
+      stubFetch(() => detail());
+      render(FileDetailPage, { id: 10 });
+      await screen.findByRole('heading', { name: 'sunset.jpg' });
+      expect(screen.queryByRole('region', { name: 'Similar files' })).not.toBeInTheDocument();
+    });
+
+    it('lists the members and highlights the file of the URL', async () => {
+      setActiveLibraryId(3);
+      stubFetch(() => withGroup());
+      render(FileDetailPage, { id: 10 });
+      const section = await screen.findByRole('region', { name: 'Similar files' });
+      expect(
+        within(section).getByRole('heading', { name: 'Similar files (2)' }),
+      ).toBeInTheDocument();
+      expect(within(section).getByText('main.jpg')).toBeInTheDocument();
+      expect(within(section).getByText('Primary')).toBeInTheDocument();
+      expect(within(section).getByText('distance 3')).toBeInTheDocument();
+      expect(within(section).getByText('b/copy.jpg')).toHaveClass('dim');
+      const rows = section.querySelectorAll('article.member');
+      expect(rows[0]).not.toHaveClass('current');
+      expect(rows[1]).toHaveClass('current');
+      const thumb = section.querySelector('[data-file-id="11"]');
+      expect(thumb).toHaveAttribute('data-context', 'file');
+      expect(thumb).toHaveAttribute('data-file-name', 'main.jpg');
+      await fireEvent.click(thumb!);
+      expect(currentPath()).toBe('/files/11');
+      navigate('/');
+    });
+
+    it('makes a file primary and reloads', async () => {
+      setActiveLibraryId(3);
+      const calls = stubFetch(() => withGroup());
+      const base = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/libraries/3/merges/10/primary') {
+          calls.push(`${init?.method} ${String(input)}`);
+          return new Response(null, { status: 204 });
+        }
+        return base(input, init);
+      });
+      render(FileDetailPage, { id: 10 });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Make primary' }));
+      await waitFor(() => expect(calls).toContain('PUT /api/libraries/3/merges/10/primary'));
+      await waitFor(() =>
+        expect(calls.filter((c) => c === '/api/libraries/3/files/10').length).toBeGreaterThan(1),
+      );
+    });
+
+    it('detaches after a confirm', async () => {
+      setActiveLibraryId(3);
+      const calls = stubFetch(() => withGroup());
+      const base = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/libraries/3/merges/10') {
+          calls.push(`${init?.method} ${String(input)}`);
+          return new Response(null, { status: 204 });
+        }
+        return base(input, init);
+      });
+      const confirmFn = vi.fn(() => false);
+      vi.stubGlobal('confirm', confirmFn);
+      render(FileDetailPage, { id: 10 });
+      const button = await screen.findByRole('button', { name: 'Detach' });
+      await fireEvent.click(button);
+      expect(confirmFn).toHaveBeenCalledWith(
+        'Detach this file? It keeps a copy of the tags and is not proposed again.',
+      );
+      expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+      confirmFn.mockReturnValue(true);
+      await fireEvent.click(button);
+      await waitFor(() => expect(calls).toContain('DELETE /api/libraries/3/merges/10'));
+    });
+  });
+
   it('shows the server error for an unknown file', async () => {
     setActiveLibraryId(3);
     stubFetch(() => null);

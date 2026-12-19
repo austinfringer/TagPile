@@ -4,13 +4,13 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 
 ## Phases
 
-| Phase | Tickets      | Status      | Commit |
-| ----- | ------------ | ----------- | ------ |
-| A     | T01-01 to 05 | in progress |        |
-| B     | T01-06 to 11 | todo        |        |
-| C     | T01-12 to 14 | done        | (this) |
-| D     | T01-15 to 19 | in progress |        |
-| E     | T01-20, 21   | todo        |        |
+| Phase | Tickets      | Status      | Commit  |
+| ----- | ------------ | ----------- | ------- |
+| A     | T01-01 to 05 | in progress |         |
+| B     | T01-06 to 11 | todo        |         |
+| C     | T01-12 to 14 | done        | 68bbedf |
+| D     | T01-15 to 19 | done        | (this)  |
+| E     | T01-20, 21   | in progress |         |
 
 ## Ticket log
 
@@ -29,6 +29,10 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 - T01-13 done (Sonnet). `FileSummary.memberCount`, `FileEntry.primaryFileId`, file detail `group` (member gets the primary's tags).
 - T01-14 done (Sonnet). `routes/libraryMerges.ts`, mounted in `app.ts`; docs section "File groups and similar images".
 - T01-15 done (Haiku). Client types and six API functions; test fixtures got the new fields. In the Phase C commit.
+- T01-16 done (Sonnet). `lib/jobs/similarImages/` (options, counters, review list with `FileTile` thumbnails; library from `job.options.libraryId`).
+- T01-17 done (Sonnet). `FileTile` badges `×N` and `≈`; `data-file-id` is the primary; `FolderView` selects the primary and opens the member's bytes.
+- T01-18 done (Sonnet). File page "Similar files (N)" with Make primary and Detach.
+- T01-19 done (Haiku). Viewer strip for `memberCount > 0` and image slides only. Not done: a viewer opened on a member shows no strip (the viewer does not know the primary).
 
 ## Notes and deviations
 

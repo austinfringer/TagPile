@@ -1,0 +1,47 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import SimilarImagesOptions from './SimilarImagesOptions.svelte';
+
+describe('SimilarImagesOptions', () => {
+  afterEach(() => cleanup());
+
+  it('emits the default distances', async () => {
+    const onChange = vi.fn();
+    render(SimilarImagesOptions, { libraryId: 1, onChange });
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith({ autoMergeDistance: 2, reviewDistance: 6 }),
+    );
+  });
+
+  it('restores initial options', async () => {
+    const onChange = vi.fn();
+    render(SimilarImagesOptions, {
+      libraryId: 1,
+      initial: { autoMergeDistance: 1, reviewDistance: 4 },
+      onChange,
+    });
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith({ autoMergeDistance: 1, reviewDistance: 4 }),
+    );
+  });
+
+  it('emits null when the review distance is below the merge distance', async () => {
+    const onChange = vi.fn();
+    render(SimilarImagesOptions, { libraryId: 1, onChange });
+    await fireEvent.input(screen.getByLabelText('Merge at distance'), { target: { value: '5' } });
+    await fireEvent.input(screen.getByLabelText('Review up to distance'), {
+      target: { value: '3' },
+    });
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
+    expect(screen.getByRole('alert')).toHaveTextContent('must not be less');
+  });
+
+  it('emits null for a distance above 7', async () => {
+    const onChange = vi.fn();
+    render(SimilarImagesOptions, { libraryId: 1, onChange });
+    await fireEvent.input(screen.getByLabelText('Review up to distance'), {
+      target: { value: '8' },
+    });
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
+  });
+});

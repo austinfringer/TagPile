@@ -1,6 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { fileContentUrl, queryFiles, type FileSummary, type QueriedFile } from '../api';
+  import {
+    fetchFile,
+    fileContentUrl,
+    queryFiles,
+    type FileGroup,
+    type FileGroupMember,
+    type FileSummary,
+    type QueriedFile,
+  } from '../api';
   import { extensionLabel, formatBytes, formatDate } from '../format';
   import Icon from '../Icon.svelte';
   import { ensurePreviews, previewSource } from '../previews.svelte';
@@ -56,6 +64,63 @@
   }
 
   // ---- Zoom and pan (images) ----
+
+  // ---- Group copies ----
+
+  /** The group of the slide, loaded only when the slide has members. */
+  let loadedGroup = $state<{ fileId: number; group: FileGroup | null } | null>(null);
+  const hasGroup = $derived((file?.memberCount ?? 0) > 0);
+  const group = $derived(
+    loadedGroup !== null && loadedGroup.fileId === fileId ? loadedGroup.group : null,
+  );
+  /** The copy the user picked on the current slide, or null for the slide's own file. */
+  let copyPick = $state<number | null>(null);
+  const shownId = $derived(copyPick ?? fileId);
+  const members = $derived(group?.members ?? []);
+  const copyIndex = $derived(members.findIndex((member) => member.fileId === shownId));
+  const shownName = $derived(
+    shownId === fileId ? (file?.name ?? '') : memberName(members[copyIndex]),
+  );
+
+  function memberName(member: FileGroupMember | undefined): string {
+    const path = member?.locations[0]?.path ?? '';
+    return path.split(/[\\/]/).pop() ?? path;
+  }
+
+  $effect(() => {
+    // A new slide starts on its own file.
+    void fileId;
+    copyPick = null;
+  });
+
+  $effect(() => {
+    const id = fileId;
+    if (id === undefined || !hasGroup) return;
+    let cancelled = false;
+    fetchFile(libraryId, id)
+      .then((res) => {
+        if (!cancelled) loadedGroup = { fileId: id, group: res.group };
+      })
+      .catch(() => {
+        // The slide shows no copies.
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  /** Shows the next or previous copy in the group, wrapping at the ends. */
+  function stepCopy(delta: number) {
+    if (members.length === 0) return;
+    const next = (copyIndex + delta + members.length) % members.length;
+    pickCopy(members[next]?.fileId ?? fileId ?? 0);
+  }
+
+  function pickCopy(id: number) {
+    copyPick = id === fileId ? null : id;
+  }
+
+  $effect(() => ensurePreviews(members.map((member) => member.fileId)));
 
   let zoom = $state<ZoomState>(FIT);
   let stage = $state<HTMLElement | null>(null);
@@ -227,6 +292,11 @@
         if (kind === 'video' || kind === 'audio') toggleMedia();
         else playing = !playing;
         break;
+      case '[':
+      case ']':
+        if (members.length === 0) return;
+        stepCopy(event.key === ']' ? 1 : -1);
+        break;
       case 'i':
       case 'I':
         infoOpen = !infoOpen;
@@ -360,8 +430,8 @@
         {:else if kind === 'image'}
           <img
             class="media"
-            src={fileContentUrl(fileId)}
-            alt={file?.name ?? ''}
+            src={fileContentUrl(shownId ?? fileId)}
+            alt={shownName}
             draggable="false"
             style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})"
             onerror={() => (failedId = fileId)}
@@ -453,6 +523,30 @@
       </aside>
     {/if}
   </div>
+
+  {#if kind === 'image' && members.length > 0}
+    <nav class="copies" aria-label="Copies of this file">
+      <span class="copy-count">Copy {copyIndex + 1} of {members.length}</span>
+      {#each members as member, position (member.fileId)}
+        {@const source = previewSource(member.fileId)}
+        <button
+          type="button"
+          class="copy"
+          class:current={member.fileId === shownId}
+          aria-label="Show copy {position + 1}"
+          aria-current={member.fileId === shownId ? 'true' : undefined}
+          title={memberName(member)}
+          onclick={() => pickCopy(member.fileId)}
+        >
+          {#if source}
+            <img src={source} alt="" />
+          {:else}
+            <span>{member.extension ?? ''}</span>
+          {/if}
+        </button>
+      {/each}
+    </nav>
+  {/if}
 
   {#if fileIds.length > 1}
     <nav class="strip" aria-label="Files in the viewer">
@@ -702,6 +796,57 @@
     margin: 0;
     font-size: 11px;
     color: $color-text-dim;
+  }
+
+  .copies {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 6px 12px;
+    overflow-x: auto;
+    background: $color-ribbon-bg;
+  }
+
+  .copy-count {
+    margin-right: 6px;
+    font-size: 12px;
+    color: $color-text-dim;
+    white-space: nowrap;
+  }
+
+  .copy {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    overflow: hidden;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    color: $color-text-dim;
+    background: $color-panel-bg;
+    border: 2px solid transparent;
+    border-radius: 2px;
+    opacity: 0.6;
+    cursor: pointer;
+
+    &:hover,
+    &.current {
+      opacity: 1;
+    }
+
+    &.current {
+      border-color: $color-jobs-accent;
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
   .strip {
