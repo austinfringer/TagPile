@@ -12,6 +12,7 @@ const ONE: FileSummary = {
   size: 10,
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 };
 const TWO: FileSummary = {
   fileId: 2,
@@ -22,6 +23,7 @@ const TWO: FileSummary = {
   size: 20,
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 };
 const THREE: FileSummary = {
   fileId: 3,
@@ -32,6 +34,7 @@ const THREE: FileSummary = {
   size: 30,
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 };
 
 const FILES = new Map(

@@ -15,6 +15,7 @@ import { filesRouter } from './routes/files.ts';
 import { librariesRouter } from './routes/libraries.ts';
 import { libraryFilesRouter } from './routes/libraryFiles.ts';
 import { libraryFoldersRouter } from './routes/libraryFolders.ts';
+import { libraryMergesRouter } from './routes/libraryMerges.ts';
 import { librarySelectionRouter } from './routes/librarySelection.ts';
 import { libraryScope } from './routes/libraryScope.ts';
 import { TAG_IMPORT_PATH, libraryTagsRouter } from './routes/libraryTags.ts';
@@ -125,6 +126,7 @@ export function createApp({
     libraryScope({ db }),
     libraryFilesRouter({ db }),
     libraryFoldersRouter({ db, previewService: services.previewService }),
+    libraryMergesRouter({ db }),
     librarySelectionRouter({ db }),
     libraryTagsRouter({ db }),
   );

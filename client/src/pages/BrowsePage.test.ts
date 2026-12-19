@@ -58,6 +58,7 @@ const file = (fileId: number, name: string, type: string): FileSummary => ({
   size: 1024,
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 });
 
 const FILES = [

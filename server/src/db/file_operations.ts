@@ -1,6 +1,6 @@
 import type { Db } from './index.ts';
 import { inClause, visibleFilesClause } from './library_operations.ts';
-import { resolvePrimary } from './merge_operations.ts';
+import { getMemberCounts, libraryHasMerges, resolvePrimary } from './merge_operations.ts';
 import { resolveTagColors } from './tag_colors.ts';
 
 export type LocationRecord = {
@@ -370,6 +370,8 @@ export type FileSummary = {
   /** True when every location of the file in this library is missing. */
   missing: boolean;
   locationCount: number;
+  /** Members merged into this file as primary of a group. 0 when it is not a primary. */
+  memberCount: number;
 };
 
 /** Summaries in the order of `fileIds`. Ids with no location in `libraryId` are skipped. */
@@ -388,6 +390,9 @@ export function getFileSummaries(
     for (const row of rows) sizes.set(row.file_id, row.size);
   }
 
+  const counts = libraryHasMerges(db, libraryId)
+    ? getMemberCounts(db, libraryId, [...locations.keys()])
+    : new Map<number, number>();
   const summaries: FileSummary[] = [];
   for (const fileId of fileIds) {
     const list = locations.get(fileId);
@@ -403,6 +408,7 @@ export function getFileSummaries(
       size: sizes.get(fileId) ?? 0,
       missing: present === undefined,
       locationCount: list.length,
+      memberCount: counts.get(fileId) ?? 0,
     });
   }
   return summaries;

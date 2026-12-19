@@ -49,6 +49,12 @@ import {
   clearFolderPreviews,
   resolveSelection,
   batchUpdateSelection,
+  mergeFiles,
+  setGroupPrimary,
+  detachFile,
+  fetchSimilarCandidates,
+  mergeCandidate,
+  rejectCandidate,
 } from './api';
 
 const mockFetch = (status: number, body: unknown) =>
@@ -835,5 +841,86 @@ describe('exemplar calls', () => {
     await expect(
       setExemplar(3, 6, 10, { polarity: 'positive' }, mockFetch(404, { error: 'File not found' })),
     ).rejects.toThrow('File not found');
+  });
+});
+
+describe('merge and similar image calls', () => {
+  it('mergeFiles POSTs the ids and the optional primary', async () => {
+    const fetchFn = mockFetch(200, { primaryFileId: 5 });
+
+    await expect(mergeFiles(2, [5, 6], 6, fetchFn)).resolves.toEqual({ primaryFileId: 5 });
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/2/merges',
+      jsonInit('POST', { fileIds: [5, 6], primaryFileId: 6 }),
+    );
+  });
+
+  it('mergeFiles omits primaryFileId when it is not given', async () => {
+    const fetchFn = mockFetch(200, { primaryFileId: 5 });
+
+    await mergeFiles(2, [5, 6], undefined, fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/2/merges',
+      jsonInit('POST', { fileIds: [5, 6] }),
+    );
+  });
+
+  it('mergeFiles surfaces the server error', async () => {
+    await expect(
+      mergeFiles(2, [5, 6], undefined, mockFetch(404, { error: 'File not found' })),
+    ).rejects.toThrow('File not found');
+  });
+
+  it('setGroupPrimary PUTs to the primary path and resolves on 204', async () => {
+    const fetchFn = noContent();
+
+    await expect(setGroupPrimary(2, 6, fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/merges/6/primary', { method: 'PUT' });
+  });
+
+  it('detachFile DELETEs the member and resolves on 204', async () => {
+    const fetchFn = noContent();
+
+    await expect(detachFile(2, 6, fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/merges/6', { method: 'DELETE' });
+  });
+
+  it('fetchSimilarCandidates GETs the candidates with limit and offset', async () => {
+    const payload = { total: 1, candidates: [] };
+    const fetchFn = mockFetch(200, payload);
+
+    await expect(fetchSimilarCandidates(2, 20, 40, fetchFn)).resolves.toEqual(payload);
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates?limit=20&offset=40');
+  });
+
+  it('fetchSimilarCandidates sends no query when limit and offset are not given', async () => {
+    const fetchFn = mockFetch(200, { total: 0, candidates: [] });
+
+    await fetchSimilarCandidates(2, undefined, undefined, fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates');
+  });
+
+  it('mergeCandidate POSTs to the pair merge path and returns the primary', async () => {
+    const fetchFn = mockFetch(200, { primaryFileId: 3 });
+
+    await expect(mergeCandidate(2, 3, 9, fetchFn)).resolves.toEqual({ primaryFileId: 3 });
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates/3/9/merge', {
+      method: 'POST',
+    });
+  });
+
+  it('rejectCandidate POSTs to the pair reject path and resolves on 204', async () => {
+    const fetchFn = noContent();
+
+    await expect(rejectCandidate(2, 3, 9, fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates/3/9/reject', {
+      method: 'POST',
+    });
+  });
+
+  it('rejectCandidate surfaces the server error', async () => {
+    await expect(
+      rejectCandidate(2, 3, 9, mockFetch(404, { error: 'Candidate not found' })),
+    ).rejects.toThrow('Candidate not found');
   });
 });

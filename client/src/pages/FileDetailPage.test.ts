@@ -21,6 +21,7 @@ function detail(overrides: Partial<FileDetail['file']> = {}): FileDetail {
       size: 2048,
       missing: false,
       locationCount: 2,
+      memberCount: 0,
       hash: 'abc123hash',
       ...overrides,
     },
@@ -91,6 +92,7 @@ function detail(overrides: Partial<FileDetail['file']> = {}): FileDetail {
         parentName: null,
       },
     },
+    group: null,
   };
 }
 

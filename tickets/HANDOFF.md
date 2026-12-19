@@ -8,8 +8,8 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 | ----- | ------------ | ----------- | ------ |
 | A     | T01-01 to 05 | in progress |        |
 | B     | T01-06 to 11 | todo        |        |
-| C     | T01-12 to 14 | in progress |        |
-| D     | T01-15 to 19 | todo        |        |
+| C     | T01-12 to 14 | done        | (this) |
+| D     | T01-15 to 19 | in progress |        |
 | E     | T01-20, 21   | todo        |        |
 
 ## Ticket log
@@ -25,6 +25,10 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 - T01-09 done (Sonnet). Search hides members only when `libraryHasMerges`; location terms through `file_merges`. I changed the folder-view filter: `files` stays the file at the location, and the filter is `COALESCE(m.primary_file_id, l.file_id) IN (SELECT files.file_id FROM files WHERE ...)`, so sizes stay per location.
 - T01-10 done (Sonnet). `primaryIds` in `routes/util.ts`; write routes resolve after the visibility check. `/files/batch` returns summaries of the primaries (the client ignores them).
 - T01-11 done (Haiku). `DbSelectionEntry.locationFileId`, `resolvePrimaries` option.
+- T01-12 done (Sonnet). `JobModules/similarImages.ts`. Deviation: candidate and rejection checks are per group pair (any rejected pair between the two groups blocks; one pending pair between them is enough), recorded as `(own primary, other primary)`. `getRejectedPairs` is not used. Null pixels count as `skippedNoFingerprint`. Extra status fields: `filesNotInLibrary`, `entriesIgnored`, the two distances.
+- T01-13 done (Sonnet). `FileSummary.memberCount`, `FileEntry.primaryFileId`, file detail `group` (member gets the primary's tags).
+- T01-14 done (Sonnet). `routes/libraryMerges.ts`, mounted in `app.ts`; docs section "File groups and similar images".
+- T01-15 done (Haiku). Client types and six API functions; test fixtures got the new fields. In the Phase C commit.
 
 ## Notes and deviations
 

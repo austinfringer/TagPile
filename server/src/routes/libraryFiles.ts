@@ -15,7 +15,7 @@ import { getExemplarStates, type ExemplarPolarity } from '../db/exemplar_operati
 import { autocomplete, search } from '../db/search_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import type { AnchorInput, FileInstance, FileValue } from '../db/tagging_operations.ts';
-import { resolvePrimary } from '../db/merge_operations.ts';
+import { getGroup, resolvePrimary } from '../db/merge_operations.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import {
   isPositiveInt,
@@ -355,15 +355,18 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     const fileId = resolveFile(req.params.fileId, res);
     if (fileId === null) return;
     const libraryId = libraryIdOf(res);
-    const instances = tagOps.getFileInstances(db, [fileId], libraryId).get(fileId) ?? [];
+    //A member shows the tags of the primary of its group.
+    const tagFileId = resolvePrimary(db, libraryId, fileId);
+    const instances = tagOps.getFileInstances(db, [tagFileId], libraryId).get(tagFileId) ?? [];
     res.status(200).json({
       file: {
         ...getFileSummaries(db, [fileId], libraryId)[0],
         hash: getFileById(db, fileId)?.file_hash,
       },
       locations: getLocationsInLibrary(db, [fileId], libraryId).get(fileId) ?? [],
-      instances: withExemplarState(db, new Map([[fileId, instances]]), libraryId).get(fileId),
+      instances: withExemplarState(db, new Map([[tagFileId, instances]]), libraryId).get(tagFileId),
       tags: tagOps.getFileInstanceTags(db, [instances], libraryId),
+      group: getGroup(db, libraryId, fileId),
     });
   });
 

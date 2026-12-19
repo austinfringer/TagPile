@@ -18,6 +18,7 @@ export const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => 
   },
   llm: () => ['can_tag_files'],
   decision: () => ['can_tag_files'],
+  'similar-images': () => ['can_tag_files'],
 };
 
 /** Job types that only an admin starts by a direct `POST /api/jobs`. An automation run still

@@ -30,7 +30,9 @@ const fileEntry = (fileId: number, name: string, missing = false): FileEntry => 
     size: 1,
     missing,
     locationCount: 1,
+    memberCount: 0,
   },
+  primaryFileId: null,
 });
 
 const ENTRIES: FolderEntry[] = [dir('a'), dir('b'), fileEntry(10, 'x.jpg'), fileEntry(11, 'y.jpg')];

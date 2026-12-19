@@ -16,20 +16,20 @@ Client wrappers are in `client/src/lib/api.ts`.
 | GET    | `/files?q=&limit=&offset=&count=` | `{ total, files: FileSummary[] }`. `limit` defaults to 100 and is clamped to 500. `count=0` skips the count of all matches and gives `total: null`. Use it for the pages after the first page of a search.                                                                                                                                              |
 | GET    | `/autocomplete?q=&limit=`         | `{ from, to, completions: [{ text, kind, tagId?, fileCount?, parent?, primary?, color? }] }`. `limit` defaults to 10, max 50. Only the last token at the end of `q` is completed. Replace `q.slice(from, to)` with `text`. `primary` is the tag's primary alias when the match came through a secondary alias. `color` is set when the tag has a color. |
 
-`FileSummary` = `{ fileId, name, path, type, extension, size, missing, locationCount }`.
+`FileSummary` = `{ fileId, name, path, type, extension, size, missing, locationCount, memberCount }`. `memberCount` is the number of files merged into this file as the primary of a group. It is 0 when the file is not a primary.
 
 ## Files
 
-| Method | Path                                | Capability      | Response                                                                                                                                                                                                                         |
-| ------ | ----------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/files/:fileId`                    | `can_read`      | `{ file, locations, instances, tags }`                                                                                                                                                                                           |
-| POST   | `/files/query`                      | `can_read`      | Body `{ ids (1–500), include?: ['locations', 'instances'] }`. Response `{ files, notFound, tags? }` (`tags` included when `include` has `'instances'`).                                                                          |
-| PUT    | `/files/:fileId/tags/:tagId`        | `can_tag_files` | `204`. Idempotent. Component tags come along.                                                                                                                                                                                    |
-| DELETE | `/files/:fileId/tags/:tagId`        | `can_tag_files` | `204`                                                                                                                                                                                                                            |
-| POST   | `/files/:fileId/tags/:tagId/values` | `can_tag_files` | Body `{ kind: 'text', text }`, `{ kind: 'number', number }`, `{ kind: 'tag', refTagId }` or `{ kind: 'anchor', anchor: { tStart?, tEnd?, rx?, ry?, rw?, rh? } }`. Response `201 { value }`. The tag must already be on the file. |
-| PATCH  | `/files/:fileId/values/:valueId`    | `can_tag_files` | Body `{ kind, ... }` matching the value's kind. Response `200 { value }`.                                                                                                                                                        |
-| DELETE | `/files/:fileId/values/:valueId`    | `can_tag_files` | `204`                                                                                                                                                                                                                            |
-| POST   | `/files/batch`                      | `can_tag_files` | Body `{ fileIds (1–500), ops (1–50) }`. Response `{ files: FileSummary[] }`.                                                                                                                                                     |
+| Method | Path                                | Capability      | Response                                                                                                                                                                                                                                            |
+| ------ | ----------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/files/:fileId`                    | `can_read`      | `{ file, locations, instances, tags, group }`. `group` is `FileGroup \| null`: `{ primaryFileId, members }`, primary first. For a member, `instances` and `tags` are those of the primary; `file` and `locations` stay those of the requested file. |
+| POST   | `/files/query`                      | `can_read`      | Body `{ ids (1–500), include?: ['locations', 'instances'] }`. Response `{ files, notFound, tags? }` (`tags` included when `include` has `'instances'`).                                                                                             |
+| PUT    | `/files/:fileId/tags/:tagId`        | `can_tag_files` | `204`. Idempotent. Component tags come along.                                                                                                                                                                                                       |
+| DELETE | `/files/:fileId/tags/:tagId`        | `can_tag_files` | `204`                                                                                                                                                                                                                                               |
+| POST   | `/files/:fileId/tags/:tagId/values` | `can_tag_files` | Body `{ kind: 'text', text }`, `{ kind: 'number', number }`, `{ kind: 'tag', refTagId }` or `{ kind: 'anchor', anchor: { tStart?, tEnd?, rx?, ry?, rw?, rh? } }`. Response `201 { value }`. The tag must already be on the file.                    |
+| PATCH  | `/files/:fileId/values/:valueId`    | `can_tag_files` | Body `{ kind, ... }` matching the value's kind. Response `200 { value }`.                                                                                                                                                                           |
+| DELETE | `/files/:fileId/values/:valueId`    | `can_tag_files` | `204`                                                                                                                                                                                                                                               |
+| POST   | `/files/batch`                      | `can_tag_files` | Body `{ fileIds (1–500), ops (1–50) }`. Response `{ files: FileSummary[] }`.                                                                                                                                                                        |
 
 Each instance in `GET /files/:fileId` and in `POST /files/query` has `exemplar`: `'positive'` or `'negative'` when the file is an exemplar of that tag, else `null`.
 
@@ -68,7 +68,7 @@ An unknown folder gets `404 { error: 'Folder not found' }` (except for `complete
 `FolderEntry` is one of:
 
 - `{ kind: 'directory', path, name, fileCount, missingCount, previewFileIds, pinned }`. `fileCount` and `missingCount` are recursive.
-- `{ kind: 'file', locationId, path, name, missing, file: FileSummary }`. `missing` is the state of this location. `file.path`, `file.name`, and `file.missing` also come from this location.
+- `{ kind: 'file', locationId, path, name, missing, file: FileSummary, primaryFileId }`. `primaryFileId` is the primary of the file of this location, or `null` when the file is not a member of a group. `missing` is the state of this location. `file.path`, `file.name`, and `file.missing` also come from this location.
 
 `FolderInfo` = `{ path, name, fileCount, directFileCount, directoryCount, missingCount, totalSize, earliestCreated, latestModified, pinnedFileIds, previewFileIds }`. `totalSize` adds the file size one time for each location. `earliestCreated` and `latestModified` are epoch milliseconds or `null`.
 
@@ -113,6 +113,17 @@ Tag colors cascade. A tag with no color of its own (`color: null` in `POST`/`PAT
 Alias text must be unique among siblings (see `tags.md`). The empty text and `*` are rejected.
 
 The global `GET /api/files/:id` stays. It is the cross-library view of one file.
+
+## File groups and similar images
+
+A group is one primary file and its members (see `docs/` plan for similar images). Each id in a request must have a location in the library, else the reply is `404 { error: 'File not found' }`. Writes need `can_tag_files`. The list needs `can_read`.
+
+- `POST /merges` with `{ fileIds, primaryFileId? }` (2 to 100 positive integers) merges the files and their groups. It replies `200 { primaryFileId }`. `400` when `primaryFileId` is not among the files.
+- `PUT /merges/:fileId/primary` makes a member the primary. `204`. `400` when the file is not a member.
+- `DELETE /merges/:fileId` detaches a member. It gets a copy of the tags of the primary, and the pair is rejected. `204`. `400` when the file is not a member.
+- `GET /similar-candidates?limit=&offset=` replies `{ total, candidates: { fileA: FileSummary, fileB: FileSummary, distance }[] }`. It lists pending pairs by distance, then ids. `limit` defaults to 50 and has a maximum of 200.
+- `POST /similar-candidates/:fileA/:fileB/merge` merges a pending pair (the ids can be in any order) with the stored distance. `200 { primaryFileId }`. `404` when no pending row exists.
+- `POST /similar-candidates/:fileA/:fileB/reject` rejects a pending pair. `204`. `404` when no pending row exists. The job does not add a rejected pair again.
 
 ## Not done yet
 

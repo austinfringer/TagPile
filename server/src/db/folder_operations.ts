@@ -9,6 +9,7 @@
 
 import Path from 'node:path';
 import { getFileSummaries, type FileSummary } from './file_operations.ts';
+import { libraryHasMerges, resolvePrimaries } from './merge_operations.ts';
 import { baseName, childRange, toApiPath } from './folder_paths.ts';
 import type { Db } from './index.ts';
 import {
@@ -49,6 +50,8 @@ export type FileEntry = {
   missing: boolean;
   /** The file summary, with `path`, `name` and `missing` of this location. */
   file: FileSummary;
+  /** The primary of the file of this location, or null when the file is not a member. */
+  primaryFileId: number | null;
 };
 
 export type FolderEntry = DirectoryEntry | FileEntry;
@@ -444,6 +447,13 @@ export function listFolder(
         libraryId,
       ).map((s) => [s.fileId, s]),
     );
+    const primaries = libraryHasMerges(db, libraryId)
+      ? resolvePrimaries(
+          db,
+          libraryId,
+          rows.map((r) => r.file_id),
+        )
+      : new Map<number, number>();
     for (const row of rows) {
       const summary = summaries.get(row.file_id);
       if (!summary) continue;
@@ -457,11 +467,17 @@ export function listFolder(
         name,
         missing,
         file: { ...summary, path, name, missing },
+        primaryFileId: primaryOf(primaries, row.file_id),
       });
     }
   }
 
   return { total: names.length + directFiles, entries };
+}
+
+function primaryOf(primaries: Map<number, number>, fileId: number): number | null {
+  const primary = primaries.get(fileId);
+  return primary === undefined || primary === fileId ? null : primary;
 }
 
 /** True for the root, and for a stored directory with at least one location below it. */

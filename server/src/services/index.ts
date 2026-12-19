@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.ts';
 import DecisionModule from '../JobModules/decision.ts';
+import SimilarImagesModule from '../JobModules/similarImages.ts';
 import LlmModule from '../JobModules/llm.ts';
 import JsonImportModule from '../JobModules/jsonImport.ts';
 import LibraryScanModule from '../JobModules/libraryScan.ts';
@@ -23,13 +24,14 @@ export function createServices(
   { fetch: fetchFn, ffmpegPath }: { fetch?: FetchFn; ffmpegPath?: string | null } = {},
 ): AppServices {
   const llmClient = createLlmClient(fetchFn);
+  const previewService = new PreviewService(previewsDb, {
+    generators: [new ImagePreviews(), new VideoPreviews(ffmpegPath)],
+  });
   const jobManager = new JobManager(db);
   jobManager.registerModule(new LibraryScanModule());
   jobManager.registerModule(new JsonImportModule());
   jobManager.registerModule(new LlmModule({ llmClient }));
   jobManager.registerModule(new DecisionModule({ llmClient }));
-  const previewService = new PreviewService(previewsDb, {
-    generators: [new ImagePreviews(), new VideoPreviews(ffmpegPath)],
-  });
+  jobManager.registerModule(new SimilarImagesModule({ previewService }));
   return { jobManager, previewService, llmClient };
 }

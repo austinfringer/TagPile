@@ -37,6 +37,7 @@ const LAKE: QueriedFile = {
   size: 4_410_457, // ≈ 4.2 MB
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 };
 
 const NOTES: QueriedFile = {
@@ -48,6 +49,7 @@ const NOTES: QueriedFile = {
   size: 1024,
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 };
 
 const DETAIL: QueriedFile = {

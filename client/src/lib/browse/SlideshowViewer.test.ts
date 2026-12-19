@@ -14,6 +14,7 @@ const file = (fileId: number, name: string, type: string): FileSummary => ({
   size: 2048,
   missing: false,
   locationCount: 1,
+  memberCount: 0,
 });
 
 const LAKE = file(10, 'alpine-lake.jpg', 'image');

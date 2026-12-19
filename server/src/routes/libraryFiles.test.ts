@@ -4,6 +4,7 @@ import { createTestApp, loginTestUser } from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import { setExemplar } from '../db/exemplar_operations.ts';
+import { mergeFiles } from '../db/merge_operations.ts';
 import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
 
 describe('library file routes', () => {
@@ -174,6 +175,37 @@ describe('library file routes', () => {
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ error: 'File not found' });
       await get('/files/abc').expect(404);
+    });
+  });
+
+  describe('groups', () => {
+    it('gives the group and the tags of the primary to a member', async () => {
+      const mk = (name: string) => {
+        const id = createFile(db, `hash-g-${name}`, 3);
+        createLocation(db, name, libA, id, locationMetadata(name, 0, 0));
+        return id;
+      };
+      const [p, m1, m2] = [mk('g1.png'), mk('g2.png'), mk('g3.png')] as [number, number, number];
+      const t = tag();
+      tagOps.tagFile(db, p, t, libA);
+      mergeFiles(db, libA, [p, m1, m2], { primaryFileId: p });
+
+      const plain = await get(`/files/${files[0]}`);
+      expect(plain.body.group).toBeNull();
+      expect(plain.body.file.memberCount).toBe(0);
+
+      const res = await get(`/files/${m1}`);
+      expect(res.status).toBe(200);
+      expect(res.body.file).toMatchObject({ fileId: m1, memberCount: 0 });
+      expect(res.body.group.primaryFileId).toBe(p);
+      expect(res.body.group.members.map((x: { fileId: number }) => x.fileId)[0]).toBe(p);
+      expect(res.body.group.members).toHaveLength(3);
+      expect(res.body.instances.map((i: { tagId: number }) => i.tagId)).toEqual([t]);
+      expect(res.body.tags[t]).toBeDefined();
+
+      const primary = await get(`/files/${p}`);
+      expect(primary.body.file.memberCount).toBe(2);
+      expect(primary.body.group.primaryFileId).toBe(p);
     });
   });
 

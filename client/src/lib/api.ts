@@ -486,6 +486,8 @@ export interface FileSummary {
   size: number;
   missing: boolean;
   locationCount: number;
+  /** Members merged into this file as primary of a group. 0 when it is not a primary. */
+  memberCount: number;
 }
 
 export interface FileSearchResult {
@@ -544,6 +546,33 @@ export interface FileDetail {
   locations: FileLocation[];
   instances: FileInstance[];
   tags?: Record<number, TagSummary>;
+  /** The group of the file (member or primary), or null when it has no members. */
+  group: FileGroup | null;
+}
+
+export interface FileGroupMember {
+  fileId: number;
+  isPrimary: boolean;
+  width: number | null;
+  height: number | null;
+  size: number;
+  extension: string | null;
+  /** From the merge; null for the primary. */
+  distance: number | null;
+  /** Locations in this library. */
+  locations: { locationId: number; path: string; missing: boolean }[];
+}
+
+/** The primary comes first. */
+export interface FileGroup {
+  primaryFileId: number;
+  members: FileGroupMember[];
+}
+
+export interface SimilarCandidate {
+  fileA: FileSummary;
+  fileB: FileSummary;
+  distance: number;
 }
 
 export interface AnchorInput {
@@ -778,6 +807,8 @@ export type FileEntry = {
   name: string;
   missing: boolean;
   file: FileSummary;
+  /** The primary of the file of this location, or null when the file is not a member. */
+  primaryFileId: number | null;
 };
 
 export type FolderEntry = DirectoryEntry | FileEntry;
@@ -1456,6 +1487,91 @@ export async function reorderExemplars(
     libraryPath(libraryId, 'tags', tagId, 'exemplar-order'),
     'PUT',
     { polarity, fileIds },
+  );
+}
+
+// ---- Merges and similar images ---------------------------------------------
+
+/** Merges files into one group. Without `primaryFileId` the server picks the primary. */
+export async function mergeFiles(
+  libraryId: number,
+  fileIds: number[],
+  primaryFileId?: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ primaryFileId: number }> {
+  return apiRequest<{ primaryFileId: number }>(
+    fetchFn,
+    'merge files',
+    libraryPath(libraryId, 'merges'),
+    'POST',
+    { fileIds, primaryFileId },
+  );
+}
+
+export async function setGroupPrimary(
+  libraryId: number,
+  fileId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'set group primary',
+    libraryPath(libraryId, 'merges', fileId, 'primary'),
+    'PUT',
+  );
+}
+
+export async function detachFile(
+  libraryId: number,
+  fileId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'detach file',
+    libraryPath(libraryId, 'merges', fileId),
+    'DELETE',
+  );
+}
+
+export async function fetchSimilarCandidates(
+  libraryId: number,
+  limit?: number,
+  offset?: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ total: number; candidates: SimilarCandidate[] }> {
+  return apiRequest<{ total: number; candidates: SimilarCandidate[] }>(
+    fetchFn,
+    'fetch similar candidates',
+    withQuery(libraryPath(libraryId, 'similar-candidates'), { limit, offset }),
+  );
+}
+
+export async function mergeCandidate(
+  libraryId: number,
+  fileA: number,
+  fileB: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ primaryFileId: number }> {
+  return apiRequest<{ primaryFileId: number }>(
+    fetchFn,
+    'merge candidate',
+    libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'merge'),
+    'POST',
+  );
+}
+
+export async function rejectCandidate(
+  libraryId: number,
+  fileA: number,
+  fileB: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'reject candidate',
+    libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'reject'),
+    'POST',
   );
 }
 

@@ -12,6 +12,7 @@ import {
   migrateFileData,
   updateLocationMissing,
 } from './file_operations.ts';
+import { mergeFiles } from './merge_operations.ts';
 
 describe('file_operations', () => {
   let db: Db;
@@ -258,6 +259,7 @@ describe('file_operations', () => {
           size: 10,
           missing: true,
           locationCount: 2,
+          memberCount: 0,
         },
         {
           fileId: big,
@@ -268,9 +270,28 @@ describe('file_operations', () => {
           size: 2048,
           missing: false,
           locationCount: 2,
+          memberCount: 0,
         },
       ]);
       expect(getFileSummaries(db, [], libraryId)).toEqual([]);
+    });
+
+    it('counts the members of a primary', () => {
+      const a = makeFile();
+      const b = makeFile();
+      const c = makeFile();
+      for (const [id, path] of [
+        [a, 'a.png'],
+        [b, 'b.png'],
+        [c, 'c.png'],
+      ] as const) {
+        locate(id, path);
+      }
+      expect(getFileSummaries(db, [a, b], libraryId).map((s) => s.memberCount)).toEqual([0, 0]);
+      mergeFiles(db, libraryId, [a, b, c], { primaryFileId: a });
+      expect(getFileSummaries(db, [a, b, c], libraryId).map((s) => s.memberCount)).toEqual([
+        2, 0, 0,
+      ]);
     });
   });
 });
