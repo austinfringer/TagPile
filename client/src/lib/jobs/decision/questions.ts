@@ -26,11 +26,10 @@ export interface ExpandedQuestions {
 }
 
 /**
- * The tags that the job asks about, as the server resolves them (`resolveQuestions`): an entry
- * without `recursive` first, then each recursive entry with the tag and its descendants. A
- * category gives no question. Each tag gives one question.
+ * Gives a function that lists the descendants of a tag (through parent edges, without the tag),
+ * sorted by name without case, then by id. It is the order of the server `tag_ancestors` query.
  */
-export function expandQuestions(graph: TagGraph, entries: QuestionEntry[]): ExpandedQuestions {
+export function descendantsOf(graph: TagGraph): (root: number) => number[] {
   const byId = new Map(graph.tags.map((tag) => [tag.tagId, tag]));
   const children = new Map<number, number[]>();
   for (const edge of graph.edges) {
@@ -44,7 +43,7 @@ export function expandQuestions(graph: TagGraph, entries: QuestionEntry[]): Expa
     const right = byId.get(b)?.name.toLowerCase() ?? '';
     return left < right ? -1 : left > right ? 1 : a - b;
   };
-  const descendants = (root: number): number[] => {
+  return (root) => {
     const found = new Set<number>();
     const stack = [...(children.get(root) ?? [])];
     while (stack.length > 0) {
@@ -55,6 +54,16 @@ export function expandQuestions(graph: TagGraph, entries: QuestionEntry[]): Expa
     }
     return [...found].sort(byName);
   };
+}
+
+/**
+ * The tags that the job asks about, as the server resolves them (`resolveQuestions`): an entry
+ * without `recursive` first, then each recursive entry with the tag and its descendants. A
+ * category gives no question. Each tag gives one question.
+ */
+export function expandQuestions(graph: TagGraph, entries: QuestionEntry[]): ExpandedQuestions {
+  const byId = new Map(graph.tags.map((tag) => [tag.tagId, tag]));
+  const descendants = descendantsOf(graph);
 
   const ordered = [
     ...entries.filter((entry) => !entry.recursive),

@@ -48,9 +48,10 @@ function tagNames(options: LlmJobOptions): string {
   if (!Array.isArray(options.tags)) return 'Unknown tags';
   if (options.tags.length === 0) return 'None';
   return options.tags
-    .map((tag: { tagName?: unknown; tagId?: unknown }) =>
-      typeof tag?.tagName === 'string' ? tag.tagName : `#${String(tag?.tagId)}`,
-    )
+    .map((tag: { tagName?: unknown; tagId?: unknown; recursive?: unknown }) => {
+      const name = typeof tag?.tagName === 'string' ? tag.tagName : `#${String(tag?.tagId)}`;
+      return tag?.recursive === true ? `${name} (recursive)` : name;
+    })
     .join(', ');
 }
 

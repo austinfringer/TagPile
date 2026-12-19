@@ -108,12 +108,12 @@ describe('settings routes', () => {
 
   it('saves and validates the request limit', async () => {
     const base = { baseUrl: 'http://x/v1', model: 'm' };
-    const res = await put({ ...base, maxConcurrentRequests: 10 });
+    const res = await put({ ...base, maxConcurrentRequests: 50 });
     expect(res.status).toBe(200);
-    expect(res.body.settings.maxConcurrentRequests).toBe(10);
-    expect(getLlmSettings(db).maxConcurrentRequests).toBe(10);
+    expect(res.body.settings.maxConcurrentRequests).toBe(50);
+    expect(getLlmSettings(db).maxConcurrentRequests).toBe(50);
     expect((await put({ ...base, maxConcurrentRequests: 0 })).status).toBe(400);
-    expect((await put({ ...base, maxConcurrentRequests: 11 })).status).toBe(400);
+    expect((await put({ ...base, maxConcurrentRequests: 51 })).status).toBe(400);
     expect((await put({ ...base, maxConcurrentRequests: 2.5 })).status).toBe(400);
     expect((await put({ ...base, maxConcurrentRequests: '3' })).status).toBe(400);
   });

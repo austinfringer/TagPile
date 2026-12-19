@@ -1,22 +1,24 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { fetchLlmTools, type LlmToolDefinition } from '../../api';
+  import { fetchLlmTools, fetchTagGraph, type LlmToolDefinition, type TagGraph } from '../../api';
   import TagAutocompleteInput, { type SelectedTag } from '../../tag/TagAutocompleteInput.svelte';
   import type { JobOptionProps } from '../registry';
   import { DEFAULT_LLM_PROMPT, MAX_TURNS, TOOLS } from './prompt';
+  import { MAX_RESOLVED_TAGS, expandLlmTags } from './tags';
   import { customDescriptions, previewTools } from './toolDefinitions';
 
   let { libraryId, initial, onChange }: JobOptionProps = $props();
 
   interface TagDraft {
     tag: SelectedTag | null;
+    recursive: boolean;
     hint: string;
   }
 
   const initialOptions = untrack(() => initial ?? {});
 
   function tagDrafts(value: unknown): TagDraft[] {
-    if (!Array.isArray(value)) return [{ tag: null, hint: '' }];
+    if (!Array.isArray(value)) return [{ tag: null, recursive: false, hint: '' }];
     const drafts = value
       .filter((entry): entry is Record<string, unknown> =>
         Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
@@ -31,6 +33,7 @@
                   color: null,
                 }
               : null,
+          recursive: entry.recursive === true,
           hint: typeof entry.hint === 'string' ? entry.hint : '',
         };
       });
@@ -102,6 +105,31 @@
       : [],
   );
 
+  //The tag graph shows which tags a recursive entry adds. Without it the form still works.
+  let graph = $state<TagGraph | null>(null);
+  $effect(() => {
+    const id = libraryId;
+    graph = null;
+    fetchTagGraph(id)
+      .then((loaded) => {
+        if (id === libraryId) graph = loaded;
+      })
+      .catch(() => {});
+  });
+
+  const hasRecursive = $derived(tags.some((draft) => draft.tag !== null && draft.recursive));
+  const expanded = $derived(
+    graph && hasRecursive
+      ? expandLlmTags(
+          graph,
+          tags
+            .filter((draft) => draft.tag !== null)
+            .map((draft) => ({ tagId: draft.tag!.tagId, recursive: draft.recursive })),
+        )
+      : null,
+  );
+  const tooMany = $derived((expanded?.length ?? 0) > MAX_RESOLVED_TAGS);
+
   $effect(() => {
     const ids = tags.map((draft) => draft.tag?.tagId);
     const valid =
@@ -112,7 +140,8 @@
       maxImageSize >= 256 &&
       maxImageSize <= 4096 &&
       turnsValid &&
-      toolsThatNeedTurns.length === 0;
+      toolsThatNeedTurns.length === 0 &&
+      !tooMany;
     if (!valid) {
       onChange(null);
       return;
@@ -124,6 +153,7 @@
       tags: tags.map((draft) => ({
         tagId: draft.tag!.tagId,
         tagName: draft.tag!.name,
+        ...(draft.recursive ? { recursive: true } : {}),
         ...(draft.hint.trim() !== '' ? { hint: draft.hint.trim() } : {}),
       })),
       maxImageSize,
@@ -133,7 +163,7 @@
   });
 
   function addTag() {
-    tags.push({ tag: null, hint: '' });
+    tags.push({ tag: null, recursive: false, hint: '' });
   }
 
   function toggleTool(name: string, on: boolean) {
@@ -199,6 +229,7 @@
     <thead>
       <tr>
         <th class="tag-column" scope="col">Tag</th>
+        <th class="recursive-column" scope="col">Recursive</th>
         <th scope="col">Hint</th>
         <th class="actions-column" scope="col"><span class="visually-hidden">Actions</span></th>
       </tr>
@@ -212,6 +243,13 @@
               bind:selected={draft.tag}
               placeholder="Search tags"
               ariaLabel={`Tag ${i + 1}`}
+            />
+          </td>
+          <td class="recursive-cell">
+            <input
+              type="checkbox"
+              bind:checked={draft.recursive}
+              aria-label={`Recursive tag ${i + 1}`}
             />
           </td>
           <td>
@@ -237,6 +275,20 @@
     </tbody>
   </table>
   <button type="button" class="text-button" onclick={addTag}>+ Add tag</button>
+  {#if expanded}
+    {#if tooMany}
+      <p class="error" role="alert">
+        The tags expand to {expanded.length} tags. A run may have at most {MAX_RESOLVED_TAGS}.
+      </p>
+    {/if}
+    <details class="expanded">
+      <summary>
+        The job gives the model {expanded.length}
+        {expanded.length === 1 ? 'tag' : 'tags'}
+      </summary>
+      <p aria-label="Expanded tags">{expanded.map((tag) => tag.name).join(', ') || 'None'}</p>
+    </details>
+  {/if}
 
   <label>
     <span class="label">Max image size (pixels, 256 to 4096)</span>
@@ -263,6 +315,8 @@
     LLM endpoint in Settings. An admin sets the endpoint. With 1 turn, the model replies one time
     for each file. With more turns, the job sends the tool results back, and the model can call
     tools again. A file stops when the model calls no tool or when it gets to the turn limit.
+    Recursive also gives the model each tag under the tag, with the same hint; a category tag under
+    it is not given.
   </p>
 </div>
 
@@ -393,12 +447,31 @@
     }
   }
 
+  .recursive-column {
+    width: 80px;
+  }
+
   .actions-column {
     width: 72px;
   }
 
+  .recursive-cell,
   .actions-cell {
     text-align: center;
+  }
+
+  .expanded {
+    font-size: 12px;
+    color: $color-text-dim;
+
+    summary {
+      cursor: pointer;
+    }
+
+    p {
+      margin: 4px 0 0;
+      color: $color-text-strong;
+    }
   }
 
   .visually-hidden {

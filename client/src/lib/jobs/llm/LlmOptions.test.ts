@@ -4,8 +4,29 @@ import type * as Api from '../../api';
 import LlmOptions from './LlmOptions.svelte';
 import { DEFAULT_LLM_PROMPT } from './prompt';
 
+const node = (tagId: number, name: string, isCategory = false) => ({
+  tagId,
+  name,
+  color: null,
+  isCategory,
+  fileCount: 0,
+  parentName: null,
+  aliases: [],
+});
+
 vi.mock('../../api', async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
+  fetchTagGraph: vi.fn(async () => ({
+    tags: [node(1, 'animals', true), node(2, 'cat'), node(3, 'dog')],
+    edges: [2, 3].map((child) => ({
+      subjectTagId: child,
+      tagId: 1,
+      parent: true,
+      primary: true,
+      component: false,
+      valueCount: 0,
+    })),
+  })),
   fetchLlmTools: vi.fn(async () =>
     ['add_tag', 'get_tag', 'recommend_tag'].map((name) => ({
       type: 'function',
@@ -186,6 +207,30 @@ describe('LlmOptions', () => {
     });
     await waitFor(() =>
       expect(screen.getByLabelText('Description of add_tag')).toHaveValue('Saved.'),
+    );
+  });
+
+  it('emits recursive and shows the expanded tags', async () => {
+    const onChange = vi.fn();
+    render(LlmOptions, {
+      libraryId: 3,
+      initial: { tools: ['add_tag'], tags: [{ tagId: 1, tagName: 'animals' }] },
+      onChange,
+    });
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tags: [{ tagId: 1, tagName: 'animals' }] }),
+      ),
+    );
+    expect(screen.queryByLabelText('Expanded tags')).toBeNull();
+    await fireEvent.click(screen.getByLabelText('Recursive tag 1'));
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tags: [{ tagId: 1, tagName: 'animals', recursive: true }] }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText('Expanded tags')).toHaveTextContent('cat, dog'),
     );
   });
 });

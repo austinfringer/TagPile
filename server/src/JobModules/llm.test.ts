@@ -15,6 +15,7 @@ import LlmModule, {
   buildTagResolver,
   buildToolDefinitions,
   finalTurnMessage,
+  resolveRunTags,
   type LlmOptions,
   type ImageLoader,
 } from './llm.ts';
@@ -148,6 +149,17 @@ describe('LlmModule', () => {
       expect(parse({ tags: 'cat' })).toThrow('tags');
       expect(parse({ tags: [{ tagId: 1 }, { tagId: 1 }] })).toThrow('repeat');
       expect(parse({ tags: [{ tagId: 1, hint: 'x'.repeat(2001) }] })).toThrow('hint');
+      expect(parse({ tags: [{ tagId: 1, recursive: 'yes' }] })).toThrow('recursive');
+    });
+    it('keeps a true recursive and drops a false one', () => {
+      expect(
+        parse({
+          tags: [
+            { tagId: 1, recursive: true },
+            { tagId: 2, recursive: false },
+          ],
+        })().tags,
+      ).toEqual([{ tagId: 1, recursive: true }, { tagId: 2 }]);
     });
     it('accepts no tags', () => {
       expect(parse({ tools: [], tags: [] })()).toMatchObject({ tools: [], tags: [] });
@@ -201,6 +213,61 @@ describe('LlmModule', () => {
     });
     it('rejects an empty selection', () => {
       expect(parse({ selection: { directories: [], fileIds: [] } })).toThrow('empty');
+    });
+  });
+
+  describe('resolveRunTags', () => {
+    let animals: number;
+    let tabby: number;
+    beforeEach(() => {
+      //animals (category) > cat > tabby; animals > dog.
+      animals = taggingOps.createTag(db, { alias: 'animals', libraryId, isCategory: true });
+      taggingOps.createParentTagValue(db, cat, animals);
+      tabby = taggingOps.createTag(db, { alias: 'tabby', libraryId, parentId: cat });
+      taggingOps.createTag(db, { alias: 'dog', libraryId, parentId: animals });
+    });
+    const resolve = (entries: Parameters<typeof resolveRunTags>[2]) =>
+      resolveRunTags(db, libraryId, entries).map((tag) => [tag.name, tag.hint]);
+
+    it('expands a recursive entry and strips the categories', () => {
+      expect(resolve([{ tagId: animals, recursive: true, hint: 'h' }])).toEqual([
+        ['cat', 'h'],
+        ['dog', 'h'],
+        ['tabby', 'h'],
+      ]);
+      expect(resolve([{ tagId: cat, recursive: true }])).toEqual([
+        ['cat', undefined],
+        ['tabby', undefined],
+      ]);
+    });
+    it('keeps a category entry without recursive', () => {
+      expect(resolve([{ tagId: animals }])).toEqual([['animals', undefined]]);
+    });
+    it('gives each tag one time, and the entry without recursive wins', () => {
+      expect(
+        resolve([
+          { tagId: animals, recursive: true, hint: 'animal' },
+          { tagId: tabby, hint: 'striped' },
+        ]),
+      ).toEqual([
+        ['tabby', 'striped'],
+        ['cat', 'animal'],
+        ['dog', 'animal'],
+      ]);
+    });
+    it('reads the aliases of each tag', () => {
+      expect(resolveRunTags(db, libraryId, [{ tagId: animals, recursive: true }])[0]).toEqual({
+        tagId: cat,
+        name: 'cat',
+        aliases: ['cat', 'kitty'],
+      });
+    });
+    it('sends the expanded tags to the model', async () => {
+      const { finished } = run(options({ tags: [{ tagId: cat, recursive: true }] }));
+      await finished;
+      const parts = requests[0]!.body.messages[1].content;
+      const listed = JSON.parse(parts[0].text.slice(parts[0].text.indexOf('{'))).tags;
+      expect(listed.map((tag: { name: string }) => tag.name)).toEqual(['cat', 'tabby']);
     });
   });
 

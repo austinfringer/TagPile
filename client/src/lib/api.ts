@@ -1543,7 +1543,7 @@ export interface LlmSettings {
   model: string;
   hasApiKey: boolean;
   timeoutSeconds: number;
-  /** How many requests an LLM job sends at the same time (1 to 10). */
+  /** How many requests an LLM job sends at the same time (1 to 50). */
   maxConcurrentRequests: number;
   /** The Decision model job endpoint (an OpenRouter Decisions API). It uses the same key. */
   decisionBaseUrl: string;

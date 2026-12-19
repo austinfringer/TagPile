@@ -5,7 +5,7 @@ const LLM_SETTINGS_KEY = 'llm_settings';
 
 export const DEFAULT_LLM_TIMEOUT_SECONDS = 120;
 export const DEFAULT_LLM_MAX_CONCURRENT_REQUESTS = 1;
-export const MAX_LLM_CONCURRENT_REQUESTS = 10;
+export const MAX_LLM_CONCURRENT_REQUESTS = 50;
 export const DEFAULT_DECISION_BASE_URL = 'https://openrouter.ai/api/v1';
 export const DEFAULT_DECISION_MODEL = 'typesafe/jev-1.16';
 export const DEFAULT_APPLY_THRESHOLD = 0.8;

@@ -23,6 +23,9 @@ export type LlmTagOptions = {
   tagId: number;
   tagName?: string; //Presentation only: name of tagId, for the jobs UI
   hint?: string; //Per-tag instruction for the model
+  /** Also gives the model each descendant of the tag, with the same hint. A category tag of
+   *  the expansion is not given. */
+  recursive?: boolean;
 };
 
 export type LlmOptions = {
@@ -46,6 +49,8 @@ export const MAX_PROMPT_LENGTH = 20_000;
 export const MAX_HINT_LENGTH = 2_000;
 export const MAX_TOOL_DESCRIPTION_LENGTH = 4_000;
 export const MAX_TAGS = 50;
+/** The most tags of a run, after the recursive entries expand. */
+export const MAX_RESOLVED_TAGS = 200;
 export const MAX_EXCHANGES = 50;
 export const MAX_REVIEW_FILES = 500;
 export const MAX_TEXT_LENGTH = 16_000;
@@ -109,7 +114,7 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
   const parsedTags = tags.map((entry): LlmTagOptions => {
     if (typeof entry !== 'object' || entry === null) throw new Error('each tag must be an object');
     //A saved auto-tag job also has valueKind. The model now gives the value type, so it is ignored.
-    const { tagId, tagName, hint } = entry as Record<string, unknown>;
+    const { tagId, tagName, hint, recursive } = entry as Record<string, unknown>;
     if (!isPositiveInt(tagId)) throw new Error('tagId must be a positive integer');
     if (seen.has(tagId)) throw new Error('tags must not repeat a tagId');
     seen.add(tagId);
@@ -117,6 +122,9 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
       throw new Error('tagName must be a string');
     }
     if (hint !== undefined && typeof hint !== 'string') throw new Error('hint must be a string');
+    if (recursive !== undefined && typeof recursive !== 'boolean') {
+      throw new Error('recursive must be a boolean');
+    }
     if (typeof hint === 'string' && hint.length > MAX_HINT_LENGTH) {
       throw new Error(`hint may hold at most ${MAX_HINT_LENGTH} characters`);
     }
@@ -125,6 +133,7 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
       tagId,
       ...(tagName !== undefined ? { tagName } : {}),
       ...(cleanHint !== '' ? { hint: cleanHint } : {}),
+      ...(recursive === true ? { recursive: true } : {}),
     };
   });
   if (
@@ -196,6 +205,63 @@ export function buildTagChoices(
     aliases: (tag.aliases ?? []).filter((alias) => alias !== tag.name),
     name: (counts.get(tag.name) ?? 0) > 1 ? `${tag.name} (#${tag.tagId})` : tag.name,
   }));
+}
+
+/** A tag of the run, before buildTagChoices makes the names unique. */
+export type RunTag = { tagId: number; name: string; aliases: string[]; hint?: string };
+
+/**
+ * Turns the tag entries into the tags of the run. An entry without `recursive` gives its tag
+ * (a category too, as before). A recursive entry gives the tag and each of its descendants, but
+ * no category tag. The entries without `recursive` come first, so their hint wins when a
+ * recursive entry also has the tag. Throws a NotFoundError for a tag of another library and a
+ * ValidationError for more than MAX_RESOLVED_TAGS tags. Keep `expandLlmTags`
+ * (client `lib/jobs/llm/tags.ts`) in step with it.
+ */
+export function resolveRunTags(db: Db, libraryId: number, entries: LlmTagOptions[]): RunTag[] {
+  const descendants = db.prepare(
+    `SELECT t.tag_id AS tagId, t.is_category AS isCategory
+     FROM tag_ancestors ta
+     JOIN tags t ON t.tag_id = ta.descendant_id
+     LEFT JOIN aliases a ON a.tag_id = t.tag_id AND a.is_primary = 1
+     WHERE ta.ancestor_id = ? AND t.library_id = ?
+     ORDER BY ta.descendant_id != ta.ancestor_id, a.text COLLATE NOCASE, t.tag_id`,
+  );
+  const ordered = [
+    ...entries.filter((entry) => !entry.recursive),
+    ...entries.filter((entry) => entry.recursive),
+  ];
+  const tags: RunTag[] = [];
+  const added = new Set<number>();
+  const add = (tagId: number, hint: string | undefined, fallbackName?: string) => {
+    if (added.has(tagId)) return;
+    added.add(tagId);
+    const aliases = taggingOps.getTagAliases(db, tagId, libraryId);
+    const primary = aliases.find((alias) => alias.is_primary) ?? aliases[0];
+    tags.push({
+      tagId,
+      name: primary?.text ?? fallbackName ?? `tag ${tagId}`,
+      aliases: aliases.map((alias) => alias.text),
+      ...(hint !== undefined ? { hint } : {}),
+    });
+  };
+  for (const entry of ordered) {
+    taggingOps.requireTagInLibrary(db, entry.tagId, libraryId);
+    if (!entry.recursive) {
+      add(entry.tagId, entry.hint, entry.tagName);
+      continue;
+    }
+    const rows = descendants.all(entry.tagId, libraryId) as { tagId: number; isCategory: number }[];
+    for (const row of rows) {
+      if (row.isCategory !== 1) add(row.tagId, entry.hint, entry.tagName);
+    }
+  }
+  if (tags.length > MAX_RESOLVED_TAGS) {
+    throw new ValidationError(
+      `The tags expand to ${tags.length} tags. A run may have at most ${MAX_RESOLVED_TAGS}.`,
+    );
+  }
+  return tags;
 }
 
 export type TagResolver = (text: string) => { choice: TagChoice } | { error: string };
@@ -1087,19 +1153,7 @@ class LlmJob implements Job {
     const record = libOps.getLibraryById(db, options.libraryId);
     if (!record) throw new Error('Library not found');
     //Resolving the tags now fails job creation (400) instead of failing mid-run.
-    this.choices = buildTagChoices(
-      options.tags.map((tag) => {
-        taggingOps.requireTagInLibrary(db, tag.tagId, options.libraryId);
-        const aliases = taggingOps.getTagAliases(db, tag.tagId, options.libraryId);
-        const primary = aliases.find((alias) => alias.is_primary) ?? aliases[0];
-        return {
-          tagId: tag.tagId,
-          name: primary?.text ?? tag.tagName ?? `tag ${tag.tagId}`,
-          aliases: aliases.map((alias) => alias.text),
-          ...(tag.hint !== undefined ? { hint: tag.hint } : {}),
-        };
-      }),
-    );
+    this.choices = buildTagChoices(resolveRunTags(db, options.libraryId, options.tags));
     this.tagText = buildTagText(
       this.choices,
       this.choices.map((choice) => describeTag(db, options.libraryId, choice.tagId, this.choices)),
