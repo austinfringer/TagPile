@@ -20,7 +20,12 @@ export type IconName =
   | 'pause'
   | 'arrows-pointing-out'
   | 'information-circle'
-  | 'arrow-right-on-rectangle';
+  | 'arrow-right-on-rectangle'
+  | 'arrow-left'
+  | 'arrow-right'
+  | 'arrow-up'
+  | 'arrow-down'
+  | 'bolt';
 
 export const ICON_PATHS: Record<IconName, string[]> = {
   folder: [
@@ -71,4 +76,9 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   'arrow-right-on-rectangle': [
     'M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9',
   ],
+  'arrow-left': ['M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18'],
+  'arrow-right': ['M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3'],
+  'arrow-up': ['M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18'],
+  'arrow-down': ['M19.5 13.5L12 21m0 0l-7.5-7.5M12 21V3'],
+  bolt: ['M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z'],
 };

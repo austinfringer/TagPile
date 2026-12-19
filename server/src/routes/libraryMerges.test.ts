@@ -2,7 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFile, createLocation } from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
-import { addCandidate, getGroup, isRejected } from '../db/merge_operations.ts';
+import { addCandidate, getGroup, isRejected, mergeFiles } from '../db/merge_operations.ts';
 import { createTestApp, loginTestUser } from '../test/helpers.ts';
 
 describe('library merge routes', () => {
@@ -167,6 +167,36 @@ describe('library merge routes', () => {
       expect(res.body.primaryFileId).toBe(group.primaryFileId);
       expect(group.members.find((m) => !m.isPrimary)?.distance).toBe(3);
       expect((await get('/similar-candidates')).body.total).toBe(0);
+    });
+
+    it('makes the chosen file of the pair the primary', async () => {
+      addCandidate(db, libA, f[0]!, f[1]!, 3);
+      const res = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
+        primaryFileId: f[1],
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.primaryFileId).toBe(f[1]);
+      expect(getGroup(db, libA, f[0]!)!.primaryFileId).toBe(f[1]);
+    });
+
+    it('makes the chosen file the primary when it is a member of a group', async () => {
+      mergeFiles(db, libA, [f[0]!, f[2]!], { primaryFileId: f[2]! });
+      addCandidate(db, libA, f[0]!, f[1]!, 3);
+      const res = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
+        primaryFileId: f[0],
+      });
+      expect(res.body.primaryFileId).toBe(f[0]);
+      const group = getGroup(db, libA, f[1]!)!;
+      expect(group.primaryFileId).toBe(f[0]);
+      expect(group.members).toHaveLength(3);
+    });
+
+    it('gives 400 when the chosen primary is not one of the pair', async () => {
+      addCandidate(db, libA, f[0]!, f[1]!, 3);
+      const res = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
+        primaryFileId: f[2],
+      });
+      expect(res.status).toBe(400);
     });
 
     it('gives 404 when no pending row exists', async () => {

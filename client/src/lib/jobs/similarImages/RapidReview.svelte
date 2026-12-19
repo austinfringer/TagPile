@@ -1,0 +1,381 @@
+<script lang="ts">
+  //Rapid review: one candidate pair at a time, decided with the arrow keys.
+  //Left or Right merges the pair and makes that side's file the primary. Down marks the pair
+  //as not similar. Up skips the pair; it stays pending for later.
+  import { onMount } from 'svelte';
+  import {
+    ApiError,
+    fetchSimilarCandidates,
+    fileContentUrl,
+    mergeCandidate,
+    rejectCandidate,
+    type SimilarCandidate,
+  } from '../../api';
+  import { formatBytes } from '../../format';
+  import Icon from '../../Icon.svelte';
+  import type { IconName } from '../../icons';
+  import { showToast } from '../../toast.svelte';
+
+  let { libraryId, onClose }: { libraryId: number; onClose: (changed: boolean) => void } = $props();
+
+  const PAGE_SIZE = 50;
+
+  type Action = 'left' | 'right' | 'reject' | 'skip';
+
+  let queue = $state<SimilarCandidate[]>([]);
+  let total = $state(0);
+  //Skipped pairs stay pending at the front of the server's list, so the next page starts
+  //after them.
+  let skipped = $state(0);
+  let decided = $state(0);
+  let loading = $state(true);
+  let busy = $state(false);
+  let changed = false;
+  let sizes = $state<Record<number, { width: number; height: number }>>({});
+  let overlay = $state<HTMLDivElement>();
+
+  const current = $derived(queue[0] ?? null);
+  const remaining = $derived(Math.max(0, total - skipped));
+
+  async function load() {
+    loading = true;
+    try {
+      const page = await fetchSimilarCandidates(libraryId, PAGE_SIZE, skipped);
+      total = page.total;
+      queue = page.candidates;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not load candidates', 'error');
+    } finally {
+      loading = false;
+    }
+  }
+
+  onMount(() => {
+    overlay?.focus();
+    void load();
+  });
+
+  //Load the images of the next pair early, so the next decision shows at once.
+  $effect(() => {
+    const next = queue[1];
+    if (!next) return;
+    new Image().src = fileContentUrl(next.fileA.fileId);
+    new Image().src = fileContentUrl(next.fileB.fileId);
+  });
+
+  async function advance() {
+    queue = queue.slice(1);
+    if (queue.length === 0) await load();
+  }
+
+  async function decide(action: Action) {
+    const pair = current;
+    if (!pair || busy) return;
+    if (action === 'skip') {
+      skipped++;
+      await advance();
+      return;
+    }
+    busy = true;
+    const a = pair.fileA.fileId;
+    const b = pair.fileB.fileId;
+    try {
+      if (action === 'reject') await rejectCandidate(libraryId, a, b);
+      else await mergeCandidate(libraryId, a, b, action === 'left' ? a : b);
+      changed = true;
+      decided++;
+      total = Math.max(0, total - 1);
+    } catch (error) {
+      //404: an earlier merge already joined the two files, so the pair is gone.
+      if (!(error instanceof ApiError && error.status === 404)) {
+        showToast(error instanceof Error ? error.message : 'The action failed', 'error');
+        busy = false;
+        return;
+      }
+      total = Math.max(0, total - 1);
+    }
+    busy = false;
+    await advance();
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onClose(changed);
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const action: Action | undefined = (
+      {
+        ArrowLeft: 'left',
+        ArrowRight: 'right',
+        ArrowDown: 'reject',
+        ArrowUp: 'skip',
+      } as Record<string, Action>
+    )[event.key];
+    if (!action) return;
+    event.preventDefault();
+    void decide(action);
+  }
+
+  function onImageLoad(fileId: number, event: Event) {
+    const img = event.currentTarget as HTMLImageElement;
+    sizes = { ...sizes, [fileId]: { width: img.naturalWidth, height: img.naturalHeight } };
+  }
+
+  const KEYS: { action: Action; icon: IconName; label: string }[] = [
+    { action: 'left', icon: 'arrow-left', label: 'Left is primary' },
+    { action: 'skip', icon: 'arrow-up', label: 'Skip' },
+    { action: 'reject', icon: 'arrow-down', label: 'Not a match' },
+    { action: 'right', icon: 'arrow-right', label: 'Right is primary' },
+  ];
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div
+  class="rapid"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Rapid review"
+  tabindex="-1"
+  bind:this={overlay}
+>
+  <header class="bar">
+    <Icon name="bolt" />
+    <span class="title">Rapid review</span>
+    <span class="count">
+      {remaining} left{decided > 0 ? ` / ${decided} decided` : ''}{skipped > 0
+        ? ` / ${skipped} skipped`
+        : ''}
+    </span>
+    <button
+      type="button"
+      class="close"
+      aria-label="Close rapid review"
+      title="Close (Esc)"
+      onclick={() => onClose(changed)}
+    >
+      <Icon name="x-mark" />
+    </button>
+  </header>
+
+  {#if current}
+    <div class="pair" aria-busy={busy}>
+      {#each [current.fileA, current.fileB] as file, side (side)}
+        <figure class="side">
+          <div class="frame">
+            <img
+              src={fileContentUrl(file.fileId)}
+              alt={file.name}
+              onload={(event) => onImageLoad(file.fileId, event)}
+            />
+          </div>
+          <figcaption>
+            <span class="side-label">{side === 0 ? 'Left' : 'Right'}</span>
+            <span class="name" title={file.path}>{file.name}</span>
+            <span class="meta">
+              {#if sizes[file.fileId]}
+                {sizes[file.fileId]!.width} × {sizes[file.fileId]!.height} ·
+              {/if}
+              {file.extension ?? '?'} · {formatBytes(file.size)}{file.memberCount > 0
+                ? ` · ${file.memberCount + 1} copies`
+                : ''}
+            </span>
+            <span class="path" title={file.path}>{file.path}</span>
+          </figcaption>
+        </figure>
+      {/each}
+    </div>
+    <p class="distance">Distance {current.distance}</p>
+  {:else if loading}
+    <p class="empty">Loading…</p>
+  {:else}
+    <div class="empty">
+      <p>
+        {skipped > 0 ? 'No more pairs. The skipped pairs stay pending.' : 'No pairs to review.'}
+      </p>
+      <button type="button" onclick={() => onClose(changed)}>Close</button>
+    </div>
+  {/if}
+
+  <footer class="keys">
+    {#each KEYS as key (key.action)}
+      <button
+        type="button"
+        class="key"
+        class:merge={key.action === 'left' || key.action === 'right'}
+        class:reject={key.action === 'reject'}
+        disabled={!current || busy}
+        onclick={() => decide(key.action)}
+      >
+        <span class="cap"><Icon name={key.icon} /></span>
+        {key.label}
+      </button>
+    {/each}
+  </footer>
+</div>
+
+<style lang="scss">
+  @use '../../../styles/variables' as *;
+
+  .rapid {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    flex-direction: column;
+    color: $color-text-strong;
+    background: #000;
+    outline: none;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: $color-ribbon-bg;
+  }
+
+  .title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .count {
+    flex: 1;
+    font-size: 12px;
+    color: $color-text-dim;
+  }
+
+  .pair {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    min-height: 0;
+    padding: 12px;
+
+    &[aria-busy='true'] {
+      opacity: 0.6;
+    }
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .frame {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    background: #111;
+
+    img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+  }
+
+  figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+  }
+
+  .side-label {
+    font-size: 11px;
+    color: $color-text-dim;
+    text-transform: uppercase;
+  }
+
+  .name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .meta,
+  .path {
+    color: $color-text-dim;
+    overflow-wrap: anywhere;
+  }
+
+  .distance {
+    margin: 0;
+    font-size: 12px;
+    text-align: center;
+    color: $color-text-dim;
+  }
+
+  .empty {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 0;
+    font-size: 14px;
+    color: $color-text-dim;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  .keys {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: $color-ribbon-bg;
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    color: $color-text-strong;
+    background: $color-chip-bg;
+    border: 0;
+    border-radius: 2px;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+
+  .close {
+    padding: 4px;
+    background: transparent;
+  }
+
+  .cap {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid $color-text-dim;
+    border-radius: 3px;
+  }
+
+  .key.merge .cap {
+    border-color: $color-ok;
+  }
+
+  .key.reject .cap {
+    border-color: $color-error;
+  }
+</style>

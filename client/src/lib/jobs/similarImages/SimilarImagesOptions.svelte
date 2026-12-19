@@ -7,6 +7,7 @@
   const MAX_DISTANCE = 7;
   const initialOptions = untrack(() => initial ?? {});
 
+  let autoMerge = $state(initialOptions.autoMerge !== false);
   let autoMergeDistance = $state(
     typeof initialOptions.autoMergeDistance === 'number' ? initialOptions.autoMergeDistance : 2,
   );
@@ -22,7 +23,7 @@
       : null,
   );
   const orderError = $derived(
-    rangeError === null && reviewDistance < autoMergeDistance
+    rangeError === null && autoMerge && reviewDistance < autoMergeDistance
       ? 'Review distance must not be less than merge distance.'
       : null,
   );
@@ -32,17 +33,22 @@
       onChange(null);
       return;
     }
-    onChange({ autoMergeDistance, reviewDistance });
+    onChange({ autoMerge, autoMergeDistance, reviewDistance });
   });
 </script>
 
 <div class="fields">
+  <label class="check">
+    <input type="checkbox" bind:checked={autoMerge} />
+    <span>Merge automatically</span>
+  </label>
   <label>
     <span class="label">Merge at distance (0 to {MAX_DISTANCE})</span>
     <input
       type="number"
       min="0"
       max={MAX_DISTANCE}
+      disabled={!autoMerge}
       bind:value={autoMergeDistance}
       aria-label="Merge at distance"
     />
@@ -64,8 +70,13 @@
     <p class="error" role="alert">{orderError}</p>
   {/if}
   <p class="hint">
-    A lower distance means a closer match. The job merges images at or below the first distance. It
-    lists images up to the second distance for review.
+    {#if autoMerge}
+      A lower distance means a closer match. The job merges images at or below the first distance.
+      It lists images up to the second distance for review.
+    {:else}
+      A lower distance means a closer match. The job merges nothing. It lists all images up to the
+      review distance for review.
+    {/if}
   </p>
 </div>
 
@@ -85,6 +96,14 @@
     gap: $space-1;
   }
 
+  label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: $space-2;
+    font-size: 13px;
+    color: $color-text-strong;
+  }
+
   .label {
     font-size: 11px;
     color: $color-text-dim;
@@ -100,6 +119,10 @@
     border: 0;
     border-radius: 2px;
     font-family: inherit;
+
+    &:disabled {
+      opacity: 0.5;
+    }
   }
 
   .error {

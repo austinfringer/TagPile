@@ -182,6 +182,8 @@ The job compares the pictures of the library with two distances. Each distance c
 - **Merge at distance** (default 2): a picture at or below this distance joins the group of the picture it matches.
 - **Review up to distance** (default 6): a picture above the merge distance, up to this distance, becomes a candidate for review.
 
+Clear **Merge automatically** to merge nothing. Then every match up to the review distance becomes a candidate, and you decide each one.
+
 The job compares two pictures only when their width-to-height ratios match within 2%.
 
 A group has one primary file and its copies. The primary keeps the tags, and the copies show the tags of the primary. A group belongs to one library. The same file can be in a group in one library and alone in another.
@@ -189,7 +191,14 @@ A group has one primary file and its copies. The primary keeps the tags, and the
 To review candidates, open the job page and use **Candidates to review**:
 
 - **Merge** joins the two groups.
-- **Reject** keeps the two files apart. The job does not propose the pair again.
+- **Not similar** keeps the two files apart. The job does not propose the pair again.
+
+**Rapid review** (the lightning button) shows one pair at a time, side by side, with the arrow keys:
+
+- **Left** or **Right**: merge the pair, and make the left or right file the primary.
+- **Down**: not a match. The job does not propose the pair again.
+- **Up**: skip. The pair stays pending.
+- **Esc**: close.
 
 On a file page, **Similar files** lists the group of the file. **Make primary** makes a copy the primary of the group. **Detach** removes a copy from the group. The copy gets the tags of the primary, and the job does not propose it again.
 

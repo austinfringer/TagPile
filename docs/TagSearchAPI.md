@@ -122,7 +122,7 @@ A group is one primary file and its members (see "Similar images" in the README)
 - `PUT /merges/:fileId/primary` makes a member the primary. `204`. `400` when the file is not a member.
 - `DELETE /merges/:fileId` detaches a member. It gets a copy of the tags of the primary, and the pair is rejected. `204`. `400` when the file is not a member.
 - `GET /similar-candidates?limit=&offset=` replies `{ total, candidates: { fileA: FileSummary, fileB: FileSummary, distance }[] }`. It lists pending pairs by distance, then ids. `limit` defaults to 50 and has a maximum of 200.
-- `POST /similar-candidates/:fileA/:fileB/merge` merges a pending pair (the ids can be in any order) with the stored distance. `200 { primaryFileId }`. `404` when no pending row exists.
+- `POST /similar-candidates/:fileA/:fileB/merge` merges a pending pair (the ids can be in any order) with the stored distance. Optional body `{ primaryFileId }` (one of the two ids) makes that file the primary of the merged group. `200 { primaryFileId }`. `400` when `primaryFileId` is not one of the pair. `404` when no pending row exists.
 - `POST /similar-candidates/:fileA/:fileB/reject` rejects a pending pair. `204`. `404` when no pending row exists. The job does not add a rejected pair again.
 
 ## Not done yet

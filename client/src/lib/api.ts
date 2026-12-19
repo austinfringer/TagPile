@@ -1547,10 +1547,13 @@ export async function fetchSimilarCandidates(
   );
 }
 
+/** Merges a pending candidate. `primaryFileId` (fileA or fileB) chooses the primary of the
+ *  merged group; without it the server chooses. */
 export async function mergeCandidate(
   libraryId: number,
   fileA: number,
   fileB: number,
+  primaryFileId?: number,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ primaryFileId: number }> {
   return apiRequest<{ primaryFileId: number }>(
@@ -1558,6 +1561,7 @@ export async function mergeCandidate(
     'merge candidate',
     libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'merge'),
     'POST',
+    primaryFileId === undefined ? undefined : { primaryFileId },
   );
 }
 

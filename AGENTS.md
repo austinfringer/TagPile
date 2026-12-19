@@ -108,7 +108,7 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
 - Groups are per library (`file_merges`, one row for each member). The primary holds all tags, values, and exemplars of the library. A member holds none. Library-scoped writes that take a file id call `resolvePrimary` first. Lists of ids call `primaryIds` (`routes/util.ts`). `search` hides members only when `libraryHasMerges` is true. Location metadata terms match through `file_merges` with an uncorrelated subquery.
 - Never delete a primary without `promoteForDeletion`. `deleteOrphanFiles` calls it. Without it, the cascade deletes the tags of the group. `migrateFileData` reads from `resolvePrimary(oldFileId)`.
 - Detach copies the primary's data to the member. It records a `rejected` candidate, so the job does not propose the pair again.
-- Each run matches every selected file. Fingerprints are global, but groups are per library. A file that another library hashed is still matched. The job checks candidates and rejections per pair of groups (`candidateStatus`): a rejected pair between two groups blocks the match, and a pending pair stops a second candidate.
+- Each run matches every selected file. Fingerprints are global, but groups are per library. A file that another library hashed is still matched. The job checks candidates and rejections per pair of groups (`candidateStatus`): a rejected pair between two groups blocks the match, and a pending pair stops a second candidate. With `autoMerge: false` the job merges nothing and every match up to `reviewDistance` is a candidate. The client review list has a rapid mode (`lib/jobs/similarImages/RapidReview.svelte`, arrow keys); its merge sends `primaryFileId` to choose the primary.
 
 ### Previews
 

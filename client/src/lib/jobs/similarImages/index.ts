@@ -5,6 +5,7 @@ import SimilarImagesOptions from './SimilarImagesOptions.svelte';
 
 interface SimilarImagesJobOptions {
   libraryId?: unknown;
+  autoMerge?: unknown;
   autoMergeDistance?: unknown;
   reviewDistance?: unknown;
 }
@@ -38,7 +39,9 @@ registerJobType('similar-images', {
     const options = (ctx.options ?? {}) as SimilarImagesJobOptions;
     const parts = [
       `Library: ${libraryName(ctx, options)}`,
-      `Merge at distance: ${distance(options.autoMergeDistance)}`,
+      options.autoMerge === false
+        ? 'Merge: off (review only)'
+        : `Merge at distance: ${distance(options.autoMergeDistance)}`,
       `Review up to distance: ${distance(options.reviewDistance)}`,
     ];
     const selection = describeSelection(options);

@@ -9,7 +9,11 @@ describe('SimilarImagesOptions', () => {
     const onChange = vi.fn();
     render(SimilarImagesOptions, { libraryId: 1, onChange });
     await waitFor(() =>
-      expect(onChange).toHaveBeenLastCalledWith({ autoMergeDistance: 2, reviewDistance: 6 }),
+      expect(onChange).toHaveBeenLastCalledWith({
+        autoMerge: true,
+        autoMergeDistance: 2,
+        reviewDistance: 6,
+      }),
     );
   });
 
@@ -21,7 +25,11 @@ describe('SimilarImagesOptions', () => {
       onChange,
     });
     await waitFor(() =>
-      expect(onChange).toHaveBeenLastCalledWith({ autoMergeDistance: 1, reviewDistance: 4 }),
+      expect(onChange).toHaveBeenLastCalledWith({
+        autoMerge: true,
+        autoMergeDistance: 1,
+        reviewDistance: 4,
+      }),
     );
   });
 
@@ -34,6 +42,32 @@ describe('SimilarImagesOptions', () => {
     });
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
     expect(screen.getByRole('alert')).toHaveTextContent('must not be less');
+  });
+
+  it('turns merging off and then allows a review distance below the merge distance', async () => {
+    const onChange = vi.fn();
+    render(SimilarImagesOptions, { libraryId: 1, onChange });
+    await fireEvent.click(screen.getByLabelText('Merge automatically'));
+    expect(screen.getByLabelText('Merge at distance')).toBeDisabled();
+    await fireEvent.input(screen.getByLabelText('Review up to distance'), {
+      target: { value: '1' },
+    });
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith({
+        autoMerge: false,
+        autoMergeDistance: 2,
+        reviewDistance: 1,
+      }),
+    );
+  });
+
+  it('restores autoMerge false', async () => {
+    const onChange = vi.fn();
+    render(SimilarImagesOptions, { libraryId: 1, initial: { autoMerge: false }, onChange });
+    expect(screen.getByLabelText('Merge automatically')).not.toBeChecked();
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ autoMerge: false })),
+    );
   });
 
   it('emits null for a distance above 7', async () => {

@@ -26,7 +26,10 @@ import { parseSelection, type JobSelection, type SelectionSupport } from './sele
 export type SimilarImagesOptions = {
   libraryId: number;
   selection: JobSelection;
-  /** Merge a file into a group when its distance to the group's primary is this or less. */
+  /** False: the job merges nothing, and every match up to reviewDistance is a candidate. */
+  autoMerge: boolean;
+  /** Merge a file into a group when its distance to the group's primary is this or less.
+   *  Not used when autoMerge is false. */
   autoMergeDistance: number;
   /** Record a candidate for review when the distance is above autoMergeDistance and this or less. */
   reviewDistance: number;
@@ -67,10 +70,18 @@ export function parseSimilarImagesOptions(
     DEFAULT_AUTO_MERGE_DISTANCE,
   );
   const reviewDistance = distanceOption(record, 'reviewDistance', DEFAULT_REVIEW_DISTANCE);
-  if (reviewDistance < autoMergeDistance) {
+  const autoMerge = record.autoMerge ?? true;
+  if (typeof autoMerge !== 'boolean') throw new ValidationError('autoMerge must be a boolean');
+  if (autoMerge && reviewDistance < autoMergeDistance) {
     throw new ValidationError('reviewDistance must not be less than autoMergeDistance');
   }
-  return { libraryId: libraryId as number, selection, autoMergeDistance, reviewDistance };
+  return {
+    libraryId: libraryId as number,
+    selection,
+    autoMerge,
+    autoMergeDistance,
+    reviewDistance,
+  };
 }
 
 export default class SimilarImagesModule implements JobModule<SimilarImagesOptions> {
@@ -316,7 +327,7 @@ class SimilarImagesJob implements Job {
   }
 
   private match(fileId: number, hash: PHash, size: Size) {
-    const { libraryId, autoMergeDistance, reviewDistance } = this.options;
+    const { libraryId, autoMerge, autoMergeDistance, reviewDistance } = this.options;
     const own = resolvePrimary(this.db, libraryId, fileId);
     const tried = new Set<number>();
     let best: { primary: number; distance: number; pending: boolean } | null = null;
@@ -337,7 +348,7 @@ class SimilarImagesJob implements Job {
         best = { primary, distance, pending: known === 'pending' };
     }
 
-    if (best && best.distance <= autoMergeDistance) {
+    if (best && autoMerge && best.distance <= autoMergeDistance) {
       mergeFiles(this.db, libraryId, [best.primary, fileId], {
         distance: best.distance,
         userId: null,
@@ -357,6 +368,7 @@ class SimilarImagesJob implements Job {
     return {
       ...this.counters,
       filesNotInLibrary: this.walker.counters.notInLibrary + this.walker.counters.missing,
+      autoMerge: this.options.autoMerge,
       autoMergeDistance: this.options.autoMergeDistance,
       reviewDistance: this.options.reviewDistance,
     } as unknown as JobStatus;

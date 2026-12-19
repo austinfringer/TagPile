@@ -6,9 +6,11 @@
     type SimilarCandidate,
   } from '../../api';
   import { notifyRelationshipChanged } from '../../contextmenu/contextmenu.svelte';
+  import Icon from '../../Icon.svelte';
   import FileTile from '../../tag/FileTile.svelte';
   import { showToast } from '../../toast.svelte';
   import type { JobDetailsProps } from '../registry';
+  import RapidReview from './RapidReview.svelte';
 
   let { job }: JobDetailsProps = $props();
 
@@ -25,6 +27,13 @@
   let loading = $state(false);
   let loadError = $state<string | null>(null);
   let busy = $state<string | null>(null);
+  let rapid = $state(false);
+
+  function closeRapid(changed: boolean) {
+    rapid = false;
+    if (changed) notifyRelationshipChanged();
+    void load(true);
+  }
 
   const key = (candidate: SimilarCandidate) =>
     `${candidate.fileA.fileId}-${candidate.fileB.fileId}`;
@@ -82,7 +91,20 @@
 </script>
 
 <section class="detail-section" aria-label="Similar image candidates">
-  <h2>Candidates to review</h2>
+  <div class="head">
+    <h2>Candidates to review</h2>
+    {#if libraryId !== null && candidates.length > 0}
+      <button
+        type="button"
+        class="rapid-button"
+        title="Rapid review: decide each pair with the arrow keys"
+        onclick={() => (rapid = true)}
+      >
+        <Icon name="bolt" size={16} />
+        Rapid review
+      </button>
+    {/if}
+  </div>
   {#if libraryId === null}
     <p class="dim">This job has no library.</p>
   {:else if loadError}
@@ -121,6 +143,10 @@
   {/if}
 </section>
 
+{#if rapid && libraryId !== null}
+  <RapidReview {libraryId} onClose={closeRapid} />
+{/if}
+
 <style lang="scss">
   @use '../../../styles/variables' as *;
 
@@ -138,6 +164,19 @@
       font-weight: 600;
       color: $color-text-strong;
     }
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+  }
+
+  .rapid-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .dim {

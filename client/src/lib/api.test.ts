@@ -903,7 +903,9 @@ describe('merge and similar image calls', () => {
   it('mergeCandidate POSTs to the pair merge path and returns the primary', async () => {
     const fetchFn = mockFetch(200, { primaryFileId: 3 });
 
-    await expect(mergeCandidate(2, 3, 9, fetchFn)).resolves.toEqual({ primaryFileId: 3 });
+    await expect(mergeCandidate(2, 3, 9, undefined, fetchFn)).resolves.toEqual({
+      primaryFileId: 3,
+    });
     expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates/3/9/merge', {
       method: 'POST',
     });

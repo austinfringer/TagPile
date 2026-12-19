@@ -142,6 +142,7 @@ describe('SimilarImagesModule', () => {
     it('uses the default distances and ignores recheck', () => {
       expect(parse({ recheck: true })()).toMatchObject({
         libraryId: 1,
+        autoMerge: true,
         autoMergeDistance: 2,
         reviewDistance: 6,
       });
@@ -157,6 +158,13 @@ describe('SimilarImagesModule', () => {
       expect(parse({ reviewDistance: -1 })).toThrow('reviewDistance');
       expect(parse({ reviewDistance: 1.5 })).toThrow('reviewDistance');
       expect(parse({ autoMergeDistance: 4, reviewDistance: 3 })).toThrow('reviewDistance');
+    });
+    it('accepts autoMerge false and then does not compare the distances', () => {
+      expect(parse({ autoMerge: false, autoMergeDistance: 5, reviewDistance: 3 })()).toMatchObject({
+        autoMerge: false,
+        reviewDistance: 3,
+      });
+      expect(parse({ autoMerge: 'no' })).toThrow('autoMerge');
     });
     it('rejects a bad library and an empty selection', () => {
       expect(parse({ libraryId: 'x' })).toThrow('libraryId');
@@ -207,6 +215,15 @@ describe('SimilarImagesModule', () => {
     addFile(libA, rootA, 'b.png', changed);
     const status = await runDone(options(libA, { autoMergeDistance: 6, reviewDistance: 6 }));
     expect(status).toMatchObject({ merged: 1, candidatesAdded: 0 });
+  });
+
+  it('merges nothing with autoMerge false and proposes every match', async () => {
+    addFile(libA, rootA, 'a.png', png);
+    addFile(libA, rootA, 'b.jpg', jpeg);
+    const status = await runDone(options(libA, { autoMerge: false }));
+    expect(status).toMatchObject({ merged: 0, candidatesAdded: 1 });
+    expect(merges(libA)).toHaveLength(0);
+    expect(listPendingCandidates(db, libA, 10, 0).rows[0]!.distance).toBe(0);
   });
 
   it('does nothing in a second run', async () => {

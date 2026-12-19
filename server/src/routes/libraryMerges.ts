@@ -134,11 +134,23 @@ export function libraryMergesRouter({ db }: { db: Db }) {
       )
       .get(libraryId, pair[0], pair[1]) as { distance: number } | undefined;
     if (!row) return res.status(404).json({ error: 'Candidate not found' });
+    //Optional: the file of the pair that becomes the primary of the merged group.
+    const chosen: unknown = req.body?.primaryFileId;
+    if (chosen !== undefined && chosen !== pair[0] && chosen !== pair[1]) {
+      return res.status(400).json({ error: 'primaryFileId must be one of the two files' });
+    }
     try {
-      const primary = mergeFiles(db, libraryId, pair, {
-        distance: row.distance,
-        userId: userIdOf(req),
-      });
+      const primary = db.transaction(() => {
+        const merged = mergeFiles(db, libraryId, pair, {
+          distance: row.distance,
+          userId: userIdOf(req),
+        });
+        //A file of the pair can be a member of a group already; then mergeFiles keeps the
+        //primary of that group. Make the chosen file the primary after the merge.
+        if (typeof chosen !== 'number' || merged === chosen) return merged;
+        setPrimary(db, libraryId, chosen);
+        return chosen;
+      })();
       res.json({ primaryFileId: primary });
     } catch (err) {
       sendError(res, err);
