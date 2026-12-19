@@ -1,11 +1,11 @@
-import { cleanup, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { JobSummary } from '../../api';
-import AutoTagDetails from './AutoTagDetails.svelte';
+import SingleTurnLlmDetails from './SingleTurnLlmDetails.svelte';
 
 const job: JobSummary = {
   id: 'j1',
-  type: 'auto-tag',
+  type: 'single-turn-llm',
   status: 'complete',
   userId: null,
   automationId: null,
@@ -19,7 +19,15 @@ const job: JobSummary = {
   statusData: {
     state: 'complete',
     endpoint: { baseUrl: 'http://llm.test/v1', model: 'gemma' },
-    tools: { type: 'function', function: { name: 'apply_tag' } },
+    tools: [{ type: 'function', function: { name: 'add_tag' } }],
+    filesToReview: 1,
+    review: [
+      {
+        fileId: 5,
+        path: 'a/cat.png',
+        entries: [{ tool: 'add_tag', tag: 'cat', value: null, unsure: true, outcome: 'applied' }],
+      },
+    ],
     exchanges: [
       {
         fileId: 5,
@@ -35,13 +43,16 @@ const job: JobSummary = {
           usage: { prompt_tokens: 10 },
         },
         applied: [
-          { tag: 'cat', value: null, outcome: 'applied' },
+          { tag: 'cat', value: null, unsure: true, outcome: 'applied' },
           {
             tag: 'ocr',
             value: 'hello',
+            valueType: 'text',
+            unsure: false,
             outcome: 'duplicate',
-            reason: 'The value is already on the file',
+            reason: 'The tag is already on the file',
           },
+          { tag: 'year', value: '2020', valueType: 'number', unsure: false, outcome: 'applied' },
           { tag: 'dog', value: null, outcome: 'invalid', reason: 'The tag is not in the list' },
         ],
       },
@@ -58,7 +69,7 @@ const job: JobSummary = {
   canManage: true,
 };
 
-describe('AutoTagDetails', () => {
+describe('SingleTurnLlmDetails', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -69,20 +80,43 @@ describe('AutoTagDetails', () => {
       'fetch',
       vi.fn(() => Promise.resolve(Response.json({ previews: [], notFound: [] }))),
     );
-    render(AutoTagDetails, { job, libraries: [] });
+    render(SingleTurnLlmDetails, { job, libraries: [] });
 
     expect(screen.getByText('http://llm.test/v1 / gemma')).toBeInTheDocument();
-    expect(screen.getByText('cat (applied)')).toBeInTheDocument();
+    expect(screen.getByText('? cat (applied)')).toBeInTheDocument();
     expect(screen.getByText('ocr: hello (duplicate)')).toBeInTheDocument();
+    expect(screen.getByText('year: 2020 [number] (applied)')).toBeInTheDocument();
     expect(screen.getByText('dog (invalid)')).toBeInTheDocument();
     expect(screen.getByText('You tag images.', { exact: false })).toBeInTheDocument();
     expect(screen.getByText('Thinking about cats')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500: boom');
-    expect(screen.getByText('Tool definition')).toBeInTheDocument();
+    expect(screen.getByText('Tool definitions')).toBeInTheDocument();
+  });
+
+  it('lists the files to review and filters out the sure tags', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(Response.json({ previews: [], notFound: [] }))),
+    );
+    render(SingleTurnLlmDetails, { job, libraries: [] });
+
+    const review = screen.getByRole('region', { name: 'Files to review' });
+    expect(within(review).getByText('Files to review (1)')).toBeInTheDocument();
+    expect(within(review).getByRole('button', { name: /a\/cat\.png/ })).toHaveAttribute(
+      'data-file-id',
+      '5',
+    );
+    expect(within(review).getByText('? cat')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByLabelText('Show only unsure tags'));
+    expect(screen.getByText('? cat (applied)')).toBeInTheDocument();
+    expect(screen.queryByText('ocr: hello (duplicate)')).toBeNull();
+    expect(screen.queryByText('dog (invalid)')).toBeNull();
+    expect(screen.queryByLabelText('Request for b/broken.png')).toBeNull();
   });
 
   it('renders nothing without status data', () => {
-    const { container } = render(AutoTagDetails, {
+    const { container } = render(SingleTurnLlmDetails, {
       job: { ...job, statusData: null },
       libraries: [],
     });

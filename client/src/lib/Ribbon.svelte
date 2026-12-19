@@ -8,7 +8,6 @@
     label: string;
     icon: IconName;
     path: string;
-    also?: string[];
   }
 
   const items: NavItem[] = [
@@ -16,7 +15,7 @@
     { label: 'Tag', icon: 'tag', path: '/tag' },
     { label: 'Manage tags', icon: 'share', path: '/tags' },
     { label: 'Libraries', icon: 'building-library', path: '/libraries' },
-    { label: 'Jobs', icon: 'server', path: '/jobs', also: ['/automations'] },
+    { label: 'Jobs', icon: 'server', path: '/jobs' },
     { label: 'Settings', icon: 'cog-6-tooth', path: '/settings' },
   ];
 
@@ -27,11 +26,7 @@
 
   function isActive(item: NavItem): boolean {
     const path = currentPath();
-    return (
-      path === item.path ||
-      (item.path !== '/' && path.startsWith(`${item.path}/`)) ||
-      (item.also ?? []).some((prefix) => path.startsWith(`${prefix}/`))
-    );
+    return path === item.path || (item.path !== '/' && path.startsWith(`${item.path}/`));
   }
 </script>
 

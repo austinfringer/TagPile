@@ -67,6 +67,24 @@ describe('json-import job type', () => {
     );
   });
 
+  it('describes the create options of each path', () => {
+    const subtitle = jobSubtitle({
+      type: 'json-import',
+      options: {
+        libraryId: 3,
+        paths: [
+          { path: 'authors', direct: true, createIfMissing: true, parentName: 'Author' },
+          { path: 'genres', direct: true },
+        ],
+      },
+      statusData: null,
+      libraries,
+    });
+    expect(subtitle).toBe(
+      'Library: Photos / Paths: authors → Direct (creates new tags under Author); genres → Direct',
+    );
+  });
+
   it('describes the shared selection shape with files and ignore patterns', () => {
     const subtitle = jobSubtitle({
       type: 'json-import',
@@ -104,6 +122,7 @@ describe('json-import job type', () => {
         jsonFilesFound: 10,
         filesTagged: 8,
         valuesApplied: 15,
+        duplicateValues: 6,
         tagsCreated: 2,
         invalidJson: 1,
         skippedUnknownTargets: 1,
@@ -120,6 +139,7 @@ describe('json-import job type', () => {
       { label: 'JSON files', value: 10 },
       { label: 'Files tagged', value: 8 },
       { label: 'Values applied', value: 15 },
+      { label: 'Values already present', value: 6 },
       { label: 'Tags created', value: 2 },
       { label: 'Invalid JSON', value: 1 },
       { label: 'Skipped targets', value: 1 },
@@ -139,7 +159,7 @@ describe('json-import job type', () => {
       statusData: null,
       libraries,
     });
-    expect(counters).toHaveLength(12);
+    expect(counters).toHaveLength(13);
     expect(counters.every((c) => c.value === 0)).toBe(true);
   });
 });

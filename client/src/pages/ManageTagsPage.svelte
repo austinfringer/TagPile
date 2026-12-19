@@ -1,10 +1,7 @@
 <script lang="ts">
-  import Button from '../lib/Button.svelte';
-  import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import Icon from '../lib/Icon.svelte';
   import {
     createTag,
-    deleteTag,
     fetchLibraries,
     fetchTagGraph,
     removeTagParent,
@@ -18,19 +15,21 @@
     relationshipStamp,
     setActiveLibraryId,
   } from '../lib/contextmenu/contextmenu.svelte';
-  import { navigate } from '../lib/router.svelte';
+  import { currentPath, navigate } from '../lib/router.svelte';
   import EditTagModal from '../lib/tag/EditTagModal.svelte';
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
+  import TagGraphModal from '../lib/tagGraph/TagGraphModal.svelte';
   import TagGraphView from '../lib/tagGraph/TagGraphView.svelte';
   import { browseView, type CategoryPath } from '../lib/tagGraph/browse';
   import TagBrowser from '../lib/tagGraph/TagBrowser.svelte';
   import TagManageInspector from '../lib/tagGraph/TagManageInspector.svelte';
+  import TagDetailPage from './TagDetailPage.svelte';
   import { buildIndex, edgeKey, neighborhood, overview, wouldCycle } from '../lib/tagGraph/model';
 
   let { debounceMs = 200 }: { debounceMs?: number } = $props();
 
-  const OVERVIEW_CAP = 150;
-  const ALL_LEVELS = 99;
+  /** The small graph shows at most this many tags when no tag is selected. */
+  const CARD_OVERVIEW_CAP = 40;
 
   const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -77,30 +76,55 @@
 
   // ---- Browse state ----
 
-  let selectedId = $state<number | null>(null);
+  /** The selected tag is in the path (`/tags/:id`), so links to a tag open it here and
+   *  Back and Forward move between tags. */
+  const routeTagId = $derived.by(() => {
+    const match = /^\/tags\/([1-9]\d*)$/.exec(currentPath());
+    return match ? Number(match[1]) : null;
+  });
+
   let focusId = $state<number | null>(null);
   let depth = $state(2);
   let showComponents = $state(true);
+  let showRelated = $state(true);
+  let graphOpen = $state(false);
   let query = $state('');
-  let category = $state<CategoryPath>(null);
+  /** The page opens on the full tree ("/"), with the categories closed. */
+  let category = $state<CategoryPath>([]);
   let browser = $state<TagBrowser>();
 
-  const selected = $derived(selectedId !== null && index.nodes.has(selectedId) ? selectedId : null);
-  const focus = $derived(focusId !== null && index.nodes.has(focusId) ? focusId : null);
+  const selected = $derived(
+    routeTagId !== null && (graph === null || index.nodes.has(routeTagId)) ? routeTagId : null,
+  );
   const browsed = $derived(browseView(index, category, query, null, 0));
   const matches = $derived(browsed.kind === 'tree' ? browsed.matches : null);
-  const shownGraph = $derived(
-    focus !== null
-      ? { ids: neighborhood(index, focus, depth, showComponents), hidden: 0 }
-      : overview(index, OVERVIEW_CAP, showComponents),
+  /** The small graph: the tags next to the selected tag, else the most connected tags. */
+  const cardGraph = $derived(
+    selected !== null && index.nodes.has(selected)
+      ? { ids: neighborhood(index, selected, 1, showComponents, showRelated), hidden: 0 }
+      : overview(index, CARD_OVERVIEW_CAP, showComponents, showRelated),
   );
   const nameOf = (id: number) => index.nodes.get(id)?.name ?? `#${id}`;
 
-  function selectTag(id: number, options: { focus?: boolean; reveal?: boolean } = {}) {
-    selectedId = id;
-    if (options.focus) focusId = id;
+  function selectTag(id: number, options: { reveal?: boolean } = {}) {
+    navigate(`/tags/${id}`);
     if (options.reveal) browser?.reveal(id);
   }
+
+  function openGraph() {
+    focusId = selected;
+    graphOpen = true;
+  }
+
+  // Show the tag of the path in the tree when the page opens on it.
+  let revealed: number | null = null;
+  $effect(() => {
+    const id = selected;
+    const b = browser;
+    if (id === null || !b || id === revealed || !index.nodes.has(id)) return;
+    revealed = id;
+    b.reveal(id);
+  });
 
   // ---- Writes ----
 
@@ -176,7 +200,6 @@
   // ---- Modals ----
 
   let editOpen = $state(false);
-  let deleteOpen = $state(false);
   /** Parent of the tag to create; `null` creates a root tag; `undefined` means closed. */
   let newTagParent = $state<number | null | undefined>(undefined);
 
@@ -190,19 +213,12 @@
     selectTag(detail.tag.tag_id, { reveal: true });
   }
 
-  async function onDeleteTag(): Promise<void> {
-    const lib = library;
-    const id = selected;
-    if (!lib || id === null) return;
-    await deleteTag(lib.library_id, id);
-    deleteOpen = false;
-    if (focusId === id) focusId = null;
-    selectedId = null;
-    notifyRelationshipChanged();
-  }
-
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') linkMenu = null;
+    if (event.key === 'Escape' && linkMenu) {
+      // Close the menu only, not the graph modal under it.
+      linkMenu = null;
+      event.preventDefault();
+    }
   }
 </script>
 
@@ -227,7 +243,8 @@
         {debounceMs}
         selectedId={selected}
         {canEdit}
-        onTagClick={(tag) => selectTag(tag.tagId, { focus: true })}
+        categoriesOpen={false}
+        onTagClick={(tag) => selectTag(tag.tagId)}
         onLink={openLinkMenu}
         onMakeRoot={makeRoot}
       >
@@ -247,77 +264,93 @@
       </TagBrowser>
     </aside>
 
-    <section class="center" aria-label="Tag relationships">
-      <div class="toolbar">
-        {#if focus !== null}
-          <span class="scope">Around <strong>{nameOf(focus)}</strong></span>
-          <label>
-            <span>Child levels</span>
-            <select bind:value={depth}>
-              <option value={1}>1</option>
-              <option value={2}>2</option>
-              <option value={3}>3</option>
-              <option value={ALL_LEVELS}>All</option>
-            </select>
-          </label>
-          <Button label="Show all tags" onclick={() => (focusId = null)} />
-        {:else}
-          <span class="scope">
-            All relationships
-            {#if shownGraph.hidden > 0}
-              <span class="dim">
-                · {shownGraph.hidden} tags not drawn. Select a tag to see its relationships.
-              </span>
-            {/if}
-          </span>
-        {/if}
-        <label class="push">
-          <input type="checkbox" bind:checked={showComponents} />
-          <span>Components</span>
-        </label>
-      </div>
-      <TagGraphView
-        {index}
-        ids={shownGraph.ids}
-        selectedId={selected}
-        focusId={focus}
-        {matches}
-        {showComponents}
-        {canEdit}
-        onSelect={(id) => selectTag(id, { reveal: true })}
-        onFocus={(id) => selectTag(id, { focus: true, reveal: true })}
-        onLink={openLinkMenu}
-      />
-      <p class="hint">
-        Click a tag to select it. Double-click a tag to draw the graph around it.
-        {#if canEdit}
-          Drag a tag onto a different tag to change their relationship.
-        {/if}
-      </p>
+    <section class="center" aria-label="Selected tag">
+      {#if selected !== null}
+        {#key selected}
+          <TagDetailPage id={selected} libraryId={library.library_id} {debounceMs} />
+        {/key}
+      {:else}
+        <div class="no-selection">
+          <p>Select a tag in the list or the graph to see its wiki, aliases, and relationships.</p>
+        </div>
+      {/if}
     </section>
 
-    {#if selected !== null}
-      <TagManageInspector
-        {index}
-        tagId={selected}
-        libraryId={library.library_id}
-        {canEdit}
-        {busy}
-        {run}
-        onSelect={(id) => selectTag(id, { reveal: true })}
-        onFocus={(id) => selectTag(id, { focus: true, reveal: true })}
-        onEdit={() => (editOpen = true)}
-        onDelete={() => (deleteOpen = true)}
-        onNewChild={() => (newTagParent = selected)}
-        onOpen={() => navigate(`/tags/${selected}`)}
-      />
-    {:else}
-      <aside class="no-selection">
-        <p>Select a tag to see and change its parents, children, components, and values.</p>
-      </aside>
-    {/if}
+    <aside class="rail" aria-label="Tag relationships">
+      <div class="graph-card">
+        <div class="card-head">
+          <span class="scope">
+            {#if selected !== null}
+              Around <strong>{nameOf(selected)}</strong>
+            {:else}
+              Relationships
+              {#if cardGraph.hidden > 0}
+                <span class="dim">· {cardGraph.ids.length} of {index.nodes.size}</span>
+              {/if}
+            {/if}
+          </span>
+          <button
+            type="button"
+            class="expand"
+            aria-label="Show full graph"
+            title="Show the full graph"
+            onclick={openGraph}
+          >
+            <Icon name="arrows-pointing-out" size={14} />
+          </button>
+        </div>
+        <div class="mini-graph">
+          <TagGraphView
+            {index}
+            ids={cardGraph.ids}
+            selectedId={selected}
+            focusId={selected}
+            {matches}
+            {showComponents}
+            {showRelated}
+            {canEdit}
+            onSelect={(id) => selectTag(id, { reveal: true })}
+            onFocus={(id) => {
+              selectTag(id, { reveal: true });
+              openGraph();
+            }}
+            onLink={openLinkMenu}
+          />
+        </div>
+      </div>
+
+      {#if selected !== null}
+        <TagManageInspector
+          {index}
+          tagId={selected}
+          libraryId={library.library_id}
+          {canEdit}
+          {busy}
+          {run}
+          onSelect={(id) => selectTag(id, { reveal: true })}
+          onEdit={() => (editOpen = true)}
+          onNewChild={() => (newTagParent = selected)}
+        />
+      {/if}
+    </aside>
   {/if}
 </div>
+
+{#if graphOpen && graph !== null}
+  <TagGraphModal
+    {index}
+    selectedId={selected}
+    bind:focusId
+    bind:depth
+    bind:showComponents
+    bind:showRelated
+    {matches}
+    {canEdit}
+    onSelect={(id) => selectTag(id, { reveal: true })}
+    onLink={openLinkMenu}
+    onClose={() => (graphOpen = false)}
+  />
+{/if}
 
 {#if linkMenu && linkState}
   {@const source = nameOf(linkMenu.sourceId)}
@@ -386,16 +419,6 @@
       onClose={() => (editOpen = false)}
     />
   {/key}
-{/if}
-
-{#if deleteOpen && selected !== null}
-  <ConfirmationModal
-    title="Delete tag"
-    message={`Delete the tag "${nameOf(selected)}"? This removes it from all files and from all other tags.`}
-    confirmLabel="Delete"
-    onConfirm={onDeleteTag}
-    onCancel={() => (deleteOpen = false)}
-  />
 {/if}
 
 <style lang="scss">
@@ -467,70 +490,90 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
     background: $color-shell-bg;
-  }
 
-  .toolbar {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 16px;
-    min-height: 52px;
-    padding: 8px 16px;
-    font-size: 12px;
-    color: $color-text-inactive;
-    background: $color-sidebar-bg;
-
-    label {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      color: $color-text-dim;
+    > :global(.tag-detail-page) {
+      flex: 1;
     }
-
-    select {
-      padding: 6px 10px;
-      font-family: inherit;
-      font-size: 12px;
-      color: $color-text-strong;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-    }
-
-    strong {
-      color: $color-text-strong;
-    }
-
-    .push {
-      margin-left: auto;
-    }
-  }
-
-  .dim {
-    color: $color-text-dim;
-  }
-
-  .hint {
-    flex-shrink: 0;
-    margin: 0;
-    padding: 6px 16px;
-    font-size: 11px;
-    color: $color-text-dim;
-    background: $color-sidebar-bg;
   }
 
   .no-selection {
-    flex-shrink: 0;
-    width: 320px;
-    padding: 16px;
-    font-size: 12px;
+    padding: 20px;
+    font-size: 13px;
     color: $color-text-dim;
-    background: $color-sidebar-bg;
 
     p {
       margin: 0;
     }
+  }
+
+  .rail {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    width: 320px;
+    min-height: 0;
+    overflow-y: auto;
+    background: $color-sidebar-bg;
+  }
+
+  .graph-card {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    margin: 12px 12px 0;
+    overflow: hidden;
+    background: $color-shell-bg;
+    border: 1px solid $color-border;
+    border-radius: 2px;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 10px;
+    font-size: 12px;
+    color: $color-text-inactive;
+    border-bottom: 1px solid $color-border;
+
+    strong {
+      color: $color-text-strong;
+    }
+  }
+
+  .scope {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .expand {
+    display: inline-flex;
+    margin-left: auto;
+    padding: 4px;
+    color: $color-text-dim;
+    background: none;
+    border: 0;
+    border-radius: 2px;
+    cursor: pointer;
+
+    &:hover {
+      color: $color-text-strong;
+      background: $color-chip-bg;
+    }
+  }
+
+  .mini-graph {
+    display: flex;
+    flex-direction: column;
+    height: 220px;
+  }
+
+  .dim {
+    color: $color-text-dim;
   }
 
   .link-backdrop {

@@ -1,23 +1,23 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import AutoTagOptions from './AutoTagOptions.svelte';
-import { DEFAULT_AUTO_TAG_PROMPT } from './prompt';
+import SingleTurnLlmOptions from './SingleTurnLlmOptions.svelte';
+import { DEFAULT_SINGLE_TURN_PROMPT } from './prompt';
 
-describe('AutoTagOptions', () => {
+describe('SingleTurnLlmOptions', () => {
   afterEach(() => cleanup());
 
   it('emits null until a tag is chosen', async () => {
     const onChange = vi.fn();
-    render(AutoTagOptions, { libraryId: 3, onChange });
+    render(SingleTurnLlmOptions, { libraryId: 3, onChange });
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
-    expect(screen.getByLabelText('Prompt')).toHaveValue(DEFAULT_AUTO_TAG_PROMPT);
+    expect(screen.getByLabelText('Prompt')).toHaveValue(DEFAULT_SINGLE_TURN_PROMPT);
   });
 
   it('emits null when the prompt is empty', async () => {
     const onChange = vi.fn();
-    render(AutoTagOptions, {
+    render(SingleTurnLlmOptions, {
       libraryId: 3,
-      initial: { tags: [{ tagId: 1, tagName: 'cat', valueKind: 'none' }] },
+      initial: { tags: [{ tagId: 1, tagName: 'cat' }] },
       onChange,
     });
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({})));
@@ -27,45 +27,64 @@ describe('AutoTagOptions', () => {
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({})));
   });
 
-  it('restores options and emits changes to the kind and hint', async () => {
+  it('restores options and emits changes to the tools and hint', async () => {
     const onChange = vi.fn();
-    render(AutoTagOptions, {
+    render(SingleTurnLlmOptions, {
       libraryId: 3,
       initial: {
         prompt: 'Tag it',
         maxImageSize: 512,
-        tags: [{ tagId: 1, tagName: 'cat', valueKind: 'none' }],
+        tools: ['add_tag'],
+        tags: [{ tagId: 1, tagName: 'cat' }],
       },
       onChange,
     });
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith({
         prompt: 'Tag it',
-        tags: [{ tagId: 1, tagName: 'cat', valueKind: 'none' }],
+        tools: ['add_tag'],
+        tags: [{ tagId: 1, tagName: 'cat' }],
         maxImageSize: 512,
       }),
     );
 
-    await fireEvent.change(screen.getByLabelText('Value kind for tag 1'), {
-      target: { value: 'text' },
-    });
     await fireEvent.input(screen.getByLabelText('Hint for tag 1'), {
       target: { value: ' Read the text ' },
     });
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith({
         prompt: 'Tag it',
-        tags: [{ tagId: 1, tagName: 'cat', valueKind: 'text', hint: 'Read the text' }],
+        tools: ['add_tag'],
+        tags: [{ tagId: 1, tagName: 'cat', hint: 'Read the text' }],
         maxImageSize: 512,
+      }),
+    );
+  });
+
+  it('turns add_tag off and then accepts no tags', async () => {
+    const onChange = vi.fn();
+    render(SingleTurnLlmOptions, {
+      libraryId: 3,
+      initial: { prompt: 'Describe', tags: [] },
+      onChange,
+    });
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
+    await fireEvent.click(screen.getByLabelText('Tool add_tag'));
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith({
+        prompt: 'Describe',
+        tools: [],
+        tags: [],
+        maxImageSize: 1024,
       }),
     );
   });
 
   it('adds and removes tag rows and rejects a bad image size', async () => {
     const onChange = vi.fn();
-    render(AutoTagOptions, {
+    render(SingleTurnLlmOptions, {
       libraryId: 3,
-      initial: { tags: [{ tagId: 1, tagName: 'cat', valueKind: 'none' }] },
+      initial: { tags: [{ tagId: 1, tagName: 'cat' }] },
       onChange,
     });
     await fireEvent.click(screen.getByRole('button', { name: '+ Add tag' }));

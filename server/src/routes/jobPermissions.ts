@@ -6,14 +6,22 @@ import type { Capability } from './libraryScope.ts';
 /** The capabilities each library job needs in its library. Other job types are admin-only. */
 export const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => Capability[]> = {
   'library-scan': () => ['can_manage_library'],
-  'json-import': (options) =>
-    options.createIfMissing === true ? ['can_tag_files', 'can_create_tag'] : ['can_tag_files'],
-  'auto-tag': () => ['can_tag_files'],
+  'json-import': (options) => {
+    //Each path has its own createIfMissing; the top-level one is the legacy form.
+    const paths = Array.isArray(options.paths) ? (options.paths as unknown[]) : [];
+    const creates =
+      options.createIfMissing === true ||
+      paths.some(
+        (path) => (path as { createIfMissing?: unknown } | null)?.createIfMissing === true,
+      );
+    return creates ? ['can_tag_files', 'can_create_tag'] : ['can_tag_files'];
+  },
+  'single-turn-llm': () => ['can_tag_files'],
 };
 
 /** Job types that only an admin starts by a direct `POST /api/jobs`. An automation run still
  *  uses `LIBRARY_JOBS`, so the automation visibility decides who runs these. */
-export const ADMIN_ONLY_DIRECT_START = new Set(['auto-tag']);
+export const ADMIN_ONLY_DIRECT_START = new Set(['single-turn-llm']);
 
 export const libraryIdOf = (options: unknown): unknown =>
   (options as { libraryId?: unknown } | null)?.libraryId;

@@ -2,15 +2,7 @@
   import Button from '../Button.svelte';
   import Icon from '../Icon.svelte';
   import TagChip from '../TagChip.svelte';
-  import {
-    addAlias,
-    removeTagComponent,
-    removeTagParent,
-    setTagComponent,
-    setTagParent,
-    updateTag,
-  } from '../api';
-  import { DEFAULT_TAG_COLOR } from '../tagColors';
+  import { removeTagComponent, removeTagParent, setTagComponent, setTagParent } from '../api';
   import TagAutocompleteInput, { type SelectedTag } from '../tag/TagAutocompleteInput.svelte';
   import { edgeKey, type TagGraphIndex } from './model';
 
@@ -24,11 +16,8 @@
     busy,
     run,
     onSelect,
-    onFocus,
     onEdit,
-    onDelete,
     onNewChild,
-    onOpen,
   }: {
     index: TagGraphIndex;
     tagId: number;
@@ -38,11 +27,9 @@
     /** Runs a write, shows its error, and reloads the graph. */
     run: (action: () => Promise<unknown>) => Promise<void>;
     onSelect: (tagId: number) => void;
-    onFocus: (tagId: number) => void;
+    /** Opens the value editor of the tag. */
     onEdit: () => void;
-    onDelete: () => void;
     onNewChild: () => void;
-    onOpen: () => void;
   } = $props();
 
   const tag = $derived(index.nodes.get(tagId));
@@ -61,6 +48,8 @@
   const children = $derived(tagsOf(index.children.get(tagId)));
   const components = $derived(tagsOf(index.components.get(tagId)));
   const componentOf = $derived(tagsOf(index.componentOf.get(tagId)));
+  /** Back-links: tags that link to this tag, for example from their wiki. */
+  const linkedFrom = $derived(tagsOf(index.relatedFrom.get(tagId)));
   const others = $derived(
     (index.others.get(tagId) ?? []).flatMap((edge) => {
       const item = index.nodes.get(edge.tagId);
@@ -70,7 +59,6 @@
 
   let addKind = $state<AddKind>('parent');
   let picked = $state<SelectedTag | null>(null);
-  let aliasDraft = $state('');
 
   const ADD_LABELS: Record<AddKind, string> = {
     parent: 'Parent',
@@ -86,13 +74,6 @@
       if (kind === 'child') return setTagParent(libraryId, other.tagId, tagId);
       return setTagComponent(libraryId, tagId, other.tagId);
     });
-  }
-
-  function submitAlias() {
-    const text = aliasDraft.trim();
-    if (!text) return;
-    aliasDraft = '';
-    void run(() => addAlias(libraryId, tagId, text));
   }
 </script>
 
@@ -112,80 +93,8 @@
 {/snippet}
 
 {#if tag}
-  <aside class="inspector" aria-label="Tag details">
-    <header>
-      <div class="title">
-        <TagChip name={tag.name} color={tag.color} tagId={tag.tagId} />
-        {#if tag.isCategory}
-          <span class="meta">category</span>
-        {/if}
-      </div>
-      <p class="meta">
-        {tag.fileCount}
-        {tag.fileCount === 1 ? 'file' : 'files'}
-        {#if tag.aliases.length > 0}
-          · also: {tag.aliases.join(', ')}
-        {/if}
-      </p>
-      <div class="actions">
-        <Button label="Focus graph" onclick={() => onFocus(tagId)} />
-        <Button label="Open page" onclick={onOpen} />
-        {#if canEdit}
-          <Button label="Edit…" onclick={onEdit} />
-          <Button label="Delete" onclick={onDelete} />
-        {/if}
-      </div>
-    </header>
-
+  <aside class="inspector" aria-label="Relationship editor">
     {#if canEdit}
-      <section aria-label="Settings">
-        <h3>Settings</h3>
-        <div class="settings">
-          <label>
-            <span>Color</span>
-            <input
-              type="color"
-              aria-label="Tag color"
-              value={tag.color ?? DEFAULT_TAG_COLOR}
-              disabled={busy}
-              onchange={(event) => {
-                const color = event.currentTarget.value;
-                void run(() => updateTag(libraryId, tagId, { color }));
-              }}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={tag.isCategory}
-              disabled={busy}
-              onchange={(event) => {
-                const isCategory = event.currentTarget.checked;
-                void run(() => updateTag(libraryId, tagId, { isCategory }));
-              }}
-            />
-            <span>Category</span>
-          </label>
-        </div>
-        <form
-          class="alias-form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            submitAlias();
-          }}
-        >
-          <input
-            type="text"
-            placeholder="Add alias"
-            aria-label="New alias"
-            spellcheck="false"
-            disabled={busy}
-            bind:value={aliasDraft}
-          />
-          <Button label="Add" disabled={busy || aliasDraft.trim() === ''} onclick={submitAlias} />
-        </form>
-      </section>
-
       <section aria-label="Add relationship">
         <h3>Add relationship</h3>
         <div class="add-row">
@@ -341,6 +250,24 @@
         <Button label="Add or edit values…" onclick={onEdit} />
       {/if}
     </section>
+
+    {#if linkedFrom.length > 0}
+      <section aria-label="Linked from">
+        <h3>Linked from <span class="meta">{linkedFrom.length}</span></h3>
+        <ul>
+          {#each linkedFrom as source (source.tagId)}
+            <li>
+              <TagChip
+                name={source.name}
+                color={source.color}
+                tagId={source.tagId}
+                onclick={() => onSelect(source.tagId)}
+              />
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
   </aside>
 {/if}
 
@@ -349,32 +276,17 @@
 
   .inspector {
     display: flex;
-    flex-shrink: 0;
     flex-direction: column;
     gap: 16px;
-    width: 320px;
     padding: 16px;
     overflow-y: auto;
     background: $color-sidebar-bg;
   }
 
-  header,
   section {
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    :global(.tag-chip) {
-      min-height: 26px;
-      padding: 0 8px;
-      font-size: 14px;
-    }
   }
 
   .meta {
@@ -382,12 +294,6 @@
     font-size: 11px;
     font-weight: 400;
     color: $color-text-dim;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
   }
 
   h3 {
@@ -464,35 +370,11 @@
     letter-spacing: 0;
   }
 
-  .settings {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-
-    label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: $color-text-inactive;
-    }
-
-    input[type='color'] {
-      width: 28px;
-      height: 22px;
-      padding: 0;
-      background: transparent;
-      border: 0;
-    }
-  }
-
-  .alias-form,
   .add-row {
     display: flex;
     gap: 6px;
   }
 
-  .alias-form input,
   .add-row select {
     min-width: 0;
     padding: 6px 10px;
@@ -502,9 +384,5 @@
     background: $color-chip-bg;
     border: 0;
     border-radius: 2px;
-  }
-
-  .alias-form input {
-    flex: 1;
   }
 </style>

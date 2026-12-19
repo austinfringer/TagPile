@@ -102,7 +102,8 @@ export function resolveWikiTagLink(
   };
 }
 
-function isSafeHref(href: string): boolean {
+/** True for an http, https, mailto, or same-site address. */
+export function isSafeHref(href: string): boolean {
   const trimmed = href.trim();
   // A browser reads `//host` and `/\host` as a link to another host.
   if (/^\/[/\\]/.test(trimmed)) return false;
@@ -340,113 +341,4 @@ export function findActiveWikiLink(text: string, cursor: number): ActiveWikiLink
     end,
     query: between,
   };
-}
-
-/** Replaces an active `[[...` range with `[[tagId|displayAlias]]` and returns the new text and caret position. */
-export function applyWikiLinkCompletion(
-  text: string,
-  range: ActiveWikiLinkRange,
-  tagId: number,
-  displayAlias: string,
-): { text: string; cursor: number } {
-  const token = `[[${tagId}|${displayAlias}]]`;
-  const next = text.slice(0, range.start) + token + text.slice(range.end);
-  return {
-    text: next,
-    cursor: range.start + token.length,
-  };
-}
-
-export interface TextareaCaretRect {
-  /** Distance in px from the textarea's own top edge to the caret, before scrolling. */
-  top: number;
-  /** Distance in px from the textarea's own left edge to the caret, before scrolling. */
-  left: number;
-  /** Height in px of the caret's line. */
-  height: number;
-}
-
-const MIRROR_STYLE_PROPS = [
-  'box-sizing',
-  'width',
-  'min-width',
-  'max-width',
-  'padding-top',
-  'padding-right',
-  'padding-bottom',
-  'padding-left',
-  'border-top-width',
-  'border-right-width',
-  'border-bottom-width',
-  'border-left-width',
-  'font-family',
-  'font-size',
-  'font-style',
-  'font-variant',
-  'font-weight',
-  'font-stretch',
-  'letter-spacing',
-  'line-height',
-  'text-align',
-  'text-indent',
-  'text-transform',
-  'tab-size',
-  'word-spacing',
-  'overflow-wrap',
-  'word-break',
-] as const;
-
-function lineHeightOf(computed: CSSStyleDeclaration): number {
-  const fontSize = parseFloat(computed.fontSize) || 16;
-  const raw = computed.lineHeight.trim();
-  if (raw === '' || raw === 'normal') return fontSize * 1.2;
-  const value = parseFloat(raw);
-  return raw.endsWith('px') ? value : fontSize * value;
-}
-
-/** Measures where the caret sits inside a textarea: the text is copied into a hidden div
- *  with identical layout, a marker span marks the caret, and its offset gives the caret's
- *  coordinates relative to the textarea's own box (scroll offsets not applied). Returns
- *  null when the textarea is not rendered and there is nothing to measure. */
-export function getTextareaCaretRect(
-  textarea: HTMLTextAreaElement,
-  position: number,
-): TextareaCaretRect | null {
-  if (!textarea.isConnected) return null;
-  const doc = textarea.ownerDocument;
-  const view = doc.defaultView;
-  if (!view) return null;
-  const computed = view.getComputedStyle(textarea);
-  const caret = Math.min(Math.max(position, 0), textarea.value.length);
-
-  const mirror = doc.createElement('div');
-  mirror.setAttribute('aria-hidden', 'true');
-  for (const prop of MIRROR_STYLE_PROPS) {
-    mirror.style.setProperty(prop, computed.getPropertyValue(prop));
-  }
-  Object.assign(mirror.style, {
-    position: 'absolute',
-    top: '0px',
-    left: '0px',
-    height: 'auto',
-    visibility: 'hidden',
-    whiteSpace: 'pre-wrap',
-    overflow: 'hidden',
-  });
-  mirror.textContent = textarea.value.slice(0, caret);
-  // Zero-width space keeps the marker measurable at line starts and soft wraps.
-  const marker = doc.createElement('span');
-  marker.textContent = '\u200B';
-  mirror.appendChild(marker);
-
-  doc.body.appendChild(mirror);
-  try {
-    return {
-      top: marker.offsetTop,
-      left: marker.offsetLeft,
-      height: marker.offsetHeight || lineHeightOf(computed),
-    };
-  } finally {
-    mirror.remove();
-  }
 }

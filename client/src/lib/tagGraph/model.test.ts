@@ -85,13 +85,17 @@ describe('tag graph model', () => {
   });
 
   it('builds the neighborhood of a focus tag', () => {
-    expect(neighborhood(index, 3, 1, true)).toEqual([4, 1, 3, 5, 2]);
-    expect(neighborhood(index, 3, 1, false)).toEqual([4, 1, 3, 2]);
+    expect(neighborhood(index, 3, 1, true, false)).toEqual([4, 1, 3, 5, 2]);
+    expect(neighborhood(index, 3, 1, false, false)).toEqual([4, 1, 3, 2]);
     expect(neighborhood(index, 1, 1, true)).toEqual([1, 3]);
+    // Links: mario links to lonely, and lonely shows mario as a back-link.
+    expect(neighborhood(index, 3, 1, false)).toEqual([4, 1, 6, 3, 2]);
+    expect(neighborhood(index, 6, 1, false)).toEqual([6, 3]);
   });
 
   it('builds a capped overview without unrelated tags', () => {
-    expect(overview(index, 100, true)).toEqual({ ids: [4, 1, 3, 5, 2], hidden: 1 });
+    expect(overview(index, 100, true, false)).toEqual({ ids: [4, 1, 3, 5, 2], hidden: 1 });
+    expect(overview(index, 100, true)).toEqual({ ids: [4, 1, 6, 3, 5, 2], hidden: 0 });
     expect(overview(index, 2, false)).toEqual({ ids: [1, 2], hidden: 4 });
   });
 
@@ -104,6 +108,23 @@ describe('tag graph model', () => {
     ]);
     expect(rank).toHaveLength(3);
     expect(viewEdges(index, [1, 2, 3, 5], false).edges).toHaveLength(2);
+  });
+
+  it('indexes links and back-links, and draws a mutual pair as one edge', () => {
+    expect(index.related.get(3)).toEqual([6]);
+    expect(index.relatedFrom.get(6)).toEqual([3]);
+    expect(viewEdges(index, [3, 6], false).edges).toEqual([
+      { from: 3, to: 6, kind: 'related', primary: false, mutual: false },
+    ]);
+    expect(viewEdges(index, [3, 6], false, false).edges).toEqual([]);
+
+    const mutual = buildIndex({
+      tags: [node(1, 'a'), node(2, 'b')],
+      edges: [edge(2, 1, {}), edge(1, 2, {})],
+    });
+    expect(viewEdges(mutual, [1, 2], true).edges).toEqual([
+      { from: 1, to: 2, kind: 'related', primary: false, mutual: true },
+    ]);
   });
 
   it('searches names and aliases and keeps the ancestors visible', () => {

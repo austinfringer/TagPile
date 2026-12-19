@@ -2,28 +2,24 @@
   import { untrack } from 'svelte';
   import TagAutocompleteInput, { type SelectedTag } from '../../tag/TagAutocompleteInput.svelte';
   import type { JobOptionProps } from '../registry';
-  import { DEFAULT_AUTO_TAG_PROMPT } from './prompt';
+  import { DEFAULT_SINGLE_TURN_PROMPT, TOOLS } from './prompt';
 
   let { libraryId, initial, onChange }: JobOptionProps = $props();
 
-  type ValueKind = 'none' | 'text' | 'number';
-
   interface TagDraft {
     tag: SelectedTag | null;
-    valueKind: ValueKind;
     hint: string;
   }
 
   const initialOptions = untrack(() => initial ?? {});
 
   function tagDrafts(value: unknown): TagDraft[] {
-    if (!Array.isArray(value)) return [{ tag: null, valueKind: 'none', hint: '' }];
+    if (!Array.isArray(value)) return [{ tag: null, hint: '' }];
     const drafts = value
       .filter((entry): entry is Record<string, unknown> =>
         Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
       )
       .map((entry): TagDraft => {
-        const kind = entry.valueKind;
         return {
           tag:
             typeof entry.tagId === 'number'
@@ -33,16 +29,22 @@
                   color: null,
                 }
               : null,
-          valueKind: kind === 'text' || kind === 'number' ? kind : 'none',
           hint: typeof entry.hint === 'string' ? entry.hint : '',
         };
       });
-    return drafts.length > 0 ? drafts : [{ tag: null, valueKind: 'none', hint: '' }];
+    return drafts;
+  }
+
+  //A saved auto-tag job has no tool list; it used add_tag.
+  function initialTools(value: unknown): string[] {
+    if (!Array.isArray(value)) return ['add_tag'];
+    return value.filter((name): name is string => TOOLS.some((tool) => tool.name === name));
   }
 
   let prompt = $state(
-    typeof initialOptions.prompt === 'string' ? initialOptions.prompt : DEFAULT_AUTO_TAG_PROMPT,
+    typeof initialOptions.prompt === 'string' ? initialOptions.prompt : DEFAULT_SINGLE_TURN_PROMPT,
   );
+  let tools = $state<string[]>(initialTools(initialOptions.tools));
   let tags = $state<TagDraft[]>(tagDrafts(initialOptions.tags));
   let maxImageSize = $state(
     typeof initialOptions.maxImageSize === 'number' ? initialOptions.maxImageSize : 1024,
@@ -52,7 +54,7 @@
     const ids = tags.map((draft) => draft.tag?.tagId);
     const valid =
       prompt.trim() !== '' &&
-      tags.length > 0 &&
+      (!tools.includes('add_tag') || tags.length > 0) &&
       tags.every((draft) => draft.tag !== null) &&
       new Set(ids).size === ids.length &&
       Number.isInteger(maxImageSize) &&
@@ -64,10 +66,10 @@
     }
     onChange({
       prompt,
+      tools: TOOLS.map((tool) => tool.name).filter((name) => tools.includes(name)),
       tags: tags.map((draft) => ({
         tagId: draft.tag!.tagId,
         tagName: draft.tag!.name,
-        valueKind: draft.valueKind,
         ...(draft.hint.trim() !== '' ? { hint: draft.hint.trim() } : {}),
       })),
       maxImageSize,
@@ -75,7 +77,11 @@
   });
 
   function addTag() {
-    tags.push({ tag: null, valueKind: 'none', hint: '' });
+    tags.push({ tag: null, hint: '' });
+  }
+
+  function toggleTool(name: string, on: boolean) {
+    tools = on ? [...tools, name] : tools.filter((tool) => tool !== name);
   }
 
   function removeTag(index: number) {
@@ -88,15 +94,32 @@
     <span class="label">Prompt</span>
     <textarea rows="8" bind:value={prompt} aria-label="Prompt"></textarea>
   </label>
-  <button type="button" class="text-button" onclick={() => (prompt = DEFAULT_AUTO_TAG_PROMPT)}>
+  <button type="button" class="text-button" onclick={() => (prompt = DEFAULT_SINGLE_TURN_PROMPT)}>
     Reset to default
   </button>
+
+  <fieldset class="tools">
+    <legend class="label">Tools the model can call</legend>
+    {#each TOOLS as tool (tool.name)}
+      <label class="tool">
+        <input
+          type="checkbox"
+          checked={tools.includes(tool.name)}
+          onchange={(event) => toggleTool(tool.name, event.currentTarget.checked)}
+          aria-label={`Tool ${tool.name}`}
+        />
+        <span>
+          <code>{tool.label}</code>
+          <span class="hint">{tool.description}</span>
+        </span>
+      </label>
+    {/each}
+  </fieldset>
 
   <table class="tag-table" aria-label="Tags to apply">
     <thead>
       <tr>
         <th class="tag-column" scope="col">Tag</th>
-        <th class="kind-column" scope="col">Value</th>
         <th scope="col">Hint</th>
         <th class="actions-column" scope="col"><span class="visually-hidden">Actions</span></th>
       </tr>
@@ -111,13 +134,6 @@
               placeholder="Search tags"
               ariaLabel={`Tag ${i + 1}`}
             />
-          </td>
-          <td>
-            <select bind:value={draft.valueKind} aria-label={`Value kind for tag ${i + 1}`}>
-              <option value="none">No value</option>
-              <option value="text">Text</option>
-              <option value="number">Number</option>
-            </select>
           </td>
           <td>
             <input
@@ -154,8 +170,9 @@
     />
   </label>
   <p class="hint">
-    The job sends each image, resized to this size, with its metadata to the LLM endpoint in
-    Settings. An admin sets the endpoint.
+    The job sends each image, resized to this size, with its metadata, the tags above with their
+    aliases and hints, and the tools to the LLM endpoint in Settings. The model gets one turn for
+    each file. An admin sets the endpoint.
   </p>
 </div>
 
@@ -182,8 +199,7 @@
 
   textarea,
   input[type='text'],
-  input[type='number'],
-  select {
+  input[type='number'] {
     width: 100%;
     padding: 8px 10px;
     font-size: 13px;
@@ -232,8 +248,32 @@
     width: 32%;
   }
 
-  .kind-column {
-    width: 120px;
+  .tools {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    legend {
+      margin-bottom: $space-1;
+      padding: 0;
+    }
+  }
+
+  .tool {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: $space-2;
+    font-size: 13px;
+    color: $color-text-strong;
+
+    > span {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
   }
 
   .actions-column {

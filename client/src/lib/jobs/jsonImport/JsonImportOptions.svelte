@@ -9,20 +9,50 @@
     path: string;
     direct: boolean;
     tag: SelectedTag | null;
+    /** Direct mode: create the tags that do not exist. */
+    createIfMissing: boolean;
+    parent: SelectedTag | null;
+    /** True: a created tag has no color of its own and inherits the color of its parent. */
+    inheritColor: boolean;
+    color: string;
   }
 
+  const DEFAULT_COLOR = '#e74c3c';
+  const CREATE_KEYS = ['createIfMissing', 'parentTagId', 'parentName', 'color'];
   const initialOptions = untrack(() => initial ?? {});
 
   function emptyPath(): PathDraft {
-    return { path: '', direct: false, tag: null };
+    return {
+      path: '',
+      direct: false,
+      tag: null,
+      createIfMissing: false,
+      parent: null,
+      inheritColor: true,
+      color: DEFAULT_COLOR,
+    };
   }
 
-  function tagFrom(entry: Record<string, unknown>): SelectedTag | null {
-    if (typeof entry.tagId !== 'number') return null;
+  function selectedTag(tagId: unknown, name: unknown): SelectedTag | null {
+    if (typeof tagId !== 'number') return null;
+    return { tagId, name: typeof name === 'string' ? name : `#${tagId}`, color: null };
+  }
+
+  /** Reads one path. A direct path with no create options of its own takes the legacy
+   *  top-level ones, as the server does. */
+  function pathDraft(entry: Record<string, unknown>): PathDraft {
+    const direct = entry.direct === true;
+    const hasOwn = CREATE_KEYS.some((key) => entry[key] !== undefined);
+    const create = hasOwn ? entry : direct ? initialOptions : {};
+    const color = typeof create.color === 'string' && create.color !== '' ? create.color : null;
     return {
-      tagId: entry.tagId,
-      name: typeof entry.tagName === 'string' ? entry.tagName : `#${entry.tagId}`,
-      color: null,
+      path: typeof entry.path === 'string' ? entry.path : '',
+      direct,
+      tag: selectedTag(entry.tagId, entry.tagName),
+      createIfMissing: direct && create.createIfMissing === true,
+      parent: selectedTag(create.parentTagId, create.parentName),
+      inheritColor: color === null,
+      color: color ?? DEFAULT_COLOR,
     };
   }
 
@@ -32,29 +62,26 @@
       .filter((entry): entry is Record<string, unknown> =>
         Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
       )
-      .map((entry) => ({
-        path: typeof entry.path === 'string' ? entry.path : '',
-        direct: entry.direct === true,
-        tag: tagFrom(entry),
-      }));
+      .map(pathDraft);
     return drafts.length > 0 ? drafts : [emptyPath()];
   }
 
-  function initialParent(): SelectedTag | null {
-    const tagId = initialOptions.parentTagId;
-    if (typeof tagId !== 'number') return null;
+  function pathOptions(draft: PathDraft): Record<string, unknown> {
+    const path = draft.path.trim();
+    if (!draft.direct) return { path, tagId: draft.tag!.tagId, tagName: draft.tag!.name };
+    if (!draft.createIfMissing) return { path, direct: true };
     return {
-      tagId,
-      name: typeof initialOptions.parentName === 'string' ? initialOptions.parentName : `#${tagId}`,
-      color: null,
+      path,
+      direct: true,
+      createIfMissing: true,
+      ...(draft.parent !== null
+        ? { parentTagId: draft.parent.tagId, parentName: draft.parent.name }
+        : {}),
+      color: draft.inheritColor ? null : draft.color,
     };
   }
 
   let paths = $state<PathDraft[]>(pathDrafts(initialOptions.paths));
-  let createIfMissing = $state(initialOptions.createIfMissing === true);
-  let parent = $state<SelectedTag | null>(initialParent());
-  let color = $state(typeof initialOptions.color === 'string' ? initialOptions.color : '#e74c3c');
-  const hasDirect = $derived(paths.some((draft) => draft.direct));
 
   $effect(() => {
     const valid =
@@ -64,25 +91,11 @@
       onChange(null);
       return;
     }
-    onChange({
-      paths: paths.map((draft) => ({
-        path: draft.path.trim(),
-        ...(draft.direct
-          ? { direct: true }
-          : { tagId: draft.tag!.tagId, tagName: draft.tag!.name }),
-      })),
-      ...(hasDirect && createIfMissing
-        ? {
-            createIfMissing: true,
-            ...(parent !== null ? { parentTagId: parent.tagId, parentName: parent.name } : {}),
-            color,
-          }
-        : {}),
-    });
+    onChange({ paths: paths.map(pathOptions) });
   });
 
   function addPath() {
-    paths.push({ path: '', direct: false, tag: null });
+    paths.push(emptyPath());
   }
 
   function removePath(index: number) {
@@ -104,7 +117,7 @@
     </thead>
     <tbody>
       {#each paths as draft, i (draft)}
-        <tr>
+        <tr class:has-create={draft.direct}>
           <td>
             <input
               type="text"
@@ -144,33 +157,55 @@
             </td>
           {/if}
         </tr>
+        {#if draft.direct}
+          <tr class="create-row">
+            <td colspan={paths.length > 1 ? 4 : 3}>
+              <div class="create-options">
+                <label class="checkbox-row">
+                  <input
+                    type="checkbox"
+                    bind:checked={draft.createIfMissing}
+                    aria-label={`Create if missing for JSON path ${i + 1}`}
+                  />
+                  <span>Create if missing</span>
+                </label>
+                {#if draft.createIfMissing}
+                  <div class="parent-field">
+                    <TagAutocompleteInput
+                      {libraryId}
+                      bind:selected={draft.parent}
+                      placeholder="No parent"
+                      ariaLabel={`Parent for created tags of JSON path ${i + 1}`}
+                    />
+                  </div>
+                  <label class="checkbox-row">
+                    <input
+                      type="checkbox"
+                      bind:checked={draft.inheritColor}
+                      aria-label={`Inherit color for JSON path ${i + 1}`}
+                    />
+                    <span>Inherit color</span>
+                  </label>
+                  {#if !draft.inheritColor}
+                    <input
+                      type="color"
+                      bind:value={draft.color}
+                      aria-label={`Color for created tags of JSON path ${i + 1}`}
+                    />
+                  {/if}
+                {/if}
+              </div>
+            </td>
+          </tr>
+        {/if}
       {/each}
     </tbody>
   </table>
-  <p class="hint">Direct: extracted values are tag names, applied as tags.</p>
+  <p class="hint">
+    Direct: extracted values are tag names, applied as tags. Each direct path has its own options
+    for created tags.
+  </p>
   <button type="button" class="text-button add-path" onclick={addPath}>+ Add JSON path</button>
-  {#if hasDirect}
-    <label class="checkbox-row">
-      <input type="checkbox" bind:checked={createIfMissing} />
-      <span>Create if missing</span>
-    </label>
-    {#if createIfMissing}
-      <p class="hint">These settings apply to every direct JSON path.</p>
-      <label>
-        <span class="label">Parent for created tags</span>
-        <TagAutocompleteInput
-          {libraryId}
-          bind:selected={parent}
-          placeholder="No parent"
-          ariaLabel="Parent for created tags"
-        />
-      </label>
-      <label>
-        <span class="label">Color for created tags</span>
-        <input type="color" bind:value={color} aria-label="Color for created tags" />
-      </label>
-    {/if}
-  {/if}
 </div>
 
 <style lang="scss">
@@ -187,11 +222,6 @@
     display: flex;
     flex-direction: column;
     gap: $space-1;
-  }
-
-  .label {
-    font-size: 11px;
-    color: $color-text-dim;
   }
 
   input[type='text'] {
@@ -268,6 +298,27 @@
   .direct-cell,
   .actions-cell {
     text-align: center;
+  }
+
+  .path-table tr.has-create td {
+    border-bottom: 0;
+    padding-bottom: 4px;
+  }
+
+  .path-table tr.create-row td {
+    padding-top: 0;
+  }
+
+  .create-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-3;
+  }
+
+  .parent-field {
+    flex: 1 1 200px;
+    min-width: 0;
   }
 
   .visually-hidden {

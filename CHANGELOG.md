@@ -10,9 +10,18 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - With no category and no search, the browser ranks the most used tags: in the selection, folder, or search results on the Browse and Tag pages, and in the library on the Manage tags page.
 - Each tag shows its total file count and, in parentheses, its count in the current selection or view (`POST /tag-counts`).
 - Tag colors cascade: a tag with no color of its own shows the color of its parent, up the parent chain. A change to a parent color shows on all inheriting tags. The Edit tag dialog has an "Inherit from parent" option, and Quick tag under a parent inherits by default.
+- Tag exemplars: mark a file as an example or a non-example of a tag, with a description (from the tag context menu on a file, "Exemplar of…" on a file, or "Add examples…" and "Add non-examples…" on the Exemplars tab, which open the Browse view in a dialog). Migration `0006_tag_exemplars`.
+- A rich wiki editor: format text with a toolbar or with markdown shortcuts, and type `[[` to link a tag or to create one. The wiki is still stored as markdown.
+- The Wiki tab shows the exemplar previews of the tag as a footer.
+- A `[[tag]]` link in a wiki links the two tags. The graph shows links as dotted lines, with an arrow to the linked tag, or no arrow when the tags link to each other. The graph of a tag includes the tags that link to it, and the relationship editor lists them under "Linked from". Removing the link from the wiki removes the relationship, unless the relationship also has a parent, component, or value.
 
 ### Changed
 
+- The Jobs page has two tabs: Queued jobs and Automations. New automation and Edit open a full-page dialog on the Automations tab, and each automation row has Edit and Delete buttons for admins. The `/automations/new` and `/automations/:id` pages are gone.
+- The Manage tags page shows the selected tag in the center, with the tabs Wiki, Aliases, Relationships, and Exemplars. The relationship graph is a small card at the side; its expand button shows the full graph in a dialog. `/tags/:id` opens a tag on this page.
+- JSON import: each direct JSON path has its own "Create if missing", parent, and color for created tags, so for example authors go under an "Author" tag. A created tag inherits its color by default. A saved job with the old job-wide options applies them to each direct path.
+- JSON import does not write a value that the file already has for the tag (the same text or number), so a second run of the import adds no duplicate values. The job counts them as "Values already present".
+- The Auto-tag job is now the Single turn LLM job (job type `single-turn-llm`). The form has the prompt, a list of tools that the model can call, and the tags with hints; the per-tag value kind is gone. The `add_tag` tool (it replaces `apply_tag`) takes a tag name or an alias, an optional value with a value type (`text`, `number`, or `tag`), and an optional `unsure` flag. A repeated value is added again. The job page lists the files with unsure tags under "Files to review", marks unsure tags, and can hide the other tags. Saved Auto-tag automations and jobs keep the old job type and do not run: create them again.
 - Migration `0005_inherited_tag_colors` clears the old Quick tag default color (`#2563eb`) so that those tags inherit. Other colors stay.
 
 ## [0.2.0] - 2026-12-10

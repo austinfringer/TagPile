@@ -41,7 +41,7 @@ describe('App', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: /Jobs/ }));
 
-    expect(screen.getByRole('heading', { name: 'Queued jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jobs' })).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Jobs/ })).toHaveAttribute('aria-current', 'page'),
     );
@@ -53,13 +53,6 @@ describe('App', () => {
 
     await waitFor(() => expect(screen.getByText('Failed to fetch job: 404')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Queue job' })).not.toBeInTheDocument();
-  });
-
-  it('renders the automation page on /automations/new', async () => {
-    navigate('/automations/new');
-    render(App);
-
-    expect(await screen.findByRole('heading', { name: 'New automation' })).toBeInTheDocument();
   });
 
   it('navigates from Settings to User management via the User management button', async () => {

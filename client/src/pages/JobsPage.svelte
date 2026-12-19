@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { refreshSelectionAutomations } from '../lib/automations.svelte';
   import Button from '../lib/Button.svelte';
+  import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import JobCard from '../lib/JobCard.svelte';
   import Pill from '../lib/Pill.svelte';
   import {
     AUTOMATION_VISIBILITIES,
+    deleteAutomation,
     deleteJob,
     fetchAutomations,
     fetchCurrentUser,
@@ -15,8 +18,10 @@
     type JobSummary,
     type LibrarySummary,
   } from '../lib/api';
+  import Tabs from '../lib/Tabs.svelte';
   import { jobCounters, jobLabel, jobSubtitle } from '../lib/jobs';
-  import { navigate } from '../lib/router.svelte';
+  import AutomationModal from '../lib/jobs/AutomationModal.svelte';
+  import { navigate, queryParam, setQueryParam } from '../lib/router.svelte';
   import { showToast } from '../lib/toast.svelte';
 
   let { pollMs = 2000 }: { pollMs?: number } = $props();
@@ -27,6 +32,19 @@
   let automations = $state<AutomationSummary[] | null>(null);
   let automationsError = $state<string | null>(null);
   let isAdmin = $state(false);
+
+  type JobsTab = 'jobs' | 'automations';
+  const uid = $props.id();
+  /** The tab is in `?tab=`, so Back and a reload keep it. */
+  const tab = $derived<JobsTab>(queryParam('tab') === 'automations' ? 'automations' : 'jobs');
+
+  function selectTab(next: JobsTab) {
+    setQueryParam('tab', next === 'jobs' ? null : next);
+  }
+
+  /** The automation in the dialog: 'new', a saved id, or null when the dialog is closed. */
+  let editing = $state<string | null>(null);
+  let deleting = $state<AutomationSummary | null>(null);
 
   async function refreshJobs() {
     try {
@@ -55,11 +73,26 @@
       .catch(() => (isAdmin = false));
   });
 
+  async function refreshAutomations() {
+    try {
+      automations = await fetchAutomations();
+      automationsError = null;
+    } catch (e) {
+      automationsError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   $effect(() => {
-    fetchAutomations()
-      .then((list) => (automations = list))
-      .catch((e) => (automationsError = e instanceof Error ? e.message : String(e)));
+    void refreshAutomations();
   });
+
+  async function onDeleteAutomation(a: AutomationSummary) {
+    await deleteAutomation(a.id);
+    deleting = null;
+    void refreshSelectionAutomations();
+    showToast('Deleted ' + a.name, 'success');
+    await refreshAutomations();
+  }
 
   const runningCount = $derived((jobs ?? []).filter((j) => j.status === 'running').length);
   const completedCount = $derived((jobs ?? []).filter((j) => j.status === 'complete').length);
@@ -127,89 +160,118 @@
   <div class="jobs-content">
     <header class="jobs-header">
       <div class="title-block">
-        <h1>Queued jobs</h1>
+        <h1>Jobs</h1>
         <p class="description">
-          Monitor server work chunks, halt long-running tasks, and review completed jobs.
+          Monitor server work chunks, halt long-running tasks, and keep saved automations.
         </p>
       </div>
       <div class="summary">
         <Pill label="{runningCount} running" accent={runningCount > 0} />
         <Pill label="{completedCount} completed" />
-        {#if isAdmin}
-          <Button label="New automation" accent onclick={() => navigate('/automations/new')} />
-        {/if}
       </div>
     </header>
 
-    <section class="automations">
-      <h2>Automations</h2>
-      {#if automationsError}
-        <p class="error">{automationsError}</p>
-      {:else if automations === null}
-        <p class="placeholder">Loading automations…</p>
-      {:else if automations.length === 0}
-        <p class="placeholder">
-          {isAdmin ? 'No automations yet.' : 'No automations are shared with you.'}
-        </p>
-      {:else}
-        <div class="automation-list">
-          {#each automations as a (a.id)}
-            <div class="automation-row">
-              <a
-                class="automation-link"
-                href={`/automations/${encodeURIComponent(a.id)}`}
-                onclick={(event) => {
-                  event.preventDefault();
-                  navigate(`/automations/${encodeURIComponent(a.id)}`);
-                }}
-              >
-                {a.name}
-              </a>
-              <span class="automation-meta">
-                {jobLabel(a.jobType)} · {libraryName(a.libraryId)} · {visibilityLabel(a.visibility)}
-              </span>
-              <span
-                class="automation-run"
-                title={hasDefaultSelection(a)
-                  ? undefined
-                  : 'This automation runs from a file selection'}
-              >
-                <Button
-                  label="Run"
-                  disabled={!hasDefaultSelection(a)}
-                  onclick={() => void onRun(a)}
-                />
-              </span>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </section>
+    <Tabs
+      items={[
+        { id: 'jobs', label: 'Queued jobs', count: jobs?.length },
+        { id: 'automations', label: 'Automations', count: automations?.length },
+      ]}
+      active={tab}
+      label="Jobs sections"
+      idPrefix={uid}
+      onSelect={selectTab}
+    />
 
-    {#if jobsError}
-      <p class="error">{jobsError}</p>
-    {:else if jobs === null}
-      <p class="placeholder">Loading jobs…</p>
-    {:else if jobs.length === 0}
-      <p class="placeholder">No jobs yet. Run an automation to start one.</p>
-    {:else}
-      <div class="job-list">
-        {#each jobs as job (job.id)}
-          <JobCard
-            {job}
-            title={jobLabel(job.type)}
-            subtitle={subtitleFor(job)}
-            counters={countersFor(job)}
-            href={`/jobs/${encodeURIComponent(job.id)}`}
-            onOpen={() => navigate(`/jobs/${encodeURIComponent(job.id)}`)}
-            onHalt={() => void onHalt(job.id)}
-            onDelete={() => void onDelete(job.id)}
-          />
-        {/each}
-      </div>
-    {/if}
+    <div class="tab-panel" role="tabpanel" id="{uid}-panel" aria-labelledby="{uid}-tab-{tab}">
+      {#if tab === 'jobs'}
+        {#if jobsError}
+          <p class="error">{jobsError}</p>
+        {:else if jobs === null}
+          <p class="placeholder">Loading jobs…</p>
+        {:else if jobs.length === 0}
+          <p class="placeholder">No jobs yet. Run an automation to start one.</p>
+        {:else}
+          <div class="job-list">
+            {#each jobs as job (job.id)}
+              <JobCard
+                {job}
+                title={jobLabel(job.type)}
+                subtitle={subtitleFor(job)}
+                counters={countersFor(job)}
+                href={`/jobs/${encodeURIComponent(job.id)}`}
+                onOpen={() => navigate(`/jobs/${encodeURIComponent(job.id)}`)}
+                onHalt={() => void onHalt(job.id)}
+                onDelete={() => void onDelete(job.id)}
+              />
+            {/each}
+          </div>
+        {/if}
+      {:else}
+        {#if isAdmin}
+          <div class="toolbar">
+            <Button label="New automation" accent onclick={() => (editing = 'new')} />
+          </div>
+        {/if}
+        {#if automationsError}
+          <p class="error">{automationsError}</p>
+        {:else if automations === null}
+          <p class="placeholder">Loading automations…</p>
+        {:else if automations.length === 0}
+          <p class="placeholder">
+            {isAdmin ? 'No automations yet.' : 'No automations are shared with you.'}
+          </p>
+        {:else}
+          <div class="automation-list">
+            {#each automations as a (a.id)}
+              <div class="automation-row">
+                <span class="automation-name">{a.name}</span>
+                <span class="automation-meta">
+                  {jobLabel(a.jobType)} · {libraryName(a.libraryId)} · {visibilityLabel(
+                    a.visibility,
+                  )}
+                </span>
+                <span
+                  title={hasDefaultSelection(a)
+                    ? undefined
+                    : 'This automation runs from a file selection'}
+                >
+                  <Button
+                    label="Run"
+                    disabled={!hasDefaultSelection(a)}
+                    onclick={() => void onRun(a)}
+                  />
+                </span>
+                {#if a.canEdit}
+                  <Button label="Edit" onclick={() => (editing = a.id)} />
+                  <Button label="Delete" onclick={() => (deleting = a)} />
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+    </div>
   </div>
 </div>
+
+{#if editing !== null}
+  <AutomationModal
+    id={editing === 'new' ? null : editing}
+    onSaved={() => void refreshAutomations()}
+    onClose={() => (editing = null)}
+  />
+{/if}
+
+{#if deleting}
+  {@const target = deleting}
+  <ConfirmationModal
+    title="Delete automation"
+    message="This deletes {target.name}. Jobs that ran from it stay in the list."
+    confirmLabel="Delete"
+    onConfirm={() => onDeleteAutomation(target)}
+    onCancel={() => (deleting = null)}
+  />
+{/if}
 
 <style lang="scss">
   @use '../styles/variables' as *;
@@ -274,17 +336,15 @@
     color: $color-error;
   }
 
-  .automations {
+  .tab-panel {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
+  }
 
-    h2 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 600;
-      color: $color-text-strong;
-    }
+  .toolbar {
+    display: flex;
+    justify-content: flex-end;
   }
 
   .automation-list {
@@ -306,15 +366,10 @@
     }
   }
 
-  .automation-link {
+  .automation-name {
     font-size: 14px;
     font-weight: 600;
     color: $color-text-strong;
-    text-decoration: none;
-
-    &:hover {
-      text-decoration: underline;
-    }
   }
 
   .automation-meta {

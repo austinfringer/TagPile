@@ -29,6 +29,7 @@
     markOf,
     onTagClick,
     openCategoryOnClick = false,
+    categoriesOpen = true,
     onLink,
     onMakeRoot,
     query = $bindable(''),
@@ -49,6 +50,8 @@
     onTagClick: (tag: TagGraphNode, event: MouseEvent | KeyboardEvent) => void;
     /** A click on a category row shows the tags in the category, not `onTagClick`. */
     openCategoryOnClick?: boolean;
+    /** Category rows are open by default. Set it to false to close them by default. */
+    categoriesOpen?: boolean;
     onLink?: (sourceId: number, targetId: number, x: number, y: number) => void;
     onMakeRoot?: (sourceId: number) => void;
     /** The search text after the debounce. */
@@ -169,10 +172,11 @@
 
   // ---- The list: common tags, or the tree ----
 
-  /** Row keys whose open state differs from the default. Categories are open by default. */
+  /** Row keys whose open state differs from the default. Categories are open by default,
+   *  unless `categoriesOpen` is false. */
   const toggled = new SvelteSet<string>();
   const isOpen = (key: string, tagId: number) =>
-    (index.nodes.get(tagId)?.isCategory ?? false) !== toggled.has(key);
+    (categoriesOpen && (index.nodes.get(tagId)?.isCategory ?? false)) !== toggled.has(key);
 
   function toggle(key: string) {
     if (toggled.has(key)) toggled.delete(key);

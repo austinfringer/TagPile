@@ -4,6 +4,7 @@ import type { Db } from '../db/index.ts';
 import type { JobCallbacks, JobStatus } from '../services/jobManager.ts';
 import { createTestDb } from '../test/helpers.ts';
 import { createLibrary } from '../db/library_operations.ts';
+import { resolveTagColors } from '../db/tag_colors.ts';
 import * as taggingOps from '../db/tagging_operations.ts';
 import LibraryScanModule, { type ScanFs } from './libraryScan.ts';
 import JsonImportModule, { getByDotPath } from './jsonImport.ts';
@@ -98,7 +99,6 @@ describe('JsonImportModule.parseOptions', () => {
       libraryId: 1,
       selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: null },
       paths: [{ path: 'author.name', tagId: 7, direct: undefined }],
-      createIfMissing: undefined,
     });
   });
 
@@ -113,11 +113,48 @@ describe('JsonImportModule.parseOptions', () => {
         color: ' #aabbcc ',
       }),
     ).toMatchObject({
-      paths: [{ path: 'author.name', direct: true }],
-      createIfMissing: true,
-      parentTagId: 3,
-      color: '#aabbcc',
+      paths: [
+        {
+          path: 'author.name',
+          direct: true,
+          createIfMissing: true,
+          parentTagId: 3,
+          color: '#aabbcc',
+        },
+      ],
     });
+  });
+
+  it('accepts create options on each path', () => {
+    const options = module.parseOptions({
+      libraryId: 1,
+      paths: [
+        { path: 'authors', direct: true, createIfMissing: true, parentTagId: 3, parentName: 'A' },
+        { path: 'series', direct: true, createIfMissing: true, parentTagId: 4, color: '#112233' },
+        { path: 'genres', direct: true },
+      ],
+    });
+    expect(options.paths).toEqual([
+      {
+        path: 'authors',
+        direct: true,
+        createIfMissing: true,
+        parentTagId: 3,
+        parentName: 'A',
+        color: null,
+      },
+      { path: 'series', direct: true, createIfMissing: true, parentTagId: 4, color: '#112233' },
+      { path: 'genres', direct: true },
+    ]);
+    expect(() =>
+      module.parseOptions({
+        libraryId: 1,
+        paths: [{ path: 'a', tagId: 1, createIfMissing: true }],
+      }),
+    ).toThrow(/require direct mode/);
+    expect(() =>
+      module.parseOptions({ libraryId: 1, paths: [{ path: 'a', direct: true, parentTagId: 1 }] }),
+    ).toThrow(/require createIfMissing/);
   });
 
   it('accepts multiple paths with independent modes and tags', () => {
@@ -130,12 +167,14 @@ describe('JsonImportModule.parseOptions', () => {
         ],
         createIfMissing: true,
       }),
-    ).toMatchObject({
+    ).toEqual({
+      libraryId: 1,
+      selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: null },
+      //The legacy top-level createIfMissing moves to the direct paths only.
       paths: [
-        { path: 'author.name', tagId: 7, tagName: 'Author' },
-        { path: 'people', direct: true },
+        { path: 'author.name', tagId: 7, tagName: 'Author', direct: undefined },
+        { path: 'people', direct: true, createIfMissing: true, color: null },
       ],
-      createIfMissing: true,
     });
   });
 
@@ -688,6 +727,74 @@ describe('JsonImportJob', () => {
       .all(ada.tag_id)
       .map((r) => r.tag_id);
     expect(parents).toEqual([parent]);
+  });
+
+  it('creates tags under the parent and color of their own path', () => {
+    const authors = taggingOps.createTag(db, { alias: 'Authors', libraryId, isCategory: true });
+    const series = taggingOps.createTag(db, {
+      alias: 'Series',
+      libraryId,
+      isCategory: true,
+      color: '#00ff00',
+    });
+    const fs = fakeFs({
+      'a.jpg': 'jpeg',
+      'a.jpg.json': JSON.stringify({ authors: ['Ada'], series: 'Saga', genre: 'Drama' }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const { status } = runJob(module, db, {
+      libraryId,
+      paths: [
+        { path: 'authors', direct: true, createIfMissing: true, parentTagId: authors },
+        { path: 'series', direct: true, createIfMissing: true, parentTagId: series },
+        { path: 'genre', direct: true },
+      ],
+    });
+
+    expect(status).toMatchObject({ tagsCreated: 2, missingTagNames: 1 });
+    const parentOf = (alias: string) =>
+      db
+        .prepare<[number], { tag_id: number }>(
+          `SELECT tag_id FROM tag_tag_values WHERE subject_tag_id = ? AND kind = 'parent'`,
+        )
+        .all(taggingOps.searchTagByAlias(db, alias, libraryId)!.tag_id)
+        .map((r) => r.tag_id);
+    expect(parentOf('Ada')).toEqual([authors]);
+    expect(parentOf('Saga')).toEqual([series]);
+    expect(taggingOps.searchTagByAlias(db, 'Drama', libraryId)).toBeUndefined();
+    //No color given: the created tag inherits the color of its parent.
+    const saga = taggingOps.searchTagByAlias(db, 'Saga', libraryId)!;
+    expect(taggingOps.getTag(db, saga.tag_id)).toMatchObject({ color: null });
+    expect(resolveTagColors(db, [saga.tag_id]).get(saga.tag_id)).toBe('#00ff00');
+  });
+
+  it('does not write a value that the file already has', () => {
+    const fs = fakeFs({
+      'a.jpg': 'jpeg',
+      'a.jpg.json': JSON.stringify({ title: 'Dawn', pages: 12, names: ['Ada', 'Ada'] }),
+    });
+    const module = new JsonImportModule({ fs });
+    scanIntoDb(db, libraryId, fs);
+    const options = {
+      libraryId,
+      paths: [
+        { path: 'title', tagId: authorTag },
+        { path: 'pages', tagId: authorTag },
+        { path: 'names', tagId: authorTag },
+      ],
+    };
+    const first = runJob(module, db, options).status;
+    expect(first).toMatchObject({ valuesApplied: 3, duplicateValues: 1 });
+
+    const second = runJob(module, db, options).status;
+    expect(second).toMatchObject({ valuesApplied: 0, duplicateValues: 4 });
+    const count = db
+      .prepare<[number], { n: number }>(
+        `SELECT COUNT(*) AS n FROM file_tag_values WHERE file_id = ?`,
+      )
+      .get(fileIdAt(db, 'a.jpg', libraryId))!.n;
+    expect(count).toBe(3);
   });
 
   it('direct mode reuses created tags across files', () => {

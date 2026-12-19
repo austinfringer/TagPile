@@ -2,6 +2,7 @@ import type { Db } from './index.ts';
 import { fileHasLocationInLibrary } from './file_operations.ts';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
 import { resolveTagColors, withInheritedColors } from './tag_colors.ts';
+import { syncWikiLinks } from './wiki_links.ts';
 
 export type TagRecord = {
   tag_id: number;
@@ -248,11 +249,13 @@ export function createTag(
     } else {
       assertSiblingUnique(db, tagId, [text], []);
     }
+    if (wikiText) syncWikiLinks(db, tagId, libraryId, '', wikiText);
     return tagId;
   })();
 }
 
-/** Changes the given fields of the tag and sets `updated_at`. */
+/** Changes the given fields of the tag and sets `updated_at`. A wiki change also adds and
+ *  removes the relationships of its `[[links]]` (see syncWikiLinks). */
 export function updateTag(
   db: Db,
   tagId: number,
@@ -279,7 +282,16 @@ export function updateTag(
     sets.push('wiki_text = ?');
     params.push(wikiText);
   }
-  db.prepare(`UPDATE tags SET ${sets.join(', ')} WHERE tag_id = ?`).run(...params, tagId);
+  db.transaction(() => {
+    const before =
+      wikiText === undefined
+        ? ''
+        : (db
+            .prepare<[number], { wiki_text: string }>('SELECT wiki_text FROM tags WHERE tag_id = ?')
+            .get(tagId)?.wiki_text ?? '');
+    db.prepare(`UPDATE tags SET ${sets.join(', ')} WHERE tag_id = ?`).run(...params, tagId);
+    if (wikiText !== undefined) syncWikiLinks(db, tagId, libraryId, before, wikiText);
+  })();
 }
 
 //Closure maintenance. `tag_ancestors` is derived from the `parent` values, so any change
@@ -754,6 +766,25 @@ export function createNumberFileValue(
     );
     return valueId;
   })();
+}
+
+/** True when the file already has this exact value for the tag: the same text, or the same
+ *  number. A string checks text values only and a number checks number values only. */
+export function hasFileValue(
+  db: Db,
+  fileId: number,
+  tagId: number,
+  value: string | number,
+): boolean {
+  const sql =
+    typeof value === 'number'
+      ? `SELECT 1 FROM file_tag_values v
+         JOIN file_tag_value_number n ON n.value_id = v.value_id
+         WHERE v.file_id = ? AND v.tag_id = ? AND n.num_value = ? LIMIT 1`
+      : `SELECT 1 FROM file_tag_values v
+         JOIN file_tag_value_text t ON t.value_id = v.value_id
+         WHERE v.file_id = ? AND v.tag_id = ? AND t.text_value = ? LIMIT 1`;
+  return db.prepare(sql).get(fileId, tagId, value) !== undefined;
 }
 
 /** Normalizes an anchor to all six fields (missing parts are null). It must have a time part

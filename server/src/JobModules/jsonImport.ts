@@ -15,17 +15,21 @@ export type JsonImportPathOptions = {
   tagId?: number; //Non-direct mode: the existing tag that receives the values
   direct?: boolean; //Direct mode: the extracted values are tag names themselves
   tagName?: string; //Presentation only: name of tagId, for the jobs UI
+  createIfMissing?: boolean; //Direct mode: create unknown tags
+  parentTagId?: number; //Direct + createIfMissing: parent for the created tags
+  color?: string | null; //Direct + createIfMissing: color for the created tags; null inherits
+  parentName?: string; //Presentation only: name of parentTagId, for the jobs UI
 };
 
 export type JsonImportOptions = {
   libraryId: number; //Library this import is for
   selection: JobSelection;
   paths: JsonImportPathOptions[];
-  createIfMissing?: boolean; //Direct mode: create unknown tags
-  parentTagId?: number; //Direct + createIfMissing: parent for the created tags
-  color?: string | null; //Direct + createIfMissing: color for the created tags
-  parentName?: string; //Presentation only: name of parentTagId, for the jobs UI
 };
+
+/** The create options. Each path has its own; the top level of the options holds the legacy
+ *  values, which apply to each direct path that has none. */
+const CREATE_KEYS = ['createIfMissing', 'parentTagId', 'parentName', 'color'] as const;
 
 const isInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
@@ -41,11 +45,48 @@ function parseDotPath(path: unknown): string {
   return trimmed;
 }
 
-function parsePathOptions(raw: unknown): JsonImportPathOptions {
+function parseCreateOptions(record: Record<string, unknown>, direct: boolean) {
+  const { createIfMissing, parentTagId, parentName } = record;
+  let { color } = record;
+  if (parentName !== undefined && typeof parentName !== 'string') {
+    throw new Error('parentName must be a string');
+  }
+  if (createIfMissing !== undefined && typeof createIfMissing !== 'boolean') {
+    throw new Error('createIfMissing must be a boolean');
+  }
+  if (parentTagId !== undefined && !isInteger(parentTagId)) {
+    throw new Error('parentTagId must be an integer');
+  }
+  if (color !== undefined && color !== null && typeof color !== 'string') {
+    throw new Error('color must be a string or null');
+  }
+  if (typeof color === 'string') {
+    color = color.trim() === '' ? null : color.trim();
+  }
+  if (!direct && (createIfMissing || parentTagId !== undefined || color != null)) {
+    throw new Error('createIfMissing, parentTagId, and color require direct mode');
+  }
+  if (!createIfMissing && (parentTagId !== undefined || color != null)) {
+    throw new Error('parentTagId and color require createIfMissing');
+  }
+  if (!createIfMissing) return {};
+  return {
+    createIfMissing: true,
+    ...(parentTagId !== undefined ? { parentTagId } : {}),
+    ...(parentName !== undefined ? { parentName } : {}),
+    color: (color ?? null) as string | null,
+  };
+}
+
+function parsePathOptions(
+  raw: unknown,
+  legacy: Record<string, unknown> = {},
+): JsonImportPathOptions {
   if (typeof raw !== 'object' || raw === null) {
     throw new Error('each JSON path must be an object');
   }
-  const { path, tagId, direct, tagName } = raw as Record<string, unknown>;
+  const record = raw as Record<string, unknown>;
+  const { path, tagId, direct, tagName } = record;
   if (tagName !== undefined && typeof tagName !== 'string') {
     throw new Error('tagName must be a string');
   }
@@ -59,11 +100,19 @@ function parsePathOptions(raw: unknown): JsonImportPathOptions {
   } else if (!isInteger(tagId)) {
     throw new Error('tagId must be an integer in non-direct mode');
   }
+  const hasOwn = CREATE_KEYS.some((key) => record[key] !== undefined);
+  //A legacy top-level create option applies only to the direct paths.
+  const create = hasOwn
+    ? parseCreateOptions(record, direct === true)
+    : direct
+      ? parseCreateOptions(legacy, true)
+      : {};
   return {
     path: parseDotPath(path),
     ...(tagId !== undefined ? { tagId } : {}),
     ...(tagName !== undefined ? { tagName } : {}),
     direct,
+    ...create,
   };
 }
 
@@ -99,29 +148,12 @@ export default class JsonImportModule implements JobModule<JsonImportOptions> {
       throw new Error('JSON import options must be an object');
     }
     const record = raw as Record<string, unknown>;
-    const { libraryId, createIfMissing } = record;
-    let { color } = record;
-    const { parentTagId, parentName } = record;
+    const { libraryId } = record;
 
     if (!isInteger(libraryId)) {
       throw new Error('libraryId must be an integer');
     }
     const selection = parseSelection(record, this.selection, 'JSON import');
-    if (parentName !== undefined && typeof parentName !== 'string') {
-      throw new Error('parentName must be a string');
-    }
-    if (createIfMissing !== undefined && typeof createIfMissing !== 'boolean') {
-      throw new Error('createIfMissing must be a boolean');
-    }
-    if (parentTagId !== undefined && !isInteger(parentTagId)) {
-      throw new Error('parentTagId must be an integer');
-    }
-    if (color !== undefined && color !== null && typeof color !== 'string') {
-      throw new Error('color must be a string or null');
-    }
-    if (typeof color === 'string') {
-      color = color.trim() === '' ? null : color.trim();
-    }
 
     let paths: JsonImportPathOptions[];
     if (record.paths !== undefined) {
@@ -131,28 +163,17 @@ export default class JsonImportModule implements JobModule<JsonImportOptions> {
       if (['path', 'tagId', 'tagName', 'direct'].some((key) => key in record)) {
         throw new Error('single-path options cannot be combined with paths');
       }
-      paths = record.paths.map(parsePathOptions);
+      const hasDirect = record.paths.some(
+        (path) => (path as Record<string, unknown> | null)?.direct === true,
+      );
+      //Validate the legacy top-level create options one time, against the whole job.
+      parseCreateOptions(record, hasDirect);
+      paths = record.paths.map((path) => parsePathOptions(path, record));
     } else {
       paths = [parsePathOptions(record)];
     }
 
-    const hasDirect = paths.some((path) => path.direct);
-    if (!hasDirect && (createIfMissing || parentTagId !== undefined || color != null)) {
-      throw new Error('createIfMissing, parentTagId, and color require direct mode');
-    }
-    if (!createIfMissing && (parentTagId !== undefined || color != null)) {
-      throw new Error('parentTagId and color require createIfMissing');
-    }
-
-    return {
-      libraryId,
-      selection,
-      paths,
-      createIfMissing,
-      ...(parentTagId !== undefined ? { parentTagId } : {}),
-      ...(parentName !== undefined ? { parentName } : {}),
-      ...(color !== undefined ? { color: color as string | null } : {}),
-    };
+    return { libraryId, selection, paths };
   }
 
   createJob(options: JsonImportOptions, db: Db, callbacks: JobCallbacks) {
@@ -182,6 +203,7 @@ type Counters = {
   jsonFilesFound: number; //Sidecar JSON files seen on disk
   filesTagged: number; //Distinct data files that received at least one tag
   valuesApplied: number; //Values written (non-direct) or names applied (direct)
+  duplicateValues: number; //Non-direct: values the file already had for the tag
   tagsCreated: number; //Direct + createIfMissing: brand new tags
   invalidJson: number; //Sidecars that did not parse
   skippedUnknownTargets: number; //Sibling candidates with no known location
@@ -212,8 +234,9 @@ class JsonImportJob implements Job {
   /** Sidecars read at least one time, so that the counters count each sidecar one time. */
   private readSidecars = new Set<string>();
   private taggedFiles = new Set<number>();
-  /** Direct-mode name → tagId cache; `null` marks a name that must not be created again. */
-  private knownTagNames = new Map<string, number | null>();
+  /** Direct-mode name → tagId cache, one map for each path, because each path has its own
+   *  create options. `null` marks a name that this path must not look up again. */
+  private knownTagNames = new Map<number, Map<string, number | null>>();
 
   private counters: Counters = {
     state: 'running',
@@ -221,6 +244,7 @@ class JsonImportJob implements Job {
     jsonFilesFound: 0,
     filesTagged: 0,
     valuesApplied: 0,
+    duplicateValues: 0,
     tagsCreated: 0,
     invalidJson: 0,
     skippedUnknownTargets: 0,
@@ -252,9 +276,9 @@ class JsonImportJob implements Job {
       if (path.tagId !== undefined) {
         taggingOps.requireTagInLibrary(db, path.tagId, options.libraryId);
       }
-    }
-    if (options.parentTagId !== undefined) {
-      taggingOps.requireTagInLibrary(db, options.parentTagId, options.libraryId);
+      if (path.parentTagId !== undefined) {
+        taggingOps.requireTagInLibrary(db, path.parentTagId, options.libraryId);
+      }
     }
 
     this.walker = new DbSelectionWalker({
@@ -446,7 +470,7 @@ class JsonImportJob implements Job {
       this.db.transaction(() => {
         for (const fileId of remaining) {
           if (rule.direct) {
-            this.applyDirect(fileId, entries, stats);
+            this.applyDirect(fileId, entries, rule, i, stats);
           } else {
             this.applyTagged(fileId, entries, rule, stats);
           }
@@ -476,6 +500,23 @@ class JsonImportJob implements Job {
     this.recordEvent(this.counters.misses, { json: jsonPath, path, reason });
   }
 
+  /** Writes one value unless the file already has the same value for the tag: a repeated
+   *  import must not add the value again. */
+  private applyValue(fileId: number, tagId: number, value: string | number, stats: PathStats) {
+    const { libraryId } = this.options;
+    if (taggingOps.hasFileValue(this.db, fileId, tagId, value)) {
+      this.counters.duplicateValues++;
+      return;
+    }
+    if (typeof value === 'number') {
+      taggingOps.createNumberFileValue(this.db, fileId, tagId, value, libraryId);
+    } else {
+      taggingOps.createTextFileValue(this.db, fileId, tagId, value, libraryId);
+    }
+    this.counters.valuesApplied++;
+    stats.applications++;
+  }
+
   /** Non-direct mode: tag the file and write one value per scalar entry. */
   private applyTagged(
     fileId: number,
@@ -487,23 +528,11 @@ class JsonImportJob implements Job {
     taggingOps.tagFile(this.db, fileId, tagId, this.options.libraryId);
     for (const entry of entries) {
       if (typeof entry === 'string' && entry !== '') {
-        taggingOps.createTextFileValue(this.db, fileId, tagId, entry, this.options.libraryId);
-        this.counters.valuesApplied++;
-        stats.applications++;
+        this.applyValue(fileId, tagId, entry, stats);
       } else if (typeof entry === 'number' && Number.isFinite(entry)) {
-        taggingOps.createNumberFileValue(this.db, fileId, tagId, entry, this.options.libraryId);
-        this.counters.valuesApplied++;
-        stats.applications++;
+        this.applyValue(fileId, tagId, entry, stats);
       } else if (typeof entry === 'boolean') {
-        taggingOps.createTextFileValue(
-          this.db,
-          fileId,
-          tagId,
-          String(entry),
-          this.options.libraryId,
-        );
-        this.counters.valuesApplied++;
-        stats.applications++;
+        this.applyValue(fileId, tagId, String(entry), stats);
       } else if (entry === null) {
         //Null applies the tag with no value; tagFile above already did that.
       } else {
@@ -513,14 +542,20 @@ class JsonImportJob implements Job {
   }
 
   /** Direct mode: each entry is a tag name; resolve it (alias-aware), maybe create, apply. */
-  private applyDirect(fileId: number, entries: unknown[], stats: PathStats) {
+  private applyDirect(
+    fileId: number,
+    entries: unknown[],
+    rule: JsonImportPathOptions,
+    ruleIndex: number,
+    stats: PathStats,
+  ) {
     for (const entry of entries) {
       const name = this.nameFromEntry(entry);
       if (name === null) {
         this.counters.skippedValues++;
         continue;
       }
-      const tagId = this.tagIdForName(name, stats);
+      const tagId = this.tagIdForName(name, rule, ruleIndex, stats);
       if (tagId === null) continue;
       taggingOps.tagFile(this.db, fileId, tagId, this.options.libraryId);
       this.counters.valuesApplied++;
@@ -540,30 +575,41 @@ class JsonImportJob implements Job {
 
   /** Resolves a direct-mode name to a tag id, honoring aliases and the create options.
    *  `null` means skip this name without further work. */
-  private tagIdForName(name: string, stats: PathStats): number | null {
-    const cached = this.knownTagNames.get(name);
+  private tagIdForName(
+    name: string,
+    rule: JsonImportPathOptions,
+    ruleIndex: number,
+    stats: PathStats,
+  ): number | null {
+    let known = this.knownTagNames.get(ruleIndex);
+    if (!known) {
+      known = new Map();
+      this.knownTagNames.set(ruleIndex, known);
+    }
+    const cached = known.get(name);
     if (cached !== undefined) return cached;
 
     let tagId = taggingOps.searchTagByAlias(this.db, name, this.options.libraryId)?.tag_id ?? null;
-    if (tagId === null && this.options.createIfMissing) {
+    if (tagId === null && rule.createIfMissing) {
       try {
+        //A null color inherits the color of the parent.
         tagId = taggingOps.createTag(this.db, {
           alias: name,
           libraryId: this.options.libraryId,
-          color: this.options.color ?? null,
-          parentId: this.options.parentTagId,
+          color: rule.color ?? null,
+          parentId: rule.parentTagId,
         });
         this.counters.tagsCreated++;
         stats.tagsCreated++;
       } catch (error) {
         if (error instanceof ConflictError || error instanceof ValidationError) {
           this.counters.createFailures++;
-          this.knownTagNames.set(name, null);
+          known.set(name, null);
           return null;
         }
         if (error instanceof NotFoundError) {
           this.counters.createFailures++;
-          this.knownTagNames.set(name, null);
+          known.set(name, null);
           return null;
         }
         throw error;
@@ -571,7 +617,7 @@ class JsonImportJob implements Job {
     } else if (tagId === null) {
       this.counters.missingTagNames++;
     }
-    this.knownTagNames.set(name, tagId);
+    known.set(name, tagId);
     return tagId;
   }
 

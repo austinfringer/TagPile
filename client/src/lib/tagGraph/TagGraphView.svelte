@@ -10,6 +10,7 @@
     focusId,
     matches = null,
     showComponents,
+    showRelated = true,
     canEdit,
     onSelect,
     onFocus,
@@ -23,6 +24,8 @@
     /** When set, tags outside this set are dimmed. */
     matches?: ReadonlySet<number> | null;
     showComponents: boolean;
+    /** Draw the plain links between tags (such as wiki links). */
+    showRelated?: boolean;
     canEdit: boolean;
     onSelect: (tagId: number) => void;
     onFocus: (tagId: number) => void;
@@ -41,7 +44,7 @@
   const widthOf = (id: number) => labelOf(index.nodes.get(id)?.name ?? '').length * 7 + 22;
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-  const view = $derived(viewEdges(index, ids, showComponents));
+  const view = $derived(viewEdges(index, ids, showComponents, showRelated));
   const layout = $derived(layoutGraph(ids, view.rank, widthOf));
 
   const placed = $derived(
@@ -229,6 +232,17 @@
       >
         <path d="M0 0L8 4L0 8z" class="arrow" />
       </marker>
+      <marker
+        id="tag-graph-related-arrow"
+        viewBox="0 0 8 8"
+        refX="7"
+        refY="4"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto"
+      >
+        <path d="M0 0L8 4L0 8z" class="arrow related" />
+      </marker>
     </defs>
     <g transform="translate({tx} {ty}) scale({zoom})">
       {#each paths as edge (`${edge.kind}:${edge.from}:${edge.to}`)}
@@ -237,7 +251,11 @@
           class:primary={edge.primary}
           class:active={touchesSelected(edge)}
           d={edge.d}
-          marker-end={edge.kind === 'component' ? 'url(#tag-graph-arrow)' : undefined}
+          marker-end={edge.kind === 'component'
+            ? 'url(#tag-graph-arrow)'
+            : edge.kind === 'related' && !edge.mutual
+              ? 'url(#tag-graph-related-arrow)'
+              : undefined}
         />
       {/each}
       {#if drag && dragSource}
@@ -327,6 +345,8 @@
     display: block;
   }
 
+  $color-related: #6cb6ff;
+
   .edge {
     fill: none;
     stroke: $color-border;
@@ -351,10 +371,25 @@
     &.component.active {
       stroke: $color-jobs-accent;
     }
+
+    &.related {
+      stroke: $color-related;
+      stroke-dasharray: 2 4;
+      opacity: 0.8;
+    }
+
+    &.related.active {
+      stroke: $color-related;
+      opacity: 1;
+    }
   }
 
   .arrow {
     fill: $color-jobs-accent;
+
+    &.related {
+      fill: $color-related;
+    }
   }
 
   .drag-line {

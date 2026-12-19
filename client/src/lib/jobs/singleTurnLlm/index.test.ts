@@ -12,28 +12,29 @@ const libraries: LibrarySummary[] = [
   },
 ];
 
-describe('auto-tag job type', () => {
+describe('single-turn-llm job type', () => {
   it('registers with a label', () => {
-    expect(jobLabel('auto-tag')).toBe('Auto-tag');
+    expect(jobLabel('single-turn-llm')).toBe('Single turn LLM');
   });
 
   it('describes library, tags, and selection', () => {
     const subtitle = jobSubtitle({
-      type: 'auto-tag',
+      type: 'single-turn-llm',
       options: {
         libraryId: 3,
+        tools: ['add_tag'],
         tags: [{ tagId: 1, tagName: 'cat' }, { tagId: 2 }],
         selection: { directories: ['.'], fileIds: [], ignorePaths: [] },
       },
       statusData: null,
       libraries,
     });
-    expect(subtitle).toBe('Library: Photos / Tags: cat, #2 / Whole library');
+    expect(subtitle).toBe('Library: Photos / Tools: add_tag / Tags: cat, #2 / Whole library');
   });
 
   it('reads counters from the status data and defaults to zero', () => {
     const counters = jobCounters({
-      type: 'auto-tag',
+      type: 'single-turn-llm',
       options: null,
       statusData: { state: 'running', imagesSent: 4, tagsApplied: 2 },
       libraries,
@@ -41,5 +42,6 @@ describe('auto-tag job type', () => {
     expect(counters.find((c) => c.label === 'Images sent')?.value).toBe(4);
     expect(counters.find((c) => c.label === 'Tags applied')?.value).toBe(2);
     expect(counters.find((c) => c.label === 'Request errors')?.value).toBe(0);
+    expect(counters.find((c) => c.label === 'Files to review')?.value).toBe(0);
   });
 });

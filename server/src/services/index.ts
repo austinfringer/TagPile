@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.ts';
-import AutoTagModule from '../JobModules/autoTag.ts';
+import SingleTurnLlmModule from '../JobModules/singleTurnLlm.ts';
 import JsonImportModule from '../JobModules/jsonImport.ts';
 import LibraryScanModule from '../JobModules/libraryScan.ts';
 import { JobManager } from './jobManager.ts';
@@ -25,7 +25,7 @@ export function createServices(
   const jobManager = new JobManager(db);
   jobManager.registerModule(new LibraryScanModule());
   jobManager.registerModule(new JsonImportModule());
-  jobManager.registerModule(new AutoTagModule({ llmClient }));
+  jobManager.registerModule(new SingleTurnLlmModule({ llmClient }));
   const previewService = new PreviewService(previewsDb, {
     generators: [new ImagePreviews(), new VideoPreviews(ffmpegPath)],
   });

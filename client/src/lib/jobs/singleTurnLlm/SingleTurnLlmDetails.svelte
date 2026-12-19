@@ -1,13 +1,23 @@
 <script lang="ts">
   import Pill from '../../Pill.svelte';
   import { ensurePreviews, previewSource } from '../../previews.svelte';
+  import { navigate } from '../../router.svelte';
   import type { JobDetailsProps } from '../registry';
 
   interface AppliedEntry {
+    tool?: string | null;
     tag: string | null;
     value: string | null;
+    valueType?: 'text' | 'number' | 'tag' | null;
+    unsure?: boolean;
     outcome: 'applied' | 'duplicate' | 'ignored-value' | 'invalid';
     reason?: string;
+  }
+
+  interface ReviewFile {
+    fileId: number;
+    path: string;
+    entries: AppliedEntry[];
   }
 
   interface Exchange {
@@ -37,15 +47,41 @@
   const exchanges = $derived(
     Array.isArray(job.statusData?.exchanges) ? (job.statusData.exchanges as Exchange[]) : [],
   );
+  const review = $derived(
+    Array.isArray(job.statusData?.review) ? (job.statusData.review as ReviewFile[]) : [],
+  );
+  const filesToReview = $derived(
+    typeof job.statusData?.filesToReview === 'number' ? job.statusData.filesToReview : 0,
+  );
 
-  $effect(() => ensurePreviews(exchanges.map((exchange) => exchange.fileId)));
+  /** When true, the request log shows only unsure entries and the requests that have them. */
+  let onlyUnsure = $state(false);
+  const shownExchanges = $derived(
+    onlyUnsure
+      ? exchanges.filter((exchange) => exchange.applied.some((entry) => entry.unsure))
+      : exchanges,
+  );
+
+  $effect(() =>
+    ensurePreviews([
+      ...review.map((file) => file.fileId),
+      ...exchanges.map((exchange) => exchange.fileId),
+    ]),
+  );
 
   const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
-  function pillLabel(entry: AppliedEntry): string {
+  function pillLabel(entry: AppliedEntry, withOutcome = true): string {
     const name = entry.tag ?? 'Unknown tag';
-    const value = entry.value !== null ? `: ${entry.value}` : '';
-    return `${name}${value} (${entry.outcome})`;
+    const type = entry.valueType && entry.valueType !== 'text' ? ` [${entry.valueType}]` : '';
+    const value = entry.value !== null ? `: ${entry.value}${type}` : '';
+    const mark = entry.unsure ? '? ' : '';
+    return `${mark}${name}${value}${withOutcome ? ` (${entry.outcome})` : ''}`;
+  }
+
+  function entryTitle(entry: AppliedEntry): string {
+    const parts = [entry.unsure ? 'The model is not sure' : '', entry.reason ?? ''];
+    return parts.filter(Boolean).join('. ');
   }
 </script>
 
@@ -55,18 +91,65 @@
     <p class="endpoint">{endpoint.baseUrl} / {endpoint.model}</p>
     {#if tools}
       <details>
-        <summary>Tool definition</summary>
+        <summary>Tool definitions</summary>
         <pre>{pretty(tools)}</pre>
       </details>
     {/if}
   </section>
 {/if}
 
+{#if filesToReview > 0}
+  <section class="detail-section" aria-label="Files to review">
+    <h2>Files to review ({filesToReview})</h2>
+    <p class="dim">The model marked these tags and values as unsure. They are on the files now.</p>
+    {#if review.length < filesToReview}
+      <p class="dim">The list shows the first {review.length} files.</p>
+    {/if}
+    <ul class="review">
+      {#each review as file (file.fileId)}
+        {@const source = previewSource(file.fileId)}
+        <li>
+          <button
+            type="button"
+            class="review-file"
+            data-context="file"
+            data-file-id={file.fileId}
+            data-file-name={file.path}
+            onclick={() => navigate(`/files/${file.fileId}`)}
+            title="View file"
+          >
+            <span class="thumb small">
+              {#if source}<img src={source} alt="" />{/if}
+            </span>
+            <span class="review-path">{file.path}</span>
+          </button>
+          <span class="pills">
+            {#each file.entries as entry, j (j)}
+              <span class="outcome unsure" title={entryTitle(entry)}>
+                <Pill label={pillLabel(entry, false)} />
+              </span>
+            {/each}
+          </span>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
 {#if exchanges.length > 0}
   <section class="detail-section">
-    <h2>Requests (latest {exchanges.length})</h2>
+    <div class="section-head">
+      <h2>Requests (latest {exchanges.length})</h2>
+      <label class="filter">
+        <input type="checkbox" bind:checked={onlyUnsure} />
+        Show only unsure tags
+      </label>
+    </div>
+    {#if shownExchanges.length === 0}
+      <p class="dim">No request in the log has an unsure tag.</p>
+    {/if}
     <div class="exchanges">
-      {#each exchanges as exchange, i (i)}
+      {#each shownExchanges as exchange, i (i)}
         {@const source = previewSource(exchange.fileId)}
         <article class="exchange" aria-label={`Request for ${exchange.path}`}>
           <header>
@@ -81,9 +164,15 @@
           {#if exchange.applied.length > 0}
             <div class="pills">
               {#each exchange.applied as entry, j (j)}
-                <span class="outcome {entry.outcome}" title={entry.reason ?? ''}>
-                  <Pill label={pillLabel(entry)} />
-                </span>
+                {#if !onlyUnsure || entry.unsure}
+                  <span
+                    class="outcome {entry.outcome}"
+                    class:unsure={entry.unsure}
+                    title={entryTitle(entry)}
+                  >
+                    <Pill label={pillLabel(entry)} />
+                  </span>
+                {/if}
               {/each}
             </div>
           {/if}
@@ -199,8 +288,81 @@
     gap: 6px;
   }
 
+  .outcome {
+    display: inline-flex;
+    border-radius: 999px;
+  }
+
+  .outcome.unsure {
+    outline: 1px dashed $color-jobs-accent;
+    outline-offset: 1px;
+  }
+
   .outcome.invalid {
     opacity: 0.6;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+  }
+
+  .filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: $color-text-dim;
+    cursor: pointer;
+  }
+
+  .review {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: $space-2;
+      padding: 6px;
+      background: $color-panel-bg;
+      border-radius: 2px;
+    }
+  }
+
+  .review-file {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-width: 0;
+    padding: 0;
+    font-family: inherit;
+    font-size: 13px;
+    color: $color-text-strong;
+    text-align: left;
+    background: none;
+    border: 0;
+    cursor: pointer;
+
+    &:hover .review-path {
+      text-decoration: underline;
+    }
+  }
+
+  .review-path {
+    word-break: break-all;
+  }
+
+  .thumb.small {
+    width: 40px;
+    height: 40px;
   }
 
   .outcome.duplicate {

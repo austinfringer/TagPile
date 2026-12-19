@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LibrarySummary, TagGraph, TagGraphEdge, TagGraphNode } from '../lib/api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LibrarySummary, TagDetail, TagGraph, TagGraphEdge, TagGraphNode } from '../lib/api';
+import { navigate } from '../lib/router.svelte';
 import { clearTagStore } from '../lib/tagStore.svelte';
 import ManageTagsPage from './ManageTagsPage.svelte';
 
@@ -47,6 +48,34 @@ const GRAPH: TagGraph = {
   ],
 };
 
+/** The tag page data of a graph node: enough for the tag view in the center. */
+function detail(tagId: number): TagDetail {
+  const tag = GRAPH.tags.find((t) => t.tagId === tagId)!;
+  return {
+    tag: {
+      tag_id: tagId,
+      library_id: 3,
+      is_category: tag.isCategory ? 1 : 0,
+      file_count: tag.fileCount,
+      color: null,
+      wiki_text: `About ${tag.name}.`,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    },
+    aliases: [
+      {
+        alias_id: tagId * 10,
+        tag_id: tagId,
+        library_id: 3,
+        text: tag.name,
+        is_primary: 1,
+        is_shorthand: 0,
+      },
+    ],
+    instances: [],
+  } as unknown as TagDetail;
+}
+
 function stubFetch(options: { library?: LibrarySummary } = {}) {
   const calls: { url: string; method: string }[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -55,6 +84,10 @@ function stubFetch(options: { library?: LibrarySummary } = {}) {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === '/api/libraries') return json({ libraries: [options.library ?? PHOTOS] });
     if (url === '/api/libraries/3/tag-graph') return json(GRAPH);
+    const tagMatch = /^\/api\/libraries\/3\/tags\/(\d+)$/.exec(url);
+    if (tagMatch && init?.method === undefined) return json({ tag: detail(Number(tagMatch[1])) });
+    if (/^\/api\/libraries\/3\/tags\/\d+\/exemplars$/.test(url)) return json({ exemplars: [] });
+    if (url.startsWith('/api/libraries/3/tags?')) return json({ total: 0, tags: [] });
     if (url.startsWith('/api/libraries/3/tags/') && init?.method !== undefined) {
       return new Response(null, { status: 204 });
     }
@@ -67,35 +100,41 @@ const tree = () => screen.getByLabelText('Tag tree');
 const graphNode = (name: string) =>
   within(screen.getByLabelText('Tag graph')).getByRole('button', { name });
 
+const tagView = () => screen.getByRole('region', { name: 'Selected tag' });
+
 describe('ManageTagsPage', () => {
+  beforeEach(() => navigate('/tags'));
+
   afterEach(() => {
     cleanup();
     clearTagStore();
     vi.unstubAllGlobals();
   });
 
-  it('ranks the most used tags first, and shows the relationships in the graph', async () => {
+  it('opens on the full tree with the categories closed, and shows the graph', async () => {
     stubFetch();
     render(ManageTagsPage, { debounceMs: 0 });
+    expect(await screen.findByLabelText('Category')).toHaveValue('/');
+    await waitFor(() => expect(within(tree()).getByText('Character')).toBeInTheDocument());
+    expect(within(tree()).getByText('Pet')).toBeInTheDocument();
+    // The category Character and the plain tag Pet are both closed.
+    expect(within(tree()).queryByText('Mario')).not.toBeInTheDocument();
+    expect(graphNode('Mario')).toBeInTheDocument();
+    expect(graphNode('Overalls')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand Character' }));
+    expect(within(tree()).getAllByText('Mario')).toHaveLength(1);
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand Pet' }));
+    expect(within(tree()).getAllByText('Mario')).toHaveLength(2);
+  });
+
+  it('ranks the most used tags when the user clears the category', async () => {
+    stubFetch();
+    render(ManageTagsPage, { debounceMs: 0 });
+    await fireEvent.input(await screen.findByLabelText('Category'), { target: { value: '' } });
     await waitFor(() => expect(screen.getByText('Most used tags')).toBeInTheDocument());
     // The list is flat: Mario shows without its parents open.
     expect(within(tree()).getByText('Mario')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Expand / })).not.toBeInTheDocument();
-    expect(graphNode('Mario')).toBeInTheDocument();
-    expect(graphNode('Overalls')).toBeInTheDocument();
-  });
-
-  it('shows the root tags in the tree for "/", and expands a row to show its children', async () => {
-    stubFetch();
-    render(ManageTagsPage, { debounceMs: 0 });
-    await fireEvent.input(await screen.findByLabelText('Category'), { target: { value: '/' } });
-    await waitFor(() => expect(within(tree()).getByText('Character')).toBeInTheDocument());
-    expect(within(tree()).getByText('Pet')).toBeInTheDocument();
-    // The category Character is open by default; the plain tag Pet is closed.
-    expect(within(tree()).getAllByText('Mario')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Collapse Character' })).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Expand Pet' }));
-    expect(within(tree()).getAllByText('Mario')).toHaveLength(2);
   });
 
   it('filters the tree by name or alias and keeps the ancestors', async () => {
@@ -121,7 +160,11 @@ describe('ManageTagsPage', () => {
     expect(
       within(screen.getByRole('region', { name: 'Components' })).getByText('Overalls'),
     ).toBeInTheDocument();
-    expect(screen.getByText(/also: jumpman/)).toBeInTheDocument();
+
+    // The center shows the tag view of the selected tag, and the path names the tag.
+    expect(window.location.pathname).toBe('/tags/3');
+    expect(await within(tagView()).findByRole('heading', { name: 'Mario' })).toBeInTheDocument();
+    expect(await within(tagView()).findByText('About Mario.')).toBeInTheDocument();
 
     await fireEvent.click(within(parents).getByRole('button', { name: 'Remove parent Pet' }));
     await waitFor(() =>
@@ -143,7 +186,7 @@ describe('ManageTagsPage', () => {
     );
   });
 
-  it('draws the graph around a tag selected in the tree', async () => {
+  it('draws the small graph around a tag selected in the tree, and expands it', async () => {
     stubFetch();
     render(ManageTagsPage, { debounceMs: 0 });
     await waitFor(() => expect(within(tree()).getByText('Pet')).toBeInTheDocument());
@@ -153,8 +196,29 @@ describe('ManageTagsPage', () => {
     expect(
       within(screen.getByLabelText('Tag graph')).queryByRole('button', { name: 'Character' }),
     ).not.toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Show all tags' }));
-    expect(graphNode('Character')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Show full graph' }));
+    const modal = screen.getByRole('dialog', { name: 'Tag relationships graph' });
+    const modalGraph = () => within(within(modal).getByLabelText('Tag graph'));
+    expect(modalGraph().getByRole('button', { name: 'Pet' })).toBeInTheDocument();
+    expect(modalGraph().queryByRole('button', { name: 'Character' })).not.toBeInTheDocument();
+    await fireEvent.click(within(modal).getByRole('button', { name: 'Show all tags' }));
+    expect(modalGraph().getByRole('button', { name: 'Character' })).toBeInTheDocument();
+
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Tag relationships graph' })).toBeNull();
+  });
+
+  it('opens the tag in the path', async () => {
+    stubFetch();
+    navigate('/tags/5');
+    render(ManageTagsPage, { debounceMs: 0 });
+    const view = await screen.findByRole('region', { name: 'Selected tag' });
+    expect(await within(view).findByRole('heading', { name: 'Overalls' })).toBeInTheDocument();
+    expect(screen.getByText('Around')).toBeInTheDocument();
+
+    navigate('/tags');
+    await waitFor(() => expect(within(tagView()).getByText(/Select a tag/)).toBeInTheDocument());
   });
 
   it('hides the edit controls from a viewer', async () => {

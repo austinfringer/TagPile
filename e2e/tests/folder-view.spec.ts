@@ -40,6 +40,7 @@ test('an admin browses folders, uses the path bar, and runs an automation on a f
     .toBe('complete');
 
   await page.goto('/jobs');
+  await page.getByRole('tab', { name: /Automations/ }).click();
   await page.getByRole('button', { name: 'New automation' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Import folder sidecars');
   await page.getByLabel('Job type').selectOption({ label: 'JSON import' });
@@ -47,10 +48,11 @@ test('an admin browses folders, uses the path bar, and runs an automation on a f
   await page.getByLabel('No default').check();
   await page.getByLabel('JSON path 1', { exact: true }).fill('tags');
   await page.getByLabel('Direct mode for JSON path 1').check();
-  await page.getByLabel('Create if missing').check();
+  await page.getByLabel('Create if missing for JSON path 1').check();
   await page.getByLabel('Visible to').selectOption({ label: 'Admins' });
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page).toHaveURL(/\/automations\//);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByText('Import folder sidecars', { exact: true })).toBeVisible();
 
   // Toggle to folders and open the subfolder.
   await page.goto('/');

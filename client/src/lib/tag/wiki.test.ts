@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyWikiLinkCompletion,
   buildWikiTagLookup,
   findActiveWikiLink,
-  getTextareaCaretRect,
   parseWikiMarkdown,
   resolveWikiTagLink,
 } from './wiki';
@@ -147,8 +145,8 @@ describe('wiki helpers', () => {
     });
   });
 
-  describe('findActiveWikiLink and applyWikiLinkCompletion', () => {
-    it('detects active [[query at the cursor and replaces with [[tagId|alias]]', () => {
+  describe('findActiveWikiLink', () => {
+    it('detects active [[query at the cursor', () => {
       const text = 'See [[land for details';
       const cursor = 'See [[land'.length;
       const active = findActiveWikiLink(text, cursor);
@@ -157,13 +155,9 @@ describe('wiki helpers', () => {
         end: 10,
         query: 'land',
       });
-
-      const applied = applyWikiLinkCompletion(text, active!, 6, 'Landscape');
-      expect(applied.text).toBe('See [[6|Landscape]] for details');
-      expect(applied.cursor).toBe('See [[6|Landscape]]'.length);
     });
 
-    it('consumes trailing ]] when the brackets were already closed', () => {
+    it('includes trailing ]] when the brackets were already closed', () => {
       const text = 'See [[land]]';
       const cursor = 'See [[land'.length;
       const active = findActiveWikiLink(text, cursor);
@@ -172,50 +166,12 @@ describe('wiki helpers', () => {
         end: 12,
         query: 'land',
       });
-
-      const applied = applyWikiLinkCompletion(text, active!, 6, 'land');
-      expect(applied.text).toBe('See [[6|land]]');
     });
 
     it('returns null outside [[ or after ]] or after |', () => {
       expect(findActiveWikiLink('plain text', 5)).toBeNull();
       expect(findActiveWikiLink('[[6|Landscape]] after', 18)).toBeNull();
       expect(findActiveWikiLink('[[6|custom', 10)).toBeNull();
-    });
-  });
-
-  describe('getTextareaCaretRect', () => {
-    it('returns null when the textarea is not in the document', () => {
-      const textarea = document.createElement('textarea');
-      expect(getTextareaCaretRect(textarea, 0)).toBeNull();
-    });
-
-    it('measures a rendered textarea and removes its mirror afterwards', () => {
-      const textarea = document.createElement('textarea');
-      textarea.value = 'line one\nline two';
-      document.body.appendChild(textarea);
-      try {
-        const rect = getTextareaCaretRect(textarea, 10);
-        expect(rect).not.toBeNull();
-        expect(Number.isFinite(rect!.top)).toBe(true);
-        expect(Number.isFinite(rect!.left)).toBe(true);
-        expect(rect!.height).toBeGreaterThan(0);
-      } finally {
-        textarea.remove();
-      }
-      expect(document.body.querySelector('div[aria-hidden="true"]')).toBeNull();
-    });
-
-    it('clamps caret positions outside the text', () => {
-      const textarea = document.createElement('textarea');
-      textarea.value = 'abc';
-      document.body.appendChild(textarea);
-      try {
-        expect(getTextareaCaretRect(textarea, -5)).not.toBeNull();
-        expect(getTextareaCaretRect(textarea, 500)).not.toBeNull();
-      } finally {
-        textarea.remove();
-      }
     });
   });
 });

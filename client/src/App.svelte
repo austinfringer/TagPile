@@ -4,7 +4,6 @@
   import Toasts from './lib/Toasts.svelte';
   import Ribbon from './lib/Ribbon.svelte';
   import { currentPath } from './lib/router.svelte';
-  import AutomationPage from './pages/AutomationPage.svelte';
   import BrowsePage from './pages/BrowsePage.svelte';
   import FileDetailPage from './pages/FileDetailPage.svelte';
   import JobDetailPage from './pages/JobDetailPage.svelte';
@@ -12,17 +11,12 @@
   import LibrariesPage from './pages/LibrariesPage.svelte';
   import ManageTagsPage from './pages/ManageTagsPage.svelte';
   import SettingsPage from './pages/SettingsPage.svelte';
-  import TagDetailPage from './pages/TagDetailPage.svelte';
   import TagPage from './pages/TagPage.svelte';
   import UserManagementPage from './pages/UserManagementPage.svelte';
 
   const path = $derived(currentPath());
   const jobIdFromPath = (p: string): string | null => {
     const match = /^\/jobs\/([^/]+)$/.exec(p);
-    return match?.[1] ? decodeURIComponent(match[1]) : null;
-  };
-  const automationIdFromPath = (p: string): string | null => {
-    const match = /^\/automations\/([^/]+)$/.exec(p);
     return match?.[1] ? decodeURIComponent(match[1]) : null;
   };
   const tagIdFromPath = (p: string): string | null => {
@@ -40,12 +34,6 @@
   <div class="page">
     {#if path === '/jobs'}
       <JobsPage />
-    {:else if path === '/automations/new'}
-      <AutomationPage id={null} />
-    {:else if automationIdFromPath(path) !== null}
-      {#key automationIdFromPath(path)}
-        <AutomationPage id={automationIdFromPath(path)!} />
-      {/key}
     {:else if jobIdFromPath(path) !== null}
       {#key jobIdFromPath(path)}
         <JobDetailPage id={jobIdFromPath(path)!} />
@@ -54,12 +42,9 @@
       <LibrariesPage />
     {:else if path === '/tag'}
       <TagPage />
-    {:else if path === '/tags'}
+    {:else if path === '/tags' || tagIdFromPath(path) !== null}
+      <!-- One page for both paths: the selected tag comes from the path. -->
       <ManageTagsPage />
-    {:else if tagIdFromPath(path) !== null}
-      {#key tagIdFromPath(path)}
-        <TagDetailPage id={tagIdFromPath(path)!} />
-      {/key}
     {:else if fileIdFromPath(path) !== null}
       {#key fileIdFromPath(path)}
         <FileDetailPage id={fileIdFromPath(path)!} />

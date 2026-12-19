@@ -14,6 +14,11 @@ export interface TagGraphIndex {
   components: Map<number, number[]>;
   /** Tags that have the key tag as a component. */
   componentOf: Map<number, number[]>;
+  /** Tags linked from each tag by a plain relationship (not parent, not component),
+   *  such as a `[[link]]` in its wiki. */
+  related: Map<number, number[]>;
+  /** Back-links: tags that link to the key tag by a plain relationship. */
+  relatedFrom: Map<number, number[]>;
   /** Instances on each tag that hold values, or that are not structural. */
   others: Map<number, TagGraphEdge[]>;
   /** Edges keyed by `edgeKey(subjectTagId, tagId)`. */
@@ -41,6 +46,8 @@ export function buildIndex(graph: TagGraph | null): TagGraphIndex {
   const children = new Map<number, number[]>();
   const components = new Map<number, number[]>();
   const componentOf = new Map<number, number[]>();
+  const related = new Map<number, number[]>();
+  const relatedFrom = new Map<number, number[]>();
   const others = new Map<number, TagGraphEdge[]>();
   const edges = new Map<string, TagGraphEdge>();
   for (const edge of graph?.edges ?? []) {
@@ -55,10 +62,14 @@ export function buildIndex(graph: TagGraph | null): TagGraphIndex {
       push(components, subjectTagId, tagId);
       push(componentOf, tagId, subjectTagId);
     }
+    if (!edge.parent && !edge.component) {
+      push(related, subjectTagId, tagId);
+      push(relatedFrom, tagId, subjectTagId);
+    }
     if (edge.valueCount > 0 || (!edge.parent && !edge.component)) push(others, subjectTagId, edge);
   }
   const byOrder = (a: number, b: number) => (order.get(a) ?? 0) - (order.get(b) ?? 0);
-  for (const map of [children, components, componentOf]) {
+  for (const map of [children, components, componentOf, related, relatedFrom]) {
     for (const list of map.values()) list.sort(byOrder);
   }
   for (const [subject, list] of parents) {
@@ -66,7 +77,19 @@ export function buildIndex(graph: TagGraph | null): TagGraphIndex {
     list.sort((a, b) => primary(a) - primary(b) || byOrder(a, b));
   }
   const roots = [...nodes.keys()].filter((id) => !parents.has(id));
-  return { nodes, order, parents, children, components, componentOf, others, edges, roots };
+  return {
+    nodes,
+    order,
+    parents,
+    children,
+    components,
+    componentOf,
+    related,
+    relatedFrom,
+    others,
+    edges,
+    roots,
+  };
 }
 
 /** Tags reachable from `id` through `step`, up to `maxDepth` steps. `id` is not included. */
@@ -105,12 +128,14 @@ const sorted = (index: TagGraphIndex, ids: Iterable<number>) =>
   [...ids].sort((a, b) => (index.order.get(a) ?? 0) - (index.order.get(b) ?? 0));
 
 /** The tags drawn around a focus tag: all its ancestors, its descendants down to
- *  `depth` levels, and optionally its components and the tags it is a component of. */
+ *  `depth` levels, optionally its components and the tags it is a component of, and
+ *  optionally the tags it links to and the tags that link to it. */
 export function neighborhood(
   index: TagGraphIndex,
   focusId: number,
   depth: number,
   withComponents: boolean,
+  withRelated = true,
 ): number[] {
   const ids = new Set<number>([focusId]);
   for (const id of ancestorsOf(index, focusId)) ids.add(id);
@@ -118,6 +143,10 @@ export function neighborhood(
   if (withComponents) {
     for (const id of index.components.get(focusId) ?? []) ids.add(id);
     for (const id of index.componentOf.get(focusId) ?? []) ids.add(id);
+  }
+  if (withRelated) {
+    for (const id of index.related.get(focusId) ?? []) ids.add(id);
+    for (const id of index.relatedFrom.get(focusId) ?? []) ids.add(id);
   }
   return sorted(index, ids);
 }
@@ -128,6 +157,7 @@ export function overview(
   index: TagGraphIndex,
   cap: number,
   withComponents: boolean,
+  withRelated = true,
 ): { ids: number[]; hidden: number } {
   const ids = new Set<number>();
   let frontier = index.roots.filter((id) => index.children.has(id));
@@ -149,25 +179,37 @@ export function overview(
       }
     }
   }
+  if (withRelated) {
+    for (const [from, targets] of index.related) {
+      for (const id of [from, ...targets]) {
+        if (ids.size >= cap) break;
+        ids.add(id);
+      }
+    }
+  }
   return { ids: sorted(index, ids), hidden: index.nodes.size - ids.size };
 }
 
 export interface ViewEdge {
-  /** Parent edge: the parent. Component edge: the owner. */
+  /** Parent edge: the parent. Component edge: the owner. Related edge: the tag that links. */
   from: number;
-  /** Parent edge: the child. Component edge: the component. */
+  /** Parent edge: the child. Component edge: the component. Related edge: the linked tag. */
   to: number;
-  kind: 'parent' | 'component';
+  kind: 'parent' | 'component' | 'related';
   primary: boolean;
+  /** Related edge: the two tags link to each other. The edge then has no direction. */
+  mutual?: boolean;
 }
 
 /** The edges between the tags in `ids`. `rank` holds the edges that set the columns of
- *  the layout: all parent edges, and a component edge only when one of its ends has no
- *  parent edge in the view. */
+ *  the layout: all parent edges, and a component or related edge only when one of its
+ *  ends has no parent edge in the view. Two tags that link to each other get one related
+ *  edge with `mutual` set. */
 export function viewEdges(
   index: TagGraphIndex,
   ids: readonly number[],
   withComponents: boolean,
+  withRelated = true,
 ): { edges: ViewEdge[]; rank: { from: number; to: number }[] } {
   const inView = new Set(ids);
   const edges: ViewEdge[] = [];
@@ -187,6 +229,18 @@ export function viewEdges(
         if (!inView.has(part)) continue;
         edges.push({ from: id, to: part, kind: 'component', primary: false });
         if (!inHierarchy.has(id) || !inHierarchy.has(part)) rank.push({ from: id, to: part });
+      }
+    }
+  }
+  if (withRelated) {
+    for (const id of ids) {
+      for (const target of index.related.get(id) ?? []) {
+        if (!inView.has(target)) continue;
+        const mutual = (index.related.get(target) ?? []).includes(id);
+        // Draw a mutual pair one time, from the tag that comes first.
+        if (mutual && (index.order.get(target) ?? 0) < (index.order.get(id) ?? 0)) continue;
+        edges.push({ from: id, to: target, kind: 'related', primary: false, mutual });
+        if (!inHierarchy.has(id) || !inHierarchy.has(target)) rank.push({ from: id, to: target });
       }
     }
   }

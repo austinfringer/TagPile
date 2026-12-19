@@ -129,7 +129,7 @@ describe('job routes', () => {
       expect(jobManager.getJobs()).toEqual([]);
     });
 
-    it('refuses a non-admin editor who starts auto-tag directly', async () => {
+    it('refuses a non-admin editor who starts single-turn-llm directly', async () => {
       const libraryId = libOps.createLibrary(db, 'tagging', '/data/tagging');
       const { cookie: editorCookie, user: editor } = await loginTestUser(app, db, {
         username: 'editor',
@@ -140,15 +140,15 @@ describe('job routes', () => {
       const res = await request(app)
         .post('/api/jobs')
         .set('Cookie', editorCookie)
-        .send({ jobType: 'auto-tag', options: { libraryId } });
+        .send({ jobType: 'single-turn-llm', options: { libraryId } });
       expect(res.status).toBe(403);
     });
 
-    it('lets an admin pass the auto-tag permission check', async () => {
+    it('lets an admin pass the single-turn-llm permission check', async () => {
       const res = await request(app)
         .post('/api/jobs')
         .set('Cookie', cookie)
-        .send({ jobType: 'auto-tag', options: {} });
+        .send({ jobType: 'single-turn-llm', options: {} });
       expect(res.status).toBe(400);
     });
 
@@ -379,6 +379,14 @@ describe('job routes', () => {
         .set('Cookie', bobCookie)
         .send({ jobType: 'json-import', options: { libraryId, createIfMissing: true } });
       expect(res.status).toBe(403);
+      const perPath = await request(app)
+        .post('/api/jobs')
+        .set('Cookie', bobCookie)
+        .send({
+          jobType: 'json-import',
+          options: { libraryId, paths: [{ path: 'a', direct: true, createIfMissing: true }] },
+        });
+      expect(perPath.status).toBe(403);
     });
 
     it('lets an editor start json-import', async () => {

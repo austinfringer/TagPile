@@ -1,10 +1,11 @@
 import { describeSelection, selectionIgnoreCount } from '../present';
 import { registerJobType, type JobTypeContext } from '../registry';
-import AutoTagOptions from './AutoTagOptions.svelte';
-import AutoTagDetails from './AutoTagDetails.svelte';
+import SingleTurnLlmOptions from './SingleTurnLlmOptions.svelte';
+import SingleTurnLlmDetails from './SingleTurnLlmDetails.svelte';
 
-interface AutoTagJobOptions {
+interface SingleTurnJobOptions {
   libraryId?: unknown;
+  tools?: unknown;
   tags?: unknown;
   maxImageSize?: unknown;
 }
@@ -14,7 +15,8 @@ const COUNTERS: { key: string; label: string }[] = [
   { key: 'filesTagged', label: 'Files tagged' },
   { key: 'tagsApplied', label: 'Tags applied' },
   { key: 'valuesApplied', label: 'Values applied' },
-  { key: 'duplicateValuesSkipped', label: 'Duplicate values skipped' },
+  { key: 'unsureApplications', label: 'Unsure applications' },
+  { key: 'filesToReview', label: 'Files to review' },
   { key: 'invalidToolCalls', label: 'Invalid tool calls' },
   { key: 'requestErrors', label: 'Request errors' },
   { key: 'skippedNotImage', label: 'Not images' },
@@ -25,13 +27,21 @@ const COUNTERS: { key: string; label: string }[] = [
   { key: 'completionTokens', label: 'Completion tokens' },
 ];
 
-function libraryName(ctx: JobTypeContext, options: AutoTagJobOptions): string {
+function libraryName(ctx: JobTypeContext, options: SingleTurnJobOptions): string {
   const libraryId = typeof options.libraryId === 'number' ? options.libraryId : null;
   return ctx.libraries.find((lib) => lib.library_id === libraryId)?.name ?? 'Unknown library';
 }
 
-function tagNames(options: AutoTagJobOptions): string {
+function toolNames(options: SingleTurnJobOptions): string {
+  //A saved auto-tag job has no tool list; the server gives it add_tag.
+  if (options.tools === undefined) return 'add_tag';
+  if (!Array.isArray(options.tools)) return 'Unknown tools';
+  return options.tools.length > 0 ? options.tools.map(String).join(', ') : 'None';
+}
+
+function tagNames(options: SingleTurnJobOptions): string {
   if (!Array.isArray(options.tags)) return 'Unknown tags';
+  if (options.tags.length === 0) return 'None';
   return options.tags
     .map((tag: { tagName?: unknown; tagId?: unknown }) =>
       typeof tag?.tagName === 'string' ? tag.tagName : `#${String(tag?.tagId)}`,
@@ -39,13 +49,17 @@ function tagNames(options: AutoTagJobOptions): string {
     .join(', ');
 }
 
-registerJobType('auto-tag', {
-  label: 'Auto-tag',
+registerJobType('single-turn-llm', {
+  label: 'Single turn LLM',
   selection: { directories: true, files: true },
   minimumVisibility: () => 'editors',
   describe(ctx) {
-    const options = (ctx.options ?? {}) as AutoTagJobOptions;
-    const parts = [`Library: ${libraryName(ctx, options)}`, `Tags: ${tagNames(options)}`];
+    const options = (ctx.options ?? {}) as SingleTurnJobOptions;
+    const parts = [
+      `Library: ${libraryName(ctx, options)}`,
+      `Tools: ${toolNames(options)}`,
+      `Tags: ${tagNames(options)}`,
+    ];
     const selection = describeSelection(options);
     if (selection) parts.push(selection);
     const ignored = selectionIgnoreCount(options);
@@ -58,6 +72,6 @@ registerJobType('auto-tag', {
       value: typeof ctx.statusData?.[key] === 'number' ? (ctx.statusData[key] as number) : 0,
     }));
   },
-  Options: AutoTagOptions,
-  Details: AutoTagDetails,
+  Options: SingleTurnLlmOptions,
+  Details: SingleTurnLlmDetails,
 });

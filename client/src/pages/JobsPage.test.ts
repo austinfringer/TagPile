@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationSummary, JobSummary, LibrarySummary } from '../lib/api';
-import { currentPath, navigate } from '../lib/router.svelte';
+import { currentPath, navigate, queryParam } from '../lib/router.svelte';
 import JobsPage from './JobsPage.svelte';
 
 const PHOTOS: LibrarySummary = {
@@ -64,6 +64,11 @@ function stubFetch(
     if (url.startsWith('/api/automations/') && init?.method === 'POST') {
       return new Response(JSON.stringify({ id: 'new-job' }), { status: 201 });
     }
+    if (url.startsWith('/api/automations/') && init?.method === 'DELETE') {
+      return new Response(null, { status: 204 });
+    }
+    if (url === '/api/automations/a1')
+      return new Response(JSON.stringify({ automation: automations[0] }), { status: 200 });
     if (url === '/api/auth/me')
       return new Response(JSON.stringify({ user: { id: 'u1', username: 'admin', isAdmin } }), {
         status: 200,
@@ -89,7 +94,11 @@ describe('JobsPage', () => {
     stubFetch([job({ id: 'a' }), job({ id: 'b', status: 'complete', statusData: null })]);
     render(JobsPage, { pollMs: 60_000 });
 
-    expect(screen.getByRole('heading', { name: 'Queued jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jobs' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Queued jobs/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await waitFor(() => expect(screen.getByText('1 running')).toBeInTheDocument());
     expect(screen.getByText('1 completed')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Library scan' })).toHaveLength(2);
@@ -144,30 +153,56 @@ describe('JobsPage', () => {
     expect(currentPath()).toBe('/jobs/abc');
   });
 
-  it('shows New automation to an admin and navigates on click', async () => {
+  it('switches tabs and keeps the tab in the query string', async () => {
+    stubFetch([job({})], { automations: [automation({})] });
+    render(JobsPage, { pollMs: 60_000 });
+
+    await waitFor(() => expect(screen.getByText('1,284')).toBeInTheDocument());
+    expect(screen.queryByText('Nightly scan')).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('tab', { name: /Automations/ }));
+
+    expect(queryParam('tab')).toBe('automations');
+    expect(await screen.findByText('Nightly scan')).toBeInTheDocument();
+    expect(screen.queryByText('1,284')).not.toBeInTheDocument();
+  });
+
+  it('opens the New automation dialog for an admin on the Automations tab', async () => {
     stubFetch([], { isAdmin: true });
+    navigate('/jobs?tab=automations');
     render(JobsPage, { pollMs: 60_000 });
 
     await fireEvent.click(await screen.findByRole('button', { name: 'New automation' }));
-    expect(currentPath()).toBe('/automations/new');
+
+    expect(screen.getByRole('dialog', { name: 'New automation' })).toBeInTheDocument();
+    expect(currentPath()).toBe('/jobs');
   });
 
-  it('hides New automation from a user who is not an admin', async () => {
+  it('hides New automation, Edit, and Delete from a user who is not an admin', async () => {
+    stubFetch([], { isAdmin: false, automations: [automation({ canEdit: false })] });
+    navigate('/jobs?tab=automations');
+    render(JobsPage, { pollMs: 60_000 });
+
+    await screen.findByText('Nightly scan');
+    expect(screen.queryByRole('button', { name: 'New automation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('tells a user who is not an admin when no automations are shared', async () => {
     stubFetch([], { isAdmin: false });
+    navigate('/jobs?tab=automations');
     render(JobsPage, { pollMs: 60_000 });
 
     await screen.findByText('No automations are shared with you.');
-    expect(screen.queryByRole('button', { name: 'New automation' })).not.toBeInTheDocument();
   });
 
   it('lists automations and runs one', async () => {
     const calls = stubFetch([], { automations: [automation({})] });
+    navigate('/jobs?tab=automations');
     render(JobsPage, { pollMs: 60_000 });
 
-    expect(await screen.findByRole('link', { name: 'Nightly scan' })).toHaveAttribute(
-      'href',
-      '/automations/a1',
-    );
+    expect(await screen.findByText('Nightly scan')).toBeInTheDocument();
     expect(screen.getByText(/Library scan · Photos · Admins/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
@@ -178,8 +213,43 @@ describe('JobsPage', () => {
     );
   });
 
+  it('opens the dialog with the automation on Edit', async () => {
+    stubFetch([], { isAdmin: true, automations: [automation({})] });
+    navigate('/jobs?tab=automations');
+    render(JobsPage, { pollMs: 60_000 });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Edit Nightly scan' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Nightly scan'),
+    );
+  });
+
+  it('deletes an automation after confirmation', async () => {
+    const calls = stubFetch([], { isAdmin: true, automations: [automation({})] });
+    navigate('/jobs?tab=automations');
+    render(JobsPage, { pollMs: 60_000 });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const digits = screen.getByText(/^\d{5}$/).textContent ?? '';
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Confirmation digits' }), {
+      target: { value: digits },
+    });
+    const modal = screen.getByRole('dialog');
+    await fireEvent.click(modal.querySelector('button') as HTMLButtonElement);
+
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.url === '/api/automations/a1' && c.init?.method === 'DELETE'),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('disables Run for an automation with no default selection', async () => {
     stubFetch([], { automations: [automation({ selection: null })] });
+    navigate('/jobs?tab=automations');
     render(JobsPage, { pollMs: 60_000 });
 
     expect(await screen.findByRole('button', { name: 'Run' })).toBeDisabled();
