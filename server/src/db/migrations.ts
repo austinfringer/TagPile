@@ -387,4 +387,47 @@ export const migrations: Migration[] = [
       UPDATE jobs SET type = 'llm' WHERE type IN ('auto-tag', 'single-turn-llm');
     `,
   },
+  {
+    name: '0008_similar_images',
+    sql: `
+      -- The perceptual hash (64 bits) of an image file. It is stored as two 32-bit halves,
+      -- because better-sqlite3 loses precision for integers above 2^53.
+      CREATE TABLE image_fingerprints (
+        file_id INTEGER PRIMARY KEY REFERENCES files (file_id) ON DELETE CASCADE,
+        algo INTEGER NOT NULL,
+        phash_hi INTEGER NOT NULL,
+        phash_lo INTEGER NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL
+      );
+
+      -- One row for each member of a group. A file with no row is its own primary.
+      -- primary_file_id has no ON DELETE cascade on purpose: deleteOrphanFiles must promote
+      -- a member to primary before the primary file is deleted.
+      CREATE TABLE file_merges (
+        library_id INTEGER NOT NULL REFERENCES libraries (library_id) ON DELETE CASCADE,
+        file_id INTEGER NOT NULL REFERENCES files (file_id) ON DELETE CASCADE,
+        primary_file_id INTEGER NOT NULL REFERENCES files (file_id),
+        distance INTEGER,
+        merged_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+        merged_at TEXT NOT NULL,
+        PRIMARY KEY (library_id, file_id)
+      );
+      CREATE INDEX idx_file_merges_primary ON file_merges (library_id, primary_file_id);
+
+      -- A pair of files that may be similar. The CHECK makes file_a the lower id, so each
+      -- pair has one row.
+      CREATE TABLE similar_candidates (
+        library_id INTEGER NOT NULL REFERENCES libraries (library_id) ON DELETE CASCADE,
+        file_a INTEGER NOT NULL REFERENCES files (file_id) ON DELETE CASCADE,
+        file_b INTEGER NOT NULL REFERENCES files (file_id) ON DELETE CASCADE,
+        distance INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'rejected')),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (library_id, file_a, file_b),
+        CHECK (file_a < file_b)
+      );
+      CREATE INDEX idx_similar_candidates_b ON similar_candidates (library_id, file_b);
+    `,
+  },
 ];

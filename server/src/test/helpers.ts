@@ -5,12 +5,21 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../config.ts';
 import { openDatabase, runMigrations, type Db } from '../db/index.ts';
 import { createUser, getUserByUsername } from '../db/auth_operations.ts';
+import { migrations } from '../db/migrations.ts';
 import { createServices, type AppServices } from '../services/index.ts';
 
 export function createTestDb(): Db {
   const db = openDatabase(':memory:');
   runMigrations(db);
   return db;
+}
+
+/** The names of the migrations from `first` to the last one, for upgrade tests. A test that
+ *  lists them by hand breaks each time a migration is added. */
+export function namesFrom(first: string): string[] {
+  const start = migrations.findIndex((m) => m.name === first);
+  if (start < 0) throw new Error(`Unknown migration ${first}`);
+  return migrations.slice(start).map((m) => m.name);
 }
 
 export function createTestApp(

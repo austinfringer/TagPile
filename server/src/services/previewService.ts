@@ -14,10 +14,21 @@
 
 import type Database from 'better-sqlite3';
 import { ImagePreviews } from './previews/image.ts';
-import type { GetSource, PreviewAsset, PreviewGenerator } from './previews/types.ts';
+import type {
+  FingerprintPixels,
+  GetSource,
+  PreviewAsset,
+  PreviewGenerator,
+  PreviewSource,
+} from './previews/types.ts';
 import { VideoPreviews } from './previews/video.ts';
 
-export type { GetSource, PreviewGenerator, PreviewSource } from './previews/types.ts';
+export type {
+  FingerprintPixels,
+  GetSource,
+  PreviewGenerator,
+  PreviewSource,
+} from './previews/types.ts';
 
 /** An asset without its bytes: what the client needs to know before it asks for it. */
 export type PreviewAssetInfo = { name: string; mime: string; info: Record<string, unknown> };
@@ -121,6 +132,18 @@ export class PreviewService {
   /** Lowercase extensions that some generator accepts: the files that can have a preview. */
   get extensions(): string[] {
     return [...this.generators.keys()];
+  }
+
+  /** True when a generator for this extension can give fingerprint pixels. */
+  canFingerprint(extension: string | null): boolean {
+    if (!extension) return false;
+    return typeof this.generators.get(extension.toLowerCase())?.fingerprintPixels === 'function';
+  }
+
+  /** The fingerprint pixels of a file, or null when no generator supports its extension. */
+  async fingerprintPixels(source: PreviewSource): Promise<FingerprintPixels | null> {
+    const generator = this.generators.get(source.extension.toLowerCase());
+    return generator?.fingerprintPixels ? generator.fingerprintPixels(source) : null;
   }
 
   private createTables() {

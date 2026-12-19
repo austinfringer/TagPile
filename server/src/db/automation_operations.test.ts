@@ -14,7 +14,7 @@ import { openDatabase, runMigrations, type Db } from './index.ts';
 import { createJobRecord, getJobRecord } from './job_operations.ts';
 import { createLibrary, deleteLibrary, getRoleByName } from './library_operations.ts';
 import { migrations } from './migrations.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, namesFrom } from '../test/helpers.ts';
 import type { AutomationVisibility } from './types.ts';
 
 describe('automation_operations', () => {
@@ -253,7 +253,7 @@ describe('0007_llm_job_type migration', () => {
       insertJob.run('j2', 'single-turn-llm', now, now);
       insertJob.run('j3', 'json-import', now, now);
 
-      expect(runMigrations(db)).toEqual(['0007_llm_job_type']);
+      expect(runMigrations(db)).toEqual(namesFrom('0007_llm_job_type'));
       expect(db.prepare('SELECT id, job_type FROM automations ORDER BY id').all()).toEqual([
         { id: 'a1', job_type: 'llm' },
         { id: 'a2', job_type: 'llm' },

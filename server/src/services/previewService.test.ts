@@ -434,3 +434,32 @@ describe('generators', () => {
     expect(readRows(db)).toEqual([]);
   });
 });
+
+describe('PreviewService fingerprint pixels', () => {
+  const pixels = { pixels: new Uint8Array(1024), width: 3, height: 4 };
+  const withMethod: PreviewGenerator = {
+    kind: 'a',
+    extensions: ['aaa'],
+    generate: async () => null,
+    fingerprintPixels: async () => pixels,
+  };
+  const without: PreviewGenerator = { kind: 'b', extensions: ['bbb'], generate: async () => null };
+  const service = new PreviewService(new Database(':memory:'), {
+    generators: [withMethod, without],
+  });
+
+  it('reports support by extension, ignoring case', () => {
+    expect(service.canFingerprint('AAA')).toBe(true);
+    expect(service.canFingerprint('bbb')).toBe(false);
+    expect(service.canFingerprint('zzz')).toBe(false);
+    expect(service.canFingerprint(null)).toBe(false);
+    expect(new PreviewService(new Database(':memory:')).canFingerprint('mp4')).toBe(false);
+    expect(new PreviewService(new Database(':memory:')).canFingerprint('PNG')).toBe(true);
+  });
+
+  it('dispatches to the generator and gives null otherwise', async () => {
+    expect(await service.fingerprintPixels({ path: 'x', extension: 'AAA', size: 1 })).toBe(pixels);
+    expect(await service.fingerprintPixels({ path: 'x', extension: 'bbb', size: 1 })).toBeNull();
+    expect(await service.fingerprintPixels({ path: 'x', extension: 'zzz', size: 1 })).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, namesFrom } from '../test/helpers.ts';
 import * as fileOps from './file_operations.ts';
 import {
   childDirectoryNames,
@@ -463,13 +463,7 @@ describe('0003_folder_previews migration', () => {
          VALUES (1, 1, 'a/x.png', 0, 'png')`,
       ).run();
 
-      expect(runMigrations(db)).toEqual([
-        '0003_folder_previews',
-        '0004_location_indexes',
-        '0005_inherited_tag_colors',
-        '0006_tag_exemplars',
-        '0007_llm_job_type',
-      ]);
+      expect(runMigrations(db)).toEqual(namesFrom('0003_folder_previews'));
       expect(listFolder(db, 1, 'a', { previewExtensions }, '/').entries).toMatchObject([
         { kind: 'file', path: 'a/x.png' },
       ]);

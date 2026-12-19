@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations, type Db } from './index.ts';
 import { migrations } from './migrations.ts';
-import { createTestDb, createTestUser } from '../test/helpers.ts';
+import { createTestDb, createTestUser, namesFrom } from '../test/helpers.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
 import * as fileOps from './file_operations.ts';
 import * as libOps from './library_operations.ts';
@@ -50,7 +50,7 @@ describe('0006_tag_exemplars migration', () => {
   afterEach(() => db.close());
 
   it('upgrades a database that has data and accepts a row', () => {
-    expect(runMigrations(db)).toEqual(['0006_tag_exemplars', '0007_llm_job_type']);
+    expect(runMigrations(db)).toEqual(namesFrom('0006_tag_exemplars'));
     insertExemplar();
     expect(db.prepare('SELECT COUNT(*) AS n FROM tag_exemplars').get()).toEqual({ n: 1 });
   });

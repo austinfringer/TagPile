@@ -18,6 +18,9 @@ export type GeneratedPreview = {
   assets?: Record<string, PreviewAsset>;
 };
 
+/** Grayscale pixels for the perceptual hash, and the oriented size of the image. */
+export type FingerprintPixels = { pixels: Uint8Array; width: number; height: number };
+
 export interface PreviewGenerator {
   /** The name of the media kind, sent to the client (`image`, `video`). */
   readonly kind: string;
@@ -26,4 +29,7 @@ export interface PreviewGenerator {
   /** Makes the preview, or returns null when the file has none. A null result is cached; a
    *  thrown error is not. */
   generate(source: PreviewSource): Promise<GeneratedPreview | null>;
+  /** 32×32 grayscale pixels (row-major) of the oriented image, and its oriented size, for the
+   *  perceptual hash. Null when the file has none. Leave it out when the kind has no hash. */
+  fingerprintPixels?(source: PreviewSource): Promise<FingerprintPixels | null>;
 }

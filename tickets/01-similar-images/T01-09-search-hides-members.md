@@ -26,8 +26,9 @@ Make search show each group one time (as its primary), and make location metadat
 2. When `merged` is true, compile each location metadata term to `files.file_id IN (SELECT COALESCE(m.primary_file_id, l.file_id) FROM locations l LEFT JOIN file_merges m ON m.library_id = l.library_id AND m.file_id = l.file_id WHERE l.library_id = ? AND <predicate on l>)`. When false, keep the current SQL unchanged.
 3. In `search`, when the library has merges, add `files.file_id NOT IN (SELECT file_id FROM file_merges WHERE library_id = ?)` to the `WHERE`, and do not use the no-term count shortcut (or subtract the member count from it).
 4. `sort:` terms on `created_at` and `modified_at` read the primary's locations only. Leave a comment that says so.
-5. In `tagCountsForFiles`, map the ids with `resolvePrimaries` and remove duplicates first.
-6. In the folder view, a member location must still pass the `q` filter when its group matches. Check how `folder_operations.ts` applies `compiled.where` to the file of each location, and make it test the primary (for example `COALESCE(m.primary_file_id, l.file_id)` with the same LEFT JOIN) when the library has merges.
+5. `tagCountsForQuery` has a no-term path that reads `SELECT file_id FROM locations WHERE library_id = ?`. Check that a member there cannot change a count or a total (members hold no tags, but check any total it returns), and filter members out when the library has merges if it can.
+6. In `tagCountsForFiles`, map the ids with `resolvePrimaries` and remove duplicates first.
+7. In the folder view, a member location must still pass the `q` filter when its group matches. Check how `folder_operations.ts` applies `compiled.where` to the file of each location, and make it test the primary (for example `COALESCE(m.primary_file_id, l.file_id)` with the same LEFT JOIN) when the library has merges.
 
 ## Acceptance criteria
 

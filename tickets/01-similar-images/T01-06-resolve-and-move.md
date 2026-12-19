@@ -47,7 +47,7 @@ Add the base functions of file groups: find the primary of a file, and move or c
    ): void;
    ```
 
-2. `resolvePrimaries` reads in chunks of 500 ids (`inClause` from `server/src/db/library_operations.ts`).
+2. `resolvePrimaries` reads in chunks of 500 ids. `inClause` in `server/src/db/library_operations.ts` is not exported: export it and reuse it.
 3. `libraryHasMerges`: `SELECT 1 FROM file_merges WHERE library_id = ? LIMIT 1`.
 4. `copyLibraryFileData(from, to)` in one transaction:
    1. For each instance on `from` of a tag of the library: `INSERT OR IGNORE` it on `to`; when a row was added, add 1 to `tags.file_count`.

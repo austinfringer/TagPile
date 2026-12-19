@@ -21,7 +21,7 @@ Make the jobs that walk the database (LLM, decision, json-import) work on each g
 3. Compute `libraryHasMerges` one time in the constructor. When it is false, skip the lookups.
 4. The `seen` set holds `fileId` (the primary), so a group comes one time. With `eachLocation`, keep the current behavior (every location), with `fileId` resolved.
 5. The selected file ids (`selection.fileIds`) also resolve.
-6. Check each user. They need no change other than the type, because they tag `entry.fileId`. Add a comment in `llm.ts` and `decision.ts` that the image comes from the primary.
+6. Check each user. They need no change other than the type, because they tag `entry.fileId`. Add a comment in `llm.ts` and `decision.ts` that the image comes from the file at `entry.path` (which can be a member), and the tags go to `entry.fileId` (the primary).
 
 ## Acceptance criteria
 
