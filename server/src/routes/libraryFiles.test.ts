@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, loginTestUser } from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
+import { setExemplar } from '../db/exemplar_operations.ts';
 import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
 
 describe('library file routes', () => {
@@ -159,7 +160,12 @@ describe('library file routes', () => {
         hash: 'hash-c.txt',
       });
       expect(res.body.locations).toEqual([expect.objectContaining({ path: 'c.txt' })]);
-      expect(res.body.instances).toContainEqual({ tagId: t, name: `tag${seq}`, values: [] });
+      expect(res.body.instances).toContainEqual({
+        tagId: t,
+        name: `tag${seq}`,
+        values: [],
+        exemplar: null,
+      });
       expect(res.body.tags[t]).toMatchObject({ tagId: t, name: `tag${seq}` });
     });
 
@@ -168,6 +174,47 @@ describe('library file routes', () => {
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ error: 'File not found' });
       await get('/files/abc').expect(404);
+    });
+  });
+
+  describe('exemplar state on instances', () => {
+    it('adds exemplar to each instance of GET /files/:fileId', async () => {
+      const t1 = tag();
+      const t2 = tag();
+      const t3 = tag(); //exemplar only, not on the file
+      tagOps.tagFile(db, files[2]!, t1, libA);
+      tagOps.tagFile(db, files[2]!, t2, libA);
+      const userId = (db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string }).id;
+      setExemplar(db, t1, files[2]!, libA, { polarity: 'positive' }, userId);
+      setExemplar(db, t3, files[2]!, libA, { polarity: 'positive' }, userId);
+      const res = await get(`/files/${files[2]}`);
+      const byTag = new Map(
+        (res.body.instances as { tagId: number; exemplar: string | null }[]).map((i) => [
+          i.tagId,
+          i.exemplar,
+        ]),
+      );
+      expect(byTag.get(t1)).toBe('positive');
+      expect(byTag.get(t2)).toBeNull();
+      expect(byTag.has(t3)).toBe(false);
+    });
+
+    it('adds exemplar to each instance of POST /files/query', async () => {
+      const t = tag();
+      tagOps.tagFile(db, files[0]!, t, libA);
+      tagOps.tagFile(db, files[1]!, t, libA);
+      const userId = (db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string }).id;
+      setExemplar(db, t, files[1]!, libA, { polarity: 'negative' }, userId);
+      const res = await send('post', '/files/query', {
+        ids: [files[0], files[1]],
+        include: ['instances'],
+      });
+      const stateOf = (i: number) =>
+        (res.body.files[i].instances as { tagId: number; exemplar: string | null }[]).find(
+          (x) => x.tagId === t,
+        )?.exemplar;
+      expect(stateOf(0)).toBeNull();
+      expect(stateOf(1)).toBe('negative');
     });
   });
 

@@ -8,7 +8,14 @@
   import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
   import FolderPreview from '../folders/FolderPreview.svelte';
   import Button from '../Button.svelte';
-  import type { FileSummary, FileValue, FolderInfo, QueriedFile, TagSummary } from '../api';
+  import type {
+    ExemplarPolarity,
+    FileSummary,
+    FileValue,
+    FolderInfo,
+    QueriedFile,
+    TagSummary,
+  } from '../api';
 
   let {
     detail,
@@ -49,6 +56,7 @@
     name: string;
     color: string | null;
     values: FileValue[];
+    exemplar: ExemplarPolarity | null;
   }
 
   /** Instances of the active file grouped by their tag's category, in library-vocabulary
@@ -77,6 +85,7 @@
         name: instName,
         color: info?.color ?? null,
         values: inst.values,
+        exemplar: inst.exemplar ?? null,
       };
       (inst.values.length > 0 ? bucket.valued : bucket.plain).push(view);
       byCategory.set(key, bucket);
@@ -228,8 +237,13 @@
                 data-tag-id={inst.tagId}
                 data-tag-name={inst.name}
                 data-attached-file={detail.fileId}
+                data-exemplar={inst.exemplar ?? undefined}
               >
-                <span class="tag-value-name">{inst.name}</span>
+                <span class="tag-value-name">
+                  {inst.name}{#if inst.exemplar}<span class="exemplar-badge" aria-hidden="true">
+                      {inst.exemplar === 'positive' ? '★' : '⊘'}
+                    </span>{/if}
+                </span>
                 <span class="tag-value-values">
                   {#each textValuesOf(inst.values) as value (value.valueId)}
                     <p>{fileValueText(value)}</p>
@@ -258,6 +272,7 @@
                     color={inst.color}
                     tagId={inst.tagId}
                     attachedFileId={detail.fileId}
+                    exemplar={inst.exemplar}
                   />
                 {/each}
               </div>
@@ -402,6 +417,12 @@
     margin-bottom: 5px;
     border: 1px solid transparent;
     border-radius: 2px;
+  }
+
+  .exemplar-badge {
+    margin-left: 3px;
+    font-size: 10px;
+    line-height: 1;
   }
 
   .tag-value-name {

@@ -52,6 +52,8 @@ describe('ContextMenu', () => {
       'Add Value',
       'Edit Relationship',
       'Delete Relationship',
+      'Make exemplar',
+      'Make non-example',
       'Edit Tag',
       'View Tag',
       'Copy',
@@ -82,12 +84,26 @@ describe('ContextMenu', () => {
     });
   });
 
+  it('opens the exemplar modal from the chip menu', async () => {
+    setActiveLibraryId(3);
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(JSON.stringify({ exemplars: [] }), { status: 200 }),
+    );
+    const host = renderWithTarget(
+      '<span data-context="tag" data-tag-id="5" data-tag-name="sunset" data-attached-file="9">sunset</span>',
+    );
+    await fireEvent.contextMenu(host.firstElementChild!);
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Make exemplar' }));
+    expect(await screen.findByRole('dialog', { name: 'Make exemplar' })).toBeInTheDocument();
+  });
+
   it('shows View File for a file target and navigates on select', async () => {
     const host = renderWithTarget(
       '<div data-context="file" data-file-id="8" data-file-name="b.jpg">b.jpg</div>',
     );
     await fireEvent.contextMenu(host.firstElementChild!);
-    expect(menuLabels()).toEqual(['View File', 'Copy', 'Paste', 'Select All']);
+    expect(menuLabels()).toEqual(['View File', 'Exemplar of…', 'Copy', 'Paste', 'Select All']);
 
     await fireEvent.click(screen.getByRole('menuitem', { name: 'View File' }));
     expect(window.location.pathname).toBe('/files/8');

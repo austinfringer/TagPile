@@ -63,8 +63,8 @@ export function relinkLocation(db: Db, locationId: number, newFileId: number): v
   statement.run(newFileId, locationId);
 }
 
-/** Copies per-library data (currently: tags) from one file to another. Only `libraryId`'s tags
- *  move; the same content may be tagged independently by other libraries. */
+/** Copies per-library data (tags and exemplars) from one file to another. Only `libraryId`'s tags
+ *  and exemplars move; the same content may be tagged independently by other libraries. */
 export function migrateFileData(
   db: Db,
   oldFileId: number,
@@ -89,6 +89,16 @@ export function migrateFileData(
     for (const tagId of tagIds) {
       if (insert.run(newFileId, tagId).changes > 0) bump.run(tagId);
     }
+    //Copy over exemplars of this library's tags. An existing row on the new file stays.
+    //The old rows stay: the old content may still be at another path.
+    db.prepare(
+      `INSERT OR IGNORE INTO tag_exemplars
+         (tag_id, file_id, polarity, description, position, created_by, created_at, updated_at)
+       SELECT e.tag_id, ?, e.polarity, e.description, e.position, e.created_by, e.created_at, ?
+       FROM tag_exemplars e
+       JOIN tags t ON t.tag_id = e.tag_id
+       WHERE e.file_id = ? AND t.library_id = ?`,
+    ).run(newFileId, new Date().toISOString(), oldFileId, libraryId);
   })();
   //Later: copy over others as implemented.
 }

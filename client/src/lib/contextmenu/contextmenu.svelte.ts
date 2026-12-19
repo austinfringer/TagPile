@@ -1,10 +1,12 @@
 import {
   fetchLibraries,
+  removeExemplar,
   removeTag,
   runAutomation,
   setFolderPreviews,
   type AutomationSummary,
   type ClientSelection,
+  type ExemplarPolarity,
 } from '../api';
 import { loadSelectionAutomations, selectionAutomations } from '../automations.svelte';
 import { currentPath, navigate } from '../router.svelte';
@@ -64,6 +66,21 @@ export async function deleteRelationship(
   }
 }
 
+async function removeExemplarFromMenu(
+  tagId: number,
+  tagName: string,
+  fileId: number,
+): Promise<void> {
+  try {
+    const libId = await resolveLibraryId();
+    await removeExemplar(libId, tagId, fileId);
+    notifyRelationshipChanged();
+    showToast(`Removed the exemplar of ${tagName}`, 'success');
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : String(e), 'error');
+  }
+}
+
 /** The folder view the page shows, or null in grid mode. The page sets it in folders mode
  *  and clears it on mode exit and destroy. */
 export interface FolderContext {
@@ -104,7 +121,13 @@ export type ContextMenuEntry = ContextMenuItem | 'separator';
 
 /** What was right-clicked, resolved from the nearest `[data-context]` ancestor. */
 export type ContextTarget =
-  | { kind: 'tag'; tagId: number; tagName: string; attachedFileId: number | null }
+  | {
+      kind: 'tag';
+      tagId: number;
+      tagName: string;
+      attachedFileId: number | null;
+      exemplar: ExemplarPolarity | null;
+    }
   | { kind: 'file'; fileId: number; fileName: string }
   | { kind: 'directory'; path: string; name: string }
   | { kind: 'generic' };
@@ -131,7 +154,15 @@ export function closeContextMenu(): void {
 export type StubModal =
   | { kind: 'edit-tag'; tagId: number; tagName: string }
   | { kind: 'add-value'; tagId: number; tagName: string; fileId: number }
-  | { kind: 'edit-relationship'; tagId: number; tagName: string; fileId: number };
+  | { kind: 'edit-relationship'; tagId: number; tagName: string; fileId: number }
+  | {
+      kind: 'exemplar';
+      fileId: number;
+      fileName: string | null;
+      tagId: number | null;
+      tagName: string | null;
+      polarity: ExemplarPolarity;
+    };
 
 let stub = $state<StubModal | null>(null);
 
@@ -160,6 +191,10 @@ export function contextTargetFrom(target: EventTarget | null): ContextTarget {
       tagId,
       tagName: el.dataset.tagName ?? `#${tagId}`,
       attachedFileId: attached === undefined ? null : Number(attached),
+      exemplar:
+        el.dataset.exemplar === 'positive' || el.dataset.exemplar === 'negative'
+          ? el.dataset.exemplar
+          : null,
     };
   }
   if (el.dataset.context === 'file') {
@@ -287,7 +322,7 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
   const specific: ContextMenuItem[] = [];
   const automations = automationsEntry();
   if (target.kind === 'tag') {
-    const { tagId, tagName, attachedFileId } = target;
+    const { tagId, tagName, attachedFileId, exemplar } = target;
     if (attachedFileId !== null) {
       specific.push({
         label: 'Add Value',
@@ -302,6 +337,33 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
         label: 'Delete Relationship',
         onSelect: () => void deleteRelationship(attachedFileId, tagId),
       });
+      const openExemplar = (polarity: ExemplarPolarity) =>
+        openStub({
+          kind: 'exemplar',
+          fileId: attachedFileId,
+          fileName: null,
+          tagId,
+          tagName,
+          polarity,
+        });
+      if (exemplar === null) {
+        specific.push({ label: 'Make exemplar', onSelect: () => openExemplar('positive') });
+        specific.push({ label: 'Make non-example', onSelect: () => openExemplar('negative') });
+      } else {
+        specific.push({
+          label: 'Edit exemplar description…',
+          onSelect: () => openExemplar(exemplar),
+        });
+        specific.push(
+          exemplar === 'positive'
+            ? { label: 'Make non-example', onSelect: () => openExemplar('negative') }
+            : { label: 'Make exemplar', onSelect: () => openExemplar('positive') },
+        );
+        specific.push({
+          label: 'Remove exemplar',
+          onSelect: () => void removeExemplarFromMenu(tagId, tagName, attachedFileId),
+        });
+      }
     }
     specific.push({
       label: 'Edit Tag',
@@ -310,6 +372,18 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
     specific.push({ label: 'View Tag', onSelect: () => navigate(`/tags/${tagId}`) });
   } else if (target.kind === 'file') {
     specific.push({ label: 'View File', onSelect: () => navigate(`/files/${target.fileId}`) });
+    specific.push({
+      label: 'Exemplar of…',
+      onSelect: () =>
+        openStub({
+          kind: 'exemplar',
+          fileId: target.fileId,
+          fileName: target.fileName,
+          tagId: null,
+          tagName: null,
+          polarity: 'positive',
+        }),
+    });
     const context = folderContext;
     if (context?.canTag) {
       const selected = selectionIds();

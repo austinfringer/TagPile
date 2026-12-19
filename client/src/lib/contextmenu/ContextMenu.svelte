@@ -1,6 +1,7 @@
 <script lang="ts">
   import EditRelationshipModal from '../tag/EditRelationshipModal.svelte';
   import AddValueModal from '../tag/AddValueModal.svelte';
+  import ExemplarModal from '../tag/ExemplarModal.svelte';
   import EditTagModal from '../tag/EditTagModal.svelte';
   import {
     closeContextMenu,
@@ -170,6 +171,15 @@
     tagId={stub.tagId}
     tagName={stub.tagName}
     fileId={stub.fileId}
+    onClose={closeStubModal}
+  />
+{:else if stub?.kind === 'exemplar'}
+  <ExemplarModal
+    fileId={stub.fileId}
+    fileName={stub.fileName}
+    tagId={stub.tagId}
+    tagName={stub.tagName}
+    polarity={stub.polarity}
     onClose={closeStubModal}
   />
 {/if}

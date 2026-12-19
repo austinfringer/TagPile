@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, loginTestUser } from '../test/helpers.ts';
+import * as fileOps from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 
@@ -73,6 +74,21 @@ describe('library tag routes', () => {
   });
 
   describe('tag CRUD', () => {
+    it('links the tags in the wiki, and a repeated save succeeds with no change', async () => {
+      const subject = tag();
+      const target = tag();
+      const body = { wikiText: `See [[${target}|it]].` };
+      await send('patch', `/tags/${subject}`, body).expect(200);
+      const again = await send('patch', `/tags/${subject}`, body).expect(200);
+      const instances = again.body.tag.instances.filter(
+        (i: { tagId: number }) => i.tagId === target,
+      );
+      expect(instances).toEqual([expect.objectContaining({ tagId: target, values: [] })]);
+
+      await send('patch', `/tags/${subject}`, { wikiText: 'No link.' }).expect(200);
+      expect(detail(subject).instances.some((i) => i.tagId === target)).toBe(false);
+    });
+
     it('creates, reads, updates and deletes a tag', async () => {
       const alias = name();
       const created = await send('post', '/tags', { alias, color: '#f00', isCategory: true });
@@ -352,6 +368,106 @@ describe('library tag routes', () => {
 
     it('returns 404 for a non-member', async () => {
       await get('/tag-graph', bob).expect(404);
+    });
+  });
+
+  describe('exemplars', () => {
+    let f1: number;
+    let f2: number;
+    let onlyB: number;
+
+    beforeAll(() => {
+      const file = (hash: string, path: string, lib: number) => {
+        const id = fileOps.createFile(db, hash, 10);
+        fileOps.createLocation(db, path, lib, id);
+        return id;
+      };
+      f1 = file('ex1', 'ex/one.png', libA);
+      f2 = file('ex2', 'ex/two.png', libA);
+      onlyB = file('ex3', 'ex/three.png', libB);
+    });
+
+    const put = (t: number, f: number, body: object, cookie = alice) =>
+      send('put', `/tags/${t}/exemplars/${f}`, body, cookie);
+    const ids = async (t: number) =>
+      ((await get(`/tags/${t}/exemplars`)).body.exemplars as { fileId: number }[]).map(
+        (e) => e.fileId,
+      );
+
+    it('returns an empty list for a tag with no exemplars', async () => {
+      const res = await get(`/tags/${tag()}/exemplars`).expect(200);
+      expect(res.body).toEqual({ exemplars: [] });
+    });
+
+    it('creates and updates an exemplar', async () => {
+      const t = tag();
+      const created = await put(t, f1, { polarity: 'positive', description: 'Good light' });
+      expect(created.status).toBe(201);
+      expect(created.body.exemplar.file.fileId).toBe(f1);
+      const updated = await put(t, f1, { polarity: 'negative' });
+      expect(updated.status).toBe(200);
+      expect(updated.body.exemplar).toMatchObject({
+        polarity: 'negative',
+        description: 'Good light',
+      });
+    });
+
+    it('lists positive first, then negative', async () => {
+      const t = tag();
+      await put(t, f1, { polarity: 'negative' });
+      await put(t, f2, { polarity: 'positive' });
+      expect(await ids(t)).toEqual([f2, f1]);
+    });
+
+    it('rejects bad input', async () => {
+      const t = tag();
+      await put(t, f1, { polarity: 'maybe' }).expect(400);
+      await put(t, f1, { polarity: 'positive', description: 'x'.repeat(10_001) }).expect(400);
+    });
+
+    it('returns 404 for a file of another library and for a tag of another library', async () => {
+      await put(tag(), onlyB, { polarity: 'positive' }).expect(404);
+      await put(tag(libB), f1, { polarity: 'positive' }).expect(404);
+    });
+
+    it('lets a viewer read but not write', async () => {
+      const t = tag();
+      await put(t, f1, { polarity: 'positive' });
+      await get(`/tags/${t}/exemplars`, carol).expect(200);
+      await put(t, f2, { polarity: 'positive' }, carol).expect(403);
+      await send('delete', `/tags/${t}/exemplars/${f1}`, undefined, carol).expect(403);
+      await send(
+        'put',
+        `/tags/${t}/exemplar-order`,
+        { polarity: 'positive', fileIds: [f1] },
+        carol,
+      ).expect(403);
+    });
+
+    it('deletes an exemplar once', async () => {
+      const t = tag();
+      await put(t, f1, { polarity: 'positive' });
+      await send('delete', `/tags/${t}/exemplars/${f1}`).expect(204);
+      await send('delete', `/tags/${t}/exemplars/${f1}`).expect(404);
+    });
+
+    it('sets the order of a gallery', async () => {
+      const t = tag();
+      await put(t, f1, { polarity: 'positive' });
+      await put(t, f2, { polarity: 'positive' });
+      await send('put', `/tags/${t}/exemplar-order`, {
+        polarity: 'positive',
+        fileIds: [f2, f1],
+      }).expect(204);
+      expect(await ids(t)).toEqual([f2, f1]);
+      await send('put', `/tags/${t}/exemplar-order`, {
+        polarity: 'positive',
+        fileIds: [999999],
+      }).expect(400);
+      await send('put', `/tags/${t}/exemplar-order`, {
+        polarity: 'positive',
+        fileIds: 'x',
+      }).expect(400);
     });
   });
 });

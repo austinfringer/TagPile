@@ -14,6 +14,10 @@ import {
   fetchAutomation,
   fetchAutomations,
   fetchFile,
+  fetchExemplars,
+  setExemplar,
+  removeExemplar,
+  reorderExemplars,
   fetchHealth,
   fetchInvitations,
   fetchJob,
@@ -784,5 +788,52 @@ describe('folder and selection API', () => {
     const list = ok({ automations: [] });
     await fetchAutomations({ libraryId: 2, acceptsSelection: true }, list);
     expect(list).toHaveBeenCalledWith('/api/automations?libraryId=2&acceptsSelection=1');
+  });
+});
+
+describe('exemplar calls', () => {
+  it('fetchExemplars GETs and returns the array', async () => {
+    const list = [{ fileId: 1 }];
+    const fetchFn = mockFetch(200, { exemplars: list });
+
+    await expect(fetchExemplars(3, 6, fetchFn)).resolves.toEqual(list);
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/3/tags/6/exemplars');
+  });
+
+  it('setExemplar PUTs the input and returns the exemplar', async () => {
+    const exemplar = { fileId: 10, polarity: 'negative' };
+    const fetchFn = mockFetch(201, { exemplar });
+    const input = { polarity: 'negative' as const, description: 'Too dark' };
+
+    await expect(setExemplar(3, 6, 10, input, fetchFn)).resolves.toEqual(exemplar);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/3/tags/6/exemplars/10',
+      jsonInit('PUT', input),
+    );
+  });
+
+  it('removeExemplar DELETEs and resolves on 204', async () => {
+    const fetchFn = noContent();
+
+    await expect(removeExemplar(3, 6, 10, fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/3/tags/6/exemplars/10', {
+      method: 'DELETE',
+    });
+  });
+
+  it('reorderExemplars PUTs the order', async () => {
+    const fetchFn = noContent();
+
+    await reorderExemplars(3, 6, 'positive', [2, 1], fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/3/tags/6/exemplar-order',
+      jsonInit('PUT', { polarity: 'positive', fileIds: [2, 1] }),
+    );
+  });
+
+  it('setExemplar surfaces the server error', async () => {
+    await expect(
+      setExemplar(3, 6, 10, { polarity: 'positive' }, mockFetch(404, { error: 'File not found' })),
+    ).rejects.toThrow('File not found');
   });
 });

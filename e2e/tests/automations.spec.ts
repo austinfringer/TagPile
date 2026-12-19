@@ -8,14 +8,25 @@ test('an admin saves an automation and runs it from the file context menu', asyn
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL('/');
 
+  // Another spec can own a library on this root already (roots may not overlap): reuse it.
+  const rootPath = process.env.E2E_LIBRARY_ROOT;
   const created = await page.request.post('/api/libraries', {
-    data: { name: 'E2E', rootPath: process.env.E2E_LIBRARY_ROOT },
+    data: { name: 'E2E', rootPath },
   });
-  expect(created.status(), await created.text()).toBe(201);
-  const libraryBody = await created.json();
-  const libraryId =
-    (libraryBody.library ?? libraryBody).library_id ??
-    (libraryBody.library ?? libraryBody).libraryId;
+  let library: { library_id: number; name: string } | undefined;
+  if (created.status() === 201) {
+    const body = await created.json();
+    library = body.library ?? body;
+  } else {
+    expect(created.status(), await created.text()).toBe(409);
+    const listed = await (await page.request.get('/api/libraries')).json();
+    library = (listed.libraries ?? listed).find(
+      (l: { root_path: string }) => l.root_path === rootPath,
+    );
+  }
+  expect(library).toBeDefined();
+  const libraryId = library!.library_id;
+  const libraryName = library!.name;
 
   const scan = await page.request.post('/api/jobs', {
     data: { jobType: 'library-scan', options: { libraryId } },
@@ -27,17 +38,19 @@ test('an admin saves an automation and runs it from the file context menu', asyn
     .toBe('complete');
 
   await page.goto('/jobs');
+  await page.getByRole('tab', { name: /Automations/ }).click();
   await page.getByRole('button', { name: 'New automation' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Import sidecars');
   await page.getByLabel('Job type').selectOption({ label: 'JSON import' });
-  await page.getByRole('combobox', { name: /^Library/ }).selectOption({ label: 'E2E' });
+  await page.getByRole('combobox', { name: /^Library/ }).selectOption({ label: libraryName });
   await page.getByLabel('No default').check();
   await page.getByLabel('JSON path 1', { exact: true }).fill('tags');
   await page.getByLabel('Direct mode for JSON path 1').check();
-  await page.getByLabel('Create if missing').check();
+  await page.getByLabel('Create if missing for JSON path 1').check();
   await page.getByLabel('Visible to').selectOption({ label: 'Admins' });
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page).toHaveURL(/\/automations\//);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByText('Import sidecars', { exact: true })).toBeVisible();
 
   await page.goto('/tag');
   const tile = page.getByRole('button', { name: /note\.txt/ }).first();

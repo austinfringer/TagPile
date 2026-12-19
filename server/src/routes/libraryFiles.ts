@@ -11,6 +11,7 @@ import {
   type FileSummary,
   type LocationRecord,
 } from '../db/file_operations.ts';
+import { getExemplarStates, type ExemplarPolarity } from '../db/exemplar_operations.ts';
 import { autocomplete, search } from '../db/search_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import type { AnchorInput, FileInstance, FileValue } from '../db/tagging_operations.ts';
@@ -29,6 +30,29 @@ export type FileValueInput =
   | { kind: 'number'; number: number }
   | { kind: 'tag'; refTagId: number }
   | { kind: 'anchor'; anchor: AnchorInput };
+
+export type FileInstanceWithExemplar = FileInstance & { exemplar: ExemplarPolarity | null };
+
+/** Adds the exemplar state of each instance: the polarity when the file is an exemplar of
+ *  the instance's tag, else null. */
+export function withExemplarState(
+  db: Db,
+  instancesByFile: ReadonlyMap<number, FileInstance[]>,
+  libraryId: number,
+): Map<number, FileInstanceWithExemplar[]> {
+  const states = getExemplarStates(db, [...instancesByFile.keys()], libraryId);
+  const result = new Map<number, FileInstanceWithExemplar[]>();
+  for (const [fileId, list] of instancesByFile) {
+    result.set(
+      fileId,
+      list.map((instance) => ({
+        ...instance,
+        exemplar: states.get(fileId)?.get(instance.tagId) ?? null,
+      })),
+    );
+  }
+  return result;
+}
 
 export type BatchOp =
   | { op: 'tag'; tagId: number }
@@ -213,12 +237,20 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     const locations = include.includes('locations')
       ? getLocationsInLibrary(db, found, libraryId)
       : null;
-    const instances = include.includes('instances')
+    const plainInstances = include.includes('instances')
       ? tagOps.getFileInstances(db, found, libraryId)
       : null;
-    const tags = instances ? tagOps.getFileInstanceTags(db, instances.values(), libraryId) : null;
+    const tags = plainInstances
+      ? tagOps.getFileInstanceTags(db, plainInstances.values(), libraryId)
+      : null;
+    const instances = plainInstances ? withExemplarState(db, plainInstances, libraryId) : null;
     const files = summaries.map(
-      (s): FileSummary & { locations?: LocationRecord[]; instances?: FileInstance[] } => ({
+      (
+        s,
+      ): FileSummary & {
+        locations?: LocationRecord[];
+        instances?: FileInstanceWithExemplar[];
+      } => ({
         ...s,
         ...(locations && { locations: locations.get(s.fileId) ?? [] }),
         ...(instances && { instances: instances.get(s.fileId) ?? [] }),
@@ -305,7 +337,7 @@ export function libraryFilesRouter({ db }: { db: Db }) {
         hash: getFileById(db, fileId)?.file_hash,
       },
       locations: getLocationsInLibrary(db, [fileId], libraryId).get(fileId) ?? [],
-      instances,
+      instances: withExemplarState(db, new Map([[fileId, instances]]), libraryId).get(fileId),
       tags: tagOps.getFileInstanceTags(db, [instances], libraryId),
     });
   });

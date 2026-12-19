@@ -1,9 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Alias, TagDetail, TagInstance, TagSummary } from '../lib/api';
+import type { Alias, Exemplar, TagDetail, TagInstance, TagSummary } from '../lib/api';
 import { setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
 import { navigate } from '../lib/router.svelte';
+import type { Editor } from '@tiptap/core';
 import TagDetailPage from './TagDetailPage.svelte';
+
+/** The Tiptap editor of the wiki. Tiptap keeps it on its element. */
+const wikiEditor = () =>
+  (screen.getByRole('textbox', { name: 'Wiki writeup' }) as HTMLElement & { editor: Editor })
+    .editor;
 
 const TAGS: TagSummary[] = [
   { tagId: 4, name: 'Visual', color: '#6366f1', isCategory: true, fileCount: 5, parentName: null },
@@ -35,7 +41,7 @@ const TAGS: TagSummary[] = [
   },
 ];
 
-function createStubState() {
+function createStubState(exemplars: Exemplar[] = []) {
   let nextAliasId = 20;
   let nextValueId = 300;
   let color: string | null = '#10b981';
@@ -121,6 +127,34 @@ function createStubState() {
           )
         : TAGS;
       return json({ total: filtered.length, tags: filtered });
+    }
+    if (url.startsWith('/api/libraries/3/autocomplete') && !init) {
+      const parsed = new URL(url, 'http://localhost');
+      const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
+      if ('dusk'.startsWith(q)) {
+        return json({
+          from: 0,
+          to: q.length,
+          completions: [
+            { text: 'dusk', kind: 'tag', tagId: 7, fileCount: 1, primary: 'Moody', parent: null },
+          ],
+        });
+      }
+      return json({ from: 0, to: q.length, completions: [] });
+    }
+    if (url === '/api/libraries/3/tags/6/exemplars' && !init) {
+      return json({ exemplars });
+    }
+    if (url === '/api/libraries/3/tags' && init?.method === 'POST') {
+      const { alias } = JSON.parse(String(init.body)) as { alias: string };
+      const created: TagDetail = {
+        ...currentDetail(),
+        tag: { ...currentDetail().tag, tag_id: 40, wiki_text: '', color: null },
+        aliases: [
+          { alias_id: 90, tag_id: 40, library_id: 3, text: alias, is_primary: 1, is_shorthand: 0 },
+        ],
+      };
+      return json({ tag: created }, 201);
     }
     if (url === '/api/libraries/3/tags/6' && !init) {
       return json({ tag: currentDetail() });
@@ -218,24 +252,34 @@ describe('TagDetailPage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders wiki markdown, [[tag]] links, and the hierarchy sidebar', async () => {
+  it('renders the wiki, opens [[tag]] links, and shows the hierarchy on its tab', async () => {
     createStubState();
     render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Landscape Notes' })).toBeInTheDocument(),
     );
+    expect(screen.getByRole('tab', { name: 'Wiki' })).toHaveAttribute('aria-selected', 'true');
 
     const wikiSection = screen.getByRole('region', { name: 'Wiki' });
     expect(within(wikiSection).getByText('scenic').tagName).toBe('STRONG');
-    const wikiTagChip = within(wikiSection).getByRole('button', { name: 'Golden Hour' });
-    expect(wikiTagChip).toHaveClass('tag-chip');
+    const wikiTagLink = await within(wikiSection).findByText('Golden Hour');
+    expect(wikiTagLink).toHaveClass('wiki-tag-link');
+    expect(wikiTagLink.dataset.tagId).toBe('8');
+    expect(screen.getByRole('textbox', { name: 'Wiki writeup' })).toHaveAttribute(
+      'contenteditable',
+      'false',
+    );
 
-    const sidebar = screen.getByRole('complementary', { name: 'Tag hierarchy' });
-    const parentsGroup = within(sidebar).getByRole('region', { name: 'Parents' });
-    const ancestorsGroup = within(sidebar).getByRole('region', { name: 'Ancestors' });
-    const childrenGroup = within(sidebar).getByRole('region', { name: 'Children' });
-    const descendantsGroup = within(sidebar).getByRole('region', { name: 'Descendants' });
+    // The exemplar strip is the footer of the wiki tab.
+    expect(await screen.findByText(/No exemplar files/)).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole('tab', { name: /Relationships/ }));
+    const hierarchy = screen.getByRole('region', { name: 'Tag hierarchy' });
+    const parentsGroup = within(hierarchy).getByRole('region', { name: 'Parents' });
+    const ancestorsGroup = within(hierarchy).getByRole('region', { name: 'Ancestors' });
+    const childrenGroup = within(hierarchy).getByRole('region', { name: 'Children' });
+    const descendantsGroup = within(hierarchy).getByRole('region', { name: 'Descendants' });
     expect(within(parentsGroup).getByText('Art')).toBeInTheDocument();
     expect(within(ancestorsGroup).getByText('Visual')).toBeInTheDocument();
     expect(within(ancestorsGroup).queryByText('Art')).not.toBeInTheDocument();
@@ -243,62 +287,122 @@ describe('TagDetailPage', () => {
     expect(within(descendantsGroup).getByText('Sunset')).toBeInTheDocument();
     expect(within(descendantsGroup).queryByText('Golden Hour')).not.toBeInTheDocument();
 
-    await fireEvent.click(wikiTagChip);
+    await fireEvent.click(screen.getByRole('tab', { name: 'Wiki' }));
+    await fireEvent.click(await screen.findByText('Golden Hour'));
     expect(window.location.pathname).toBe('/tags/8');
   });
 
-  it('edits the wiki writeup with live [[tag]] alias recommendations and saves it', async () => {
+  it('edits the wiki with [[tag]] alias suggestions and saves it as markdown', async () => {
     const calls = createStubState();
     render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Edit Wiki' })).toBeInTheDocument(),
-    );
-    await fireEvent.click(screen.getByRole('button', { name: 'Edit Wiki' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }));
+    expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
+    const editor = wikiEditor();
+    expect(editor.isEditable).toBe(true);
 
-    const textarea = screen.getByLabelText('Wiki writeup') as HTMLTextAreaElement;
-    const draft = 'Linked to [[du';
-    textarea.value = draft;
-    textarea.setSelectionRange(draft.length, draft.length);
-    await fireEvent.input(textarea);
+    editor.commands.setContent('Linked to ', { contentType: 'markdown' });
+    editor.commands.focus('end');
+    editor.commands.insertContent('[[du');
 
-    await waitFor(() =>
-      expect(screen.getByRole('listbox', { name: 'Wiki tag suggestions' })).toBeInTheDocument(),
-    );
-    const listbox = screen.getByRole('listbox', { name: 'Wiki tag suggestions' });
+    const listbox = await screen.findByRole('listbox', { name: 'Wiki tag suggestions' });
     // The row shows the primary alias and the alias that matched.
     expect(within(listbox).getByText('Moody')).toBeInTheDocument();
     expect(within(listbox).getByText('alias “dusk”')).toBeInTheDocument();
 
-    // The list is anchored at the caret's line with inline top/left, not the textarea bottom.
-    await waitFor(() => {
-      expect(listbox.style.top).toMatch(/^\d+(\.\d+)?px$/);
-      expect(parseFloat(listbox.style.top)).toBeGreaterThan(0);
-      expect(listbox.style.left).toMatch(/^\d+(\.\d+)?px$/);
-    });
-
     // Tab picks the highlighted suggestion and links with the typed alias.
-    await fireEvent.keyDown(textarea, { key: 'Tab' });
-    expect(textarea.value).toBe('Linked to [[7|dusk]]');
+    await fireEvent.keyDown(editor.view.dom, { key: 'Tab' });
+    expect(editor.getMarkdown().trimEnd()).toBe('Linked to [[7|dusk]]');
+    expect(screen.queryByRole('listbox', { name: 'Wiki tag suggestions' })).toBeNull();
 
     await fireEvent.click(screen.getByRole('button', { name: 'Save Wiki' }));
     await waitFor(() => {
-      expect(calls).toContainEqual({
-        url: '/api/libraries/3/tags/6',
-        init: expect.objectContaining({
-          method: 'PATCH',
-          body: JSON.stringify({ wikiText: 'Linked to [[7|dusk]]' }),
-        }),
-      });
-      const wikiSection = screen.getByRole('region', { name: 'Wiki' });
-      expect(within(wikiSection).getByRole('button', { name: 'dusk' })).toBeInTheDocument();
+      const patch = calls.find(
+        (c) => c.url === '/api/libraries/3/tags/6' && c.init?.method === 'PATCH',
+      );
+      expect(JSON.parse(String(patch?.init?.body)).wikiText.trimEnd()).toBe('Linked to [[7|dusk]]');
     });
+    await waitFor(() => expect(wikiEditor().isEditable).toBe(false));
+    expect(within(screen.getByRole('region', { name: 'Wiki' })).getByText('dusk')).toHaveClass(
+      'wiki-tag-link',
+    );
   });
 
-  it('manages aliases, primary alias selection, and relationships/values on the page', async () => {
+  it('creates a tag from the [[ suggestion list', async () => {
     const calls = createStubState();
     render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
 
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }));
+    const editor = wikiEditor();
+    editor.commands.setContent('', { contentType: 'markdown' });
+    editor.commands.insertContent('[[Zebra');
+
+    const listbox = await screen.findByRole('listbox', { name: 'Wiki tag suggestions' });
+    await fireEvent.mouseDown(within(listbox).getByText(/Create/));
+
+    await waitFor(() => expect(editor.getMarkdown().trimEnd()).toBe('[[40|Zebra]]'));
+    expect(calls).toContainEqual({
+      url: '/api/libraries/3/tags',
+      init: expect.objectContaining({ method: 'POST', body: JSON.stringify({ alias: 'Zebra' }) }),
+    });
+  });
+
+  it('cancels a wiki edit and shows the saved text again', async () => {
+    const calls = createStubState();
+    render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Wiki' }));
+    wikiEditor().commands.setContent('Thrown away', { contentType: 'markdown' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Landscape Notes' })).toBeInTheDocument(),
+    );
+    expect(screen.queryByText('Thrown away')).toBeNull();
+    expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(false);
+  });
+
+  it('shows exemplar previews in the footer and opens the Exemplars tab', async () => {
+    const file = (fileId: number, name: string) => ({
+      fileId,
+      name,
+      path: `a/${name}`,
+      type: 'image',
+      extension: 'png',
+      size: 10,
+      missing: false,
+      locationCount: 1,
+    });
+    const exemplar = (fileId: number, name: string, polarity: 'positive' | 'negative') => ({
+      fileId,
+      polarity,
+      description: '',
+      position: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      file: file(fileId, name),
+    });
+    createStubState([exemplar(51, 'hill.png', 'positive'), exemplar(52, 'city.png', 'negative')]);
+    render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
+
+    const strip = await screen.findByLabelText('Exemplar files');
+    expect(await within(strip).findByRole('button', { name: 'hill.png' })).toBeInTheDocument();
+    expect(
+      within(strip).getByRole('button', { name: 'city.png (non-example)' }),
+    ).toBeInTheDocument();
+
+    await fireEvent.click(within(strip).getByRole('button', { name: 'Manage' }));
+    expect(screen.getByRole('tab', { name: 'Exemplars' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('region', { name: 'Examples' })).toBeInTheDocument();
+    // Go back to the wiki, so the next test starts there.
+    await fireEvent.click(screen.getByRole('tab', { name: 'Wiki' }));
+  });
+
+  it('manages aliases on their tab, and relationships and values on theirs', async () => {
+    const calls = createStubState();
+    render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
+
+    await fireEvent.click(await screen.findByRole('tab', { name: /Aliases/ }));
     await waitFor(() => expect(screen.getAllByLabelText('Alias text')).toHaveLength(2));
 
     const primaryBoxes = screen.getAllByLabelText('Primary alias') as HTMLInputElement[];
@@ -317,6 +421,7 @@ describe('TagDetailPage', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add Alias' }));
     await waitFor(() => expect(screen.getAllByLabelText('Alias text')).toHaveLength(3));
 
+    await fireEvent.click(screen.getByRole('tab', { name: /Relationships/ }));
     const textValueInput = screen.getByLabelText('Text value');
     expect(textValueInput).toHaveValue('Outdoor scenes');
     await fireEvent.input(textValueInput, { target: { value: 'Panoramic outdoor scenes' } });
@@ -332,5 +437,6 @@ describe('TagDetailPage', () => {
         }),
       });
     });
+    await fireEvent.click(screen.getByRole('tab', { name: 'Wiki' }));
   });
 });

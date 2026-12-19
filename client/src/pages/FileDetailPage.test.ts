@@ -55,7 +55,7 @@ function detail(overrides: Partial<FileDetail['file']> = {}): FileDetail {
     instances: [
       { tagId: 5, name: 'Landscape', values: [{ valueId: 50, kind: 'text', text: 'Coastline' }] },
       { tagId: 6, name: 'Golden Hour', values: [{ valueId: 51, kind: 'tag', refTagId: 8 }] },
-      { tagId: 9, name: 'Moody', values: [] },
+      { tagId: 9, name: 'Moody', values: [], exemplar: 'positive' },
     ],
     tags: {
       5: {
@@ -140,6 +140,14 @@ describe('FileDetailPage', () => {
     expect(within(tags).getByRole('button', { name: 'Landscape' })).toHaveAttribute(
       'data-attached-file',
       '10',
+    );
+
+    expect(within(tags).getByRole('button', { name: 'Moody' })).toHaveAttribute(
+      'data-exemplar',
+      'positive',
+    );
+    expect(within(tags).getByRole('button', { name: 'Landscape' })).not.toHaveAttribute(
+      'data-exemplar',
     );
 
     const locations = screen.getByRole('region', { name: 'Locations' });

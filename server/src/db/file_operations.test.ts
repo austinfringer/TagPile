@@ -94,6 +94,74 @@ describe('file_operations', () => {
     });
   });
 
+  describe('migrateFileData exemplars', () => {
+    const addExemplar = (
+      fileId: number,
+      tagId: number,
+      polarity: string,
+      description: string,
+      position: number,
+      at: string,
+    ) =>
+      db
+        .prepare(
+          `INSERT INTO tag_exemplars
+             (tag_id, file_id, polarity, description, position, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(tagId, fileId, polarity, description, position, at, at);
+    const rowsOf = (fileId: number) =>
+      db
+        .prepare(
+          `SELECT tag_id, polarity, description, position, created_by, created_at
+           FROM tag_exemplars WHERE file_id = ? ORDER BY tag_id`,
+        )
+        .all(fileId);
+    const t0 = '2025-01-01T00:00:00.000Z';
+
+    it('copies the exemplars of the scanning library with all fields', () => {
+      const oldFile = makeFile();
+      const newFile = makeFile();
+      const a = insertTag();
+      const b = insertTag();
+      addExemplar(oldFile, a, 'positive', 'good', 3, t0);
+      addExemplar(oldFile, b, 'negative', 'bad', 1, t0);
+      migrateFileData(db, oldFile, newFile, libraryId);
+      expect(rowsOf(newFile)).toEqual(rowsOf(oldFile));
+      expect(rowsOf(newFile)).toHaveLength(2);
+    });
+
+    it('does not copy the exemplar of a tag in another library', () => {
+      const oldFile = makeFile();
+      const newFile = makeFile();
+      addExemplar(oldFile, insertTag(otherLib), 'positive', '', 0, t0);
+      migrateFileData(db, oldFile, newFile, libraryId);
+      expect(rowsOf(newFile)).toEqual([]);
+    });
+
+    it('keeps an existing row on the new file', () => {
+      const oldFile = makeFile();
+      const newFile = makeFile();
+      const a = insertTag();
+      addExemplar(oldFile, a, 'positive', 'old', 0, t0);
+      addExemplar(newFile, a, 'negative', 'new', 5, t0);
+      migrateFileData(db, oldFile, newFile, libraryId);
+      expect(rowsOf(newFile)).toEqual([
+        expect.objectContaining({ polarity: 'negative', description: 'new', position: 5 }),
+      ]);
+    });
+
+    it('keeps the old rows and adds nothing on a second call', () => {
+      const oldFile = makeFile();
+      const newFile = makeFile();
+      addExemplar(oldFile, insertTag(), 'positive', 'x', 0, t0);
+      migrateFileData(db, oldFile, newFile, libraryId);
+      migrateFileData(db, oldFile, newFile, libraryId);
+      expect(rowsOf(oldFile)).toHaveLength(1);
+      expect(rowsOf(newFile)).toHaveLength(1);
+    });
+  });
+
   describe('filesInLibrary', () => {
     it('returns the ids with a location in the library, missing or not', () => {
       const here = makeFile();

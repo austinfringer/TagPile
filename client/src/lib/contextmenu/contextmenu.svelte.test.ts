@@ -12,6 +12,7 @@ import {
   contextTargetFrom,
   entriesFor,
   openContextMenu,
+  relationshipStamp,
   setActiveLibraryId,
   setFolderContext,
   stubModal,
@@ -31,7 +32,14 @@ describe('entriesFor', () => {
 
   it('shows View File for a file target', () => {
     const entries = entriesFor({ kind: 'file', fileId: 7, fileName: 'a.png' });
-    expect(labelsOf(entries)).toEqual(['View File', 'separator', 'Copy', 'Paste', 'Select All']);
+    expect(labelsOf(entries)).toEqual([
+      'View File',
+      'Exemplar of…',
+      'separator',
+      'Copy',
+      'Paste',
+      'Select All',
+    ]);
 
     const view = entries[0];
     expect(view).not.toBe('separator');
@@ -42,7 +50,13 @@ describe('entriesFor', () => {
   });
 
   it('shows Edit Tag and View Tag for an unattached tag', () => {
-    const entries = entriesFor({ kind: 'tag', tagId: 3, tagName: 'sunset', attachedFileId: null });
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: null,
+      exemplar: null,
+    });
     expect(labelsOf(entries)).toEqual([
       'Edit Tag',
       'View Tag',
@@ -54,11 +68,19 @@ describe('entriesFor', () => {
   });
 
   it('adds Add Value, Edit Relationship, and Delete Relationship for a tag attached to a file', () => {
-    const entries = entriesFor({ kind: 'tag', tagId: 3, tagName: 'sunset', attachedFileId: 9 });
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: 9,
+      exemplar: null,
+    });
     expect(labelsOf(entries)).toEqual([
       'Add Value',
       'Edit Relationship',
       'Delete Relationship',
+      'Make exemplar',
+      'Make non-example',
       'Edit Tag',
       'View Tag',
       'separator',
@@ -68,8 +90,108 @@ describe('entriesFor', () => {
     ]);
   });
 
+  it('lists the exemplar entries for each state', () => {
+    const labels = (exemplar: 'positive' | 'negative' | null) =>
+      labelsOf(
+        entriesFor({ kind: 'tag', tagId: 3, tagName: 'sunset', attachedFileId: 9, exemplar }),
+      ).slice(3, 6);
+    expect(labels(null)).toEqual(['Make exemplar', 'Make non-example', 'Edit Tag']);
+    expect(labels('positive')).toEqual([
+      'Edit exemplar description…',
+      'Make non-example',
+      'Remove exemplar',
+    ]);
+    expect(labels('negative')).toEqual([
+      'Edit exemplar description…',
+      'Make exemplar',
+      'Remove exemplar',
+    ]);
+  });
+
+  it('opens the exemplar stub from Make non-example', () => {
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: 9,
+      exemplar: null,
+    });
+    const item = entries.find((e) => e !== 'separator' && e.label === 'Make non-example');
+    if (item && item !== 'separator') item.onSelect();
+    expect(stubModal()).toEqual({
+      kind: 'exemplar',
+      fileId: 9,
+      fileName: null,
+      tagId: 3,
+      tagName: 'sunset',
+      polarity: 'negative',
+    });
+  });
+
+  it('opens the exemplar stub with a tag picker from a file target', () => {
+    const entries = entriesFor({ kind: 'file', fileId: 7, fileName: 'a.png' });
+    const item = entries.find((e) => e !== 'separator' && e.label === 'Exemplar of…');
+    if (item && item !== 'separator') item.onSelect();
+    expect(stubModal()).toMatchObject({
+      kind: 'exemplar',
+      fileId: 7,
+      fileName: 'a.png',
+      tagId: null,
+      tagName: null,
+    });
+  });
+
+  it('removes an exemplar from the menu', async () => {
+    setActiveLibraryId(3);
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchFn);
+    const before = relationshipStamp();
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: 9,
+      exemplar: 'positive',
+    });
+    const item = entries.find((e) => e !== 'separator' && e.label === 'Remove exemplar');
+    if (item && item !== 'separator') item.onSelect();
+    await vi.waitFor(() => expect(relationshipStamp()).toBe(before + 1));
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/3/tags/3/exemplars/9', {
+      method: 'DELETE',
+    });
+    expect(toasts().at(-1)).toMatchObject({ kind: 'success' });
+    dismissToast(toasts().at(-1)!.id);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows an error toast when Remove exemplar fails', async () => {
+    setActiveLibraryId(3);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })),
+    );
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: 9,
+      exemplar: 'positive',
+    });
+    const item = entries.find((e) => e !== 'separator' && e.label === 'Remove exemplar');
+    if (item && item !== 'separator') item.onSelect();
+    await vi.waitFor(() => expect(toasts().at(-1)).toMatchObject({ kind: 'error' }));
+    dismissToast(toasts().at(-1)!.id);
+    vi.unstubAllGlobals();
+  });
+
   it('opens the edit-tag stub from its item', () => {
-    const entries = entriesFor({ kind: 'tag', tagId: 3, tagName: 'sunset', attachedFileId: null });
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: null,
+      exemplar: null,
+    });
     const edit = entries[0];
     expect(edit).not.toBe('separator');
     if (edit !== 'separator') edit.onSelect();
@@ -102,6 +224,7 @@ describe('contextTargetFrom', () => {
       tagId: 4,
       tagName: 'mountain',
       attachedFileId: null,
+      exemplar: null,
     });
 
     document.body.innerHTML =
@@ -111,7 +234,17 @@ describe('contextTargetFrom', () => {
       tagId: 4,
       tagName: 'mountain',
       attachedFileId: 12,
+      exemplar: null,
     });
+  });
+
+  it('reads data-exemplar', () => {
+    const target = (value: string) => {
+      document.body.innerHTML = `<div data-context="tag" data-tag-id="4" data-attached-file="1" data-exemplar="${value}" id="e"></div>`;
+      return contextTargetFrom(document.getElementById('e'));
+    };
+    expect(target('negative')).toMatchObject({ exemplar: 'negative' });
+    expect(target('x')).toMatchObject({ exemplar: null });
   });
 
   it('resolves a file marker', () => {

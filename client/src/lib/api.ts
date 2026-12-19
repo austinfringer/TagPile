@@ -534,6 +534,8 @@ export interface FileInstance {
   tagId: number;
   name: string | null;
   values: FileValue[];
+  /** Set by the file routes; `null` when the file is not an exemplar of the tag. */
+  exemplar?: ExemplarPolarity | null;
 }
 
 export interface FileDetail {
@@ -1331,6 +1333,87 @@ export async function deleteTagValue(
     'delete tag value',
     libraryPath(libraryId, 'tags', tagId, 'values', valueId),
     'DELETE',
+  );
+}
+
+// ---- Exemplars -------------------------------------------------------------
+
+export type ExemplarPolarity = 'positive' | 'negative';
+
+export interface Exemplar {
+  fileId: number;
+  polarity: ExemplarPolarity;
+  /** Markdown with [[tag]] links; may be ''. */
+  description: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  file: FileSummary;
+}
+
+export interface SetExemplarInput {
+  polarity: ExemplarPolarity;
+  /** Omit to keep the stored description. */
+  description?: string;
+}
+
+export async function fetchExemplars(
+  libraryId: number,
+  tagId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<Exemplar[]> {
+  const res = await apiRequest<{ exemplars: Exemplar[] }>(
+    fetchFn,
+    'fetch exemplars',
+    libraryPath(libraryId, 'tags', tagId, 'exemplars'),
+  );
+  return res.exemplars;
+}
+
+export async function setExemplar(
+  libraryId: number,
+  tagId: number,
+  fileId: number,
+  input: SetExemplarInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<Exemplar> {
+  const res = await apiRequest<{ exemplar: Exemplar }>(
+    fetchFn,
+    'set exemplar',
+    libraryPath(libraryId, 'tags', tagId, 'exemplars', fileId),
+    'PUT',
+    input,
+  );
+  return res.exemplar;
+}
+
+export async function removeExemplar(
+  libraryId: number,
+  tagId: number,
+  fileId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'remove exemplar',
+    libraryPath(libraryId, 'tags', tagId, 'exemplars', fileId),
+    'DELETE',
+  );
+}
+
+export async function reorderExemplars(
+  libraryId: number,
+  tagId: number,
+  polarity: ExemplarPolarity,
+  fileIds: number[],
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'reorder exemplars',
+    libraryPath(libraryId, 'tags', tagId, 'exemplar-order'),
+    'PUT',
+    { polarity, fileIds },
   );
 }
 

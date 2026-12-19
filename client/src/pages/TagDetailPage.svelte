@@ -1,6 +1,19 @@
+<script lang="ts" module>
+  import type * as WikiEditorModule from '../lib/tag/WikiEditor.svelte';
+
+  export type TagTab = 'wiki' | 'aliases' | 'relationships' | 'exemplars';
+
+  /** The tab stays the same when the user moves to another tag. */
+  let lastTab: TagTab = 'wiki';
+
+  /** The editor (Tiptap) is large, so it loads in its own chunk the first time a tag shows. */
+  let wikiEditorModule: Promise<typeof WikiEditorModule> | null = null;
+  const loadWikiEditor = () => (wikiEditorModule ??= import('../lib/tag/WikiEditor.svelte'));
+</script>
+
 <script lang="ts">
-  import { tick } from 'svelte';
   import Button from '../lib/Button.svelte';
+  import Tabs from '../lib/Tabs.svelte';
   import TagChip from '../lib/TagChip.svelte';
   import {
     addAlias,
@@ -31,21 +44,13 @@
     relationshipStamp,
     resolveLibraryId,
   } from '../lib/contextmenu/contextmenu.svelte';
-  import { goBack, navigate } from '../lib/router.svelte';
+  import { navigate } from '../lib/router.svelte';
   import { tagStore, upsertTag, upsertTagDetail } from '../lib/tagStore.svelte';
   import { DEFAULT_TAG_COLOR } from '../lib/tagColors';
+  import ExemplarsSection from '../lib/tag/ExemplarsSection.svelte';
+  import ExemplarStrip from '../lib/tag/ExemplarStrip.svelte';
   import TagAutocompleteInput, { type SelectedTag } from '../lib/tag/TagAutocompleteInput.svelte';
-  import SuggestionList from '../lib/suggest/SuggestionList.svelte';
-  import TagSuggestionRow from '../lib/suggest/TagSuggestionRow.svelte';
-  import { handleSuggestionKey } from '../lib/suggest/keys';
-  import {
-    applyWikiLinkCompletion,
-    buildWikiTagLookup,
-    findActiveWikiLink,
-    getTextareaCaretRect,
-    parseWikiMarkdown,
-    type WikiInline,
-  } from '../lib/tag/wiki';
+  import { buildWikiTagLookup } from '../lib/tag/wiki';
 
   const NUMBER_RE = /^-?(?:\d+\.?\d*|\.\d+)$/;
 
@@ -92,15 +97,6 @@
     error: string | null;
   }
 
-  interface WikiTagSuggestion {
-    tagId: number;
-    aliasText: string;
-    primaryName: string;
-    color: string | null;
-    parentName: string | null;
-    fileCount: number;
-  }
-
   let {
     id,
     libraryId = null,
@@ -127,19 +123,26 @@
   // ---- Wiki state -----------------------------------------------------------
 
   let wikiText = $state('');
-  let wikiDraft = $state('');
   let editingWiki = $state(false);
   let savingWiki = $state(false);
   let wikiError = $state<string | null>(null);
-  let wikiTextarea = $state<HTMLTextAreaElement | null>(null);
-  let wikiCursor = $state(0);
-  let wikiSuggestions = $state<WikiTagSuggestion[]>([]);
-  let wikiActiveIndex = $state(0);
-  let wikiDismissedQuery = $state<string | null>(null);
-  /** Dropdown anchor in px, relative to the editor wrap; null falls back to the bottom. */
-  let wikiAnchor = $state<{ top: number; left: number } | null>(null);
+  let wikiEditor = $state<{ getMarkdown(): string }>();
+
+  // ---- Tabs -----------------------------------------------------------------
+
+  const TABS: { id: TagTab; label: string }[] = [
+    { id: 'wiki', label: 'Wiki' },
+    { id: 'aliases', label: 'Aliases' },
+    { id: 'relationships', label: 'Relationships' },
+    { id: 'exemplars', label: 'Exemplars' },
+  ];
   const uid = $props.id();
-  const wikiListId = `wiki-suggestions-${uid}`;
+  let tab = $state<TagTab>(lastTab);
+
+  function selectTab(next: TagTab) {
+    tab = next;
+    lastTab = next;
+  }
 
   // ---- Hierarchy sidebar state ----------------------------------------------
 
@@ -312,9 +315,6 @@
     colorDraft = detail.tag.color ?? DEFAULT_TAG_COLOR;
     isCategory = detail.tag.is_category === 1;
     wikiText = detail.tag.wiki_text ?? '';
-    if (!editingWiki) {
-      wikiDraft = wikiText;
-    }
     currentAliases = detail.aliases;
     aliasRows = detail.aliases.map(toAliasRow);
     relationships = detail.instances.map(toRelationship);
@@ -387,152 +387,41 @@
     };
   });
 
-  // ---- Wiki parsing & autocomplete ------------------------------------------
+  // ---- Wiki ---------------------------------------------------------------
 
   const wikiLookup = $derived.by(() => {
     const extraAliases = currentAliases.map((a) => ({ tagId: a.tag_id, text: a.text }));
     return buildWikiTagLookup(tagsById.values(), extraAliases);
   });
 
-  const wikiBlocks = $derived(parseWikiMarkdown(wikiText, wikiLookup));
-
-  const activeWikiLink = $derived(editingWiki ? findActiveWikiLink(wikiDraft, wikiCursor) : null);
-
-  const wikiAutocompleteOpen = $derived(activeWikiLink !== null && wikiSuggestions.length > 0);
-
-  let wikiSuggestRequest = 0;
-
-  $effect(() => {
-    const lib = resolvedLibraryId;
-    const link = activeWikiLink;
-    if (lib === null || link === null || link.query === wikiDismissedQuery) {
-      wikiSuggestions = [];
-      return;
-    }
-    const q = link.query.trim();
-    const timer = setTimeout(() => {
-      const reqId = ++wikiSuggestRequest;
-      listTags(lib, q, { limit: 10 })
-        .then((res) => {
-          if (reqId !== wikiSuggestRequest) return;
-          // Link with the alias that the user typed, which can be a secondary alias.
-          wikiSuggestions = res.tags.map((t) => ({
-            tagId: t.tagId,
-            aliasText: t.matchedAlias ?? t.name,
-            primaryName: t.name,
-            color: t.color,
-            parentName: t.parentName,
-            fileCount: t.fileCount,
-          }));
-          wikiActiveIndex = 0;
-        })
-        .catch(() => {
-          // Autocomplete is best-effort.
-        });
-    }, debounceMs);
-
-    return () => clearTimeout(timer);
-  });
-
   function startEditWiki() {
-    wikiDraft = wikiText;
+    selectTab('wiki');
     wikiError = null;
-    wikiDismissedQuery = null;
     editingWiki = true;
-    void tick().then(() => {
-      wikiTextarea?.focus();
-      wikiCursor = wikiTextarea?.selectionStart ?? wikiDraft.length;
-    });
   }
 
   function cancelEditWiki() {
     editingWiki = false;
-    wikiDraft = wikiText;
     wikiError = null;
-    wikiSuggestions = [];
   }
 
   async function saveWiki() {
-    if (savingWiki) return;
+    if (savingWiki || !editingWiki) return;
     savingWiki = true;
     wikiError = null;
     try {
       const libId = resolvedLibraryId ?? (await resolveLibraryId(libraryId));
-      const detail = await updateTag(libId, tagId, { wikiText: wikiDraft });
-      editingWiki = false;
-      wikiSuggestions = [];
+      const markdown = wikiEditor?.getMarkdown() ?? wikiText;
+      const detail = await updateTag(libId, tagId, { wikiText: markdown });
       applyDetail(detail);
+      editingWiki = false;
+      // The server adds and removes the links of the wiki, so the graph changes.
+      notifyRelationshipChanged();
     } catch (e) {
       wikiError = e instanceof Error ? e.message : String(e);
     } finally {
       savingWiki = false;
     }
-  }
-
-  function updateWikiCursor() {
-    wikiCursor = wikiTextarea?.selectionStart ?? wikiDraft.length;
-    if (activeWikiLink?.query !== wikiDismissedQuery) {
-      wikiDismissedQuery = null;
-    }
-  }
-
-  // The suggestion list floats under the line the caret is on, not under the textarea.
-  const WIKI_SUGGESTION_WIDTH = 320;
-
-  function positionWikiSuggestions() {
-    const textarea = wikiTextarea;
-    const rect = textarea ? getTextareaCaretRect(textarea, wikiCursor) : null;
-    if (!textarea || !rect) {
-      wikiAnchor = null;
-      return;
-    }
-    const top = textarea.offsetTop + rect.top - textarea.scrollTop + rect.height + 2;
-    const left = textarea.offsetLeft + rect.left - textarea.scrollLeft;
-    const maxLeft = Math.max(textarea.offsetLeft + textarea.clientWidth - WIKI_SUGGESTION_WIDTH, 0);
-    wikiAnchor = {
-      top: Math.max(top, 0),
-      left: Math.min(Math.max(left, 0), maxLeft),
-    };
-  }
-
-  $effect(() => {
-    if (!wikiAutocompleteOpen) {
-      wikiAnchor = null;
-      return;
-    }
-    positionWikiSuggestions();
-  });
-
-  function pickWikiSuggestion(suggestion: WikiTagSuggestion) {
-    const link = activeWikiLink;
-    if (!link) return;
-    const applied = applyWikiLinkCompletion(
-      wikiDraft,
-      link,
-      suggestion.tagId,
-      suggestion.aliasText,
-    );
-    wikiDraft = applied.text;
-    wikiCursor = applied.cursor;
-    wikiSuggestions = [];
-    wikiDismissedQuery = null;
-    void tick().then(() => {
-      wikiTextarea?.focus();
-      wikiTextarea?.setSelectionRange(applied.cursor, applied.cursor);
-    });
-  }
-
-  function onWikiKeydown(event: KeyboardEvent) {
-    handleSuggestionKey(event, {
-      count: wikiAutocompleteOpen ? wikiSuggestions.length : 0,
-      active: wikiActiveIndex,
-      setActive: (i) => (wikiActiveIndex = i),
-      pick: (i) => pickWikiSuggestion(wikiSuggestions[i]!),
-      dismiss: () => {
-        wikiDismissedQuery = activeWikiLink?.query ?? null;
-        wikiSuggestions = [];
-      },
-    });
   }
 
   // ---- Tag settings (color & category) --------------------------------------
@@ -582,7 +471,7 @@
       const libId = resolvedLibraryId ?? (await resolveLibraryId(libraryId));
       await deleteTag(libId, tagId);
       notifyRelationshipChanged();
-      goBack('/tags');
+      navigate('/tags');
     } catch (e) {
       settingsError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -997,42 +886,6 @@
   }
 </script>
 
-{#snippet renderInlines(inlines: WikiInline[])}
-  {#each inlines as node, i (i)}
-    {#if node.type === 'text'}
-      {node.text}
-    {:else if node.type === 'br'}
-      <br />
-    {:else if node.type === 'strong'}
-      <strong>{@render renderInlines(node.children)}</strong>
-    {:else if node.type === 'em'}
-      <em>{@render renderInlines(node.children)}</em>
-    {:else if node.type === 'del'}
-      <del>{@render renderInlines(node.children)}</del>
-    {:else if node.type === 'code'}
-      <code>{node.code}</code>
-    {:else if node.type === 'link'}
-      <a href={node.href} target="_blank" rel="noopener noreferrer">
-        {@render renderInlines(node.label)}
-      </a>
-    {:else if node.type === 'tag_link'}
-      {#if node.tagId !== null}
-        {@const targetId = node.tagId}
-        <span class="inline-chip">
-          <TagChip
-            name={node.label}
-            color={node.color}
-            tagId={targetId}
-            onclick={() => navigate(`/tags/${targetId}`)}
-          />
-        </span>
-      {:else}
-        <span class="wiki-unresolved">[[{node.label}]]</span>
-      {/if}
-    {/if}
-  {/each}
-{/snippet}
-
 {#snippet renderHierarchyGroup(title: string, items: TagHierarchyItem[])}
   <section class="sidebar-group" aria-label={title}>
     <h3>{title}</h3>
@@ -1059,551 +912,499 @@
   {:else if loadError}
     <p class="error">{loadError}</p>
   {:else}
-    <div class="main-column">
-      <nav class="breadcrumb">
-        <button type="button" onclick={() => goBack('/tags')}>← Back</button>
-      </nav>
-
-      <header class="tag-header">
-        <div class="title-block">
-          <div class="title-row">
-            <h1>{primaryName}</h1>
-            <span class="tag-id-badge">#{tagId}</span>
-            <TagChip name={primaryName} color={colorDraft} {tagId} />
-          </div>
-          <p class="subtitle">
-            {fileCount}
-            {fileCount === 1 ? 'file' : 'files'} tagged
-          </p>
+    <header class="tag-header">
+      <div class="title-block">
+        <div class="title-row">
+          <h1>{primaryName}</h1>
+          <span class="tag-id-badge">#{tagId}</span>
+          <TagChip name={primaryName} color={colorDraft} {tagId} />
         </div>
+        <p class="subtitle">
+          {fileCount}
+          {fileCount === 1 ? 'file' : 'files'} tagged
+        </p>
+      </div>
 
-        <div class="settings-row">
-          <label class="color-field">
-            <span class="label">Color</span>
-            <span class="color-row">
-              <input
-                type="color"
-                aria-label="Tag color"
-                bind:value={colorDraft}
-                disabled={settingsBusy}
-                onchange={(e) => void saveColor(e.currentTarget.value)}
-              />
-              <span class="color-value">{colorDraft}</span>
-            </span>
-          </label>
-
-          <label class="checkbox-label">
+      <div class="settings-row">
+        <label class="color-field">
+          <span class="label">Color</span>
+          <span class="color-row">
             <input
-              type="checkbox"
-              aria-label="Category"
-              checked={isCategory}
+              type="color"
+              aria-label="Tag color"
+              bind:value={colorDraft}
               disabled={settingsBusy}
-              onchange={(e) => void toggleCategory(e.currentTarget.checked)}
+              onchange={(e) => void saveColor(e.currentTarget.value)}
             />
-            <span>Make this tag a category</span>
-          </label>
+            <span class="color-value">{colorDraft}</span>
+          </span>
+        </label>
 
-          <Button label="Delete Tag" disabled={settingsBusy} onclick={() => void removeTag()} />
-        </div>
-      </header>
-
-      {#if settingsError}
-        <p class="error">{settingsError}</p>
-      {/if}
-
-      <!-- Primary portion: Wiki write-up -->
-      <section class="panel wiki-section" aria-label="Wiki">
-        <div class="section-header">
-          <h2 class="section-title">Wiki</h2>
-          {#if !editingWiki}
-            <Button label="Edit Wiki" accent onclick={startEditWiki} />
-          {/if}
-        </div>
+        <label class="checkbox-label">
+          <input
+            type="checkbox"
+            aria-label="Category"
+            checked={isCategory}
+            disabled={settingsBusy}
+            onchange={(e) => void toggleCategory(e.currentTarget.checked)}
+          />
+          <span>Make this tag a category</span>
+        </label>
 
         {#if editingWiki}
-          <div class="wiki-editor">
-            <div class="textarea-wrap">
-              <textarea
-                bind:this={wikiTextarea}
-                class="wiki-textarea"
-                aria-label="Wiki writeup"
-                rows="8"
-                placeholder="Write a markdown description for this tag. Enclose a tag in [[double brackets]] to link to it."
-                disabled={savingWiki}
-                bind:value={wikiDraft}
-                oninput={updateWikiCursor}
-                onclick={updateWikiCursor}
-                onkeyup={updateWikiCursor}
-                onkeydown={onWikiKeydown}
-                onscroll={positionWikiSuggestions}></textarea>
-
-              {#if wikiAutocompleteOpen}
-                <SuggestionList
-                  id={wikiListId}
-                  items={wikiSuggestions}
-                  key={(suggestion) => suggestion.tagId}
-                  active={wikiActiveIndex}
-                  ariaLabel="Wiki tag suggestions"
-                  maxHeight={220}
-                  width={WIKI_SUGGESTION_WIDTH}
-                  anchor={wikiAnchor}
-                  onActivate={(i) => (wikiActiveIndex = i)}
-                  onPick={pickWikiSuggestion}
-                >
-                  {#snippet row(suggestion)}
-                    <TagSuggestionRow
-                      name={suggestion.primaryName}
-                      color={suggestion.color}
-                      alias={suggestion.aliasText}
-                      parentName={suggestion.parentName}
-                      fileCount={suggestion.fileCount}
-                    />
-                  {/snippet}
-                </SuggestionList>
-              {/if}
-            </div>
-
-            <p class="wiki-hint">
-              Supports Markdown and <code>[[tag]]</code> links. Type <code>[[</code> to search tags by
-              alias.
-            </p>
-
-            {#if wikiError}
-              <p class="error">{wikiError}</p>
-            {/if}
-
-            <div class="wiki-actions">
-              <Button
-                label="Save Wiki"
-                accent
-                disabled={savingWiki}
-                onclick={() => void saveWiki()}
-              />
-              <Button label="Cancel" disabled={savingWiki} onclick={cancelEditWiki} />
-            </div>
-          </div>
-        {:else if wikiBlocks.length === 0}
-          <p class="placeholder">No wiki write-up yet. Click Edit Wiki to add one.</p>
+          <Button label="Save Wiki" accent disabled={savingWiki} onclick={() => void saveWiki()} />
+          <Button label="Cancel" disabled={savingWiki} onclick={cancelEditWiki} />
         {:else}
-          <div class="wiki-body">
-            {#each wikiBlocks as block, i (i)}
-              {#if block.type === 'heading'}
-                {#if block.level === 1}
-                  <h1>{@render renderInlines(block.inlines)}</h1>
-                {:else if block.level === 2}
-                  <h2>{@render renderInlines(block.inlines)}</h2>
-                {:else if block.level === 3}
-                  <h3>{@render renderInlines(block.inlines)}</h3>
-                {:else if block.level === 4}
-                  <h4>{@render renderInlines(block.inlines)}</h4>
-                {:else if block.level === 5}
-                  <h5>{@render renderInlines(block.inlines)}</h5>
-                {:else}
-                  <h6>{@render renderInlines(block.inlines)}</h6>
-                {/if}
-              {:else if block.type === 'paragraph'}
-                <p>{@render renderInlines(block.inlines)}</p>
-              {:else if block.type === 'blockquote'}
-                <blockquote>{@render renderInlines(block.inlines)}</blockquote>
-              {:else if block.type === 'code_block'}
-                <pre><code>{block.code}</code></pre>
-              {:else if block.type === 'unordered_list'}
-                <ul>
-                  {#each block.items as item, j (j)}
-                    <li>{@render renderInlines(item)}</li>
-                  {/each}
-                </ul>
-              {:else if block.type === 'ordered_list'}
-                <ol>
-                  {#each block.items as item, j (j)}
-                    <li>{@render renderInlines(item)}</li>
-                  {/each}
-                </ol>
-              {:else if block.type === 'hr'}
-                <hr />
-              {/if}
-            {/each}
-          </div>
+          <Button label="Edit Wiki" accent onclick={startEditWiki} />
         {/if}
-      </section>
+        <Button label="Delete Tag" disabled={settingsBusy} onclick={() => void removeTag()} />
+      </div>
+    </header>
 
-      <!-- Relationships & Values -->
-      <section class="panel" aria-label="Relationships & Values">
-        <h2 class="section-title">Relationships &amp; Values</h2>
+    {#if settingsError}
+      <p class="error">{settingsError}</p>
+    {/if}
 
-        {#if relationships.length === 0}
-          <p class="placeholder">No relationships or values on this tag.</p>
-        {:else}
+    <Tabs
+      items={TABS.map((item) => ({
+        ...item,
+        count:
+          item.id === 'aliases'
+            ? aliasRows.length
+            : item.id === 'relationships'
+              ? relationships.length
+              : undefined,
+      }))}
+      active={tab}
+      label="Tag sections"
+      idPrefix={uid}
+      onSelect={selectTab}
+    />
+
+    <div
+      class="tab-panel"
+      class:wiki={tab === 'wiki'}
+      role="tabpanel"
+      id="{uid}-panel"
+      aria-labelledby="{uid}-tab-{tab}"
+    >
+      {#if tab === 'wiki'}
+        <section class="wiki-section" aria-label="Wiki">
+          {#if wikiError}
+            <p class="error">{wikiError}</p>
+          {/if}
+          <div class="wiki-scroll">
+            {#if !editingWiki && wikiText.trim() === ''}
+              <p class="placeholder">No wiki write-up yet. Click Edit Wiki to add one.</p>
+            {/if}
+            {#await loadWikiEditor()}
+              <p class="placeholder">Loading editor…</p>
+            {:then { default: WikiEditor }}
+              <WikiEditor
+                bind:this={wikiEditor}
+                value={wikiText}
+                editable={editingWiki}
+                lookup={wikiLookup}
+                libraryId={resolvedLibraryId}
+                {debounceMs}
+                ariaLabel="Wiki writeup"
+                placeholder="Describe this tag. Type [[ to link a tag."
+                onOpenTag={(id) => navigate(`/tags/${id}`)}
+                onSave={() => void saveWiki()}
+              />
+            {:catch error}
+              <p class="error">Could not load the editor: {error.message}</p>
+            {/await}
+          </div>
+        </section>
+        {#if resolvedLibraryId !== null}
+          <ExemplarStrip
+            libraryId={resolvedLibraryId}
+            {tagId}
+            onManage={() => selectTab('exemplars')}
+          />
+        {/if}
+      {:else if tab === 'aliases'}
+        <section class="panel" aria-label="Aliases">
+          <h2 class="section-title">Aliases</h2>
           <div class="item-list">
-            {#each relationships as rel (rel.tagId)}
-              <div class="relationship-group">
-                <div class="relationship-header">
-                  <TagChip
-                    name={rel.name}
-                    color={rel.color}
-                    tagId={rel.tagId}
-                    onclick={() => navigate(`/tags/${rel.tagId}`)}
+            {#each aliasRows as row (row.aliasId)}
+              <div class="item-card">
+                <div class="item-row">
+                  <input
+                    type="text"
+                    class="value-input"
+                    aria-label="Alias text"
+                    bind:value={row.textDraft}
+                    disabled={row.busy}
+                    onkeydown={(e) => onAliasKeydown(e, row)}
                   />
-                  <div class="relationship-actions">
-                    <Button
-                      label="+ Value"
-                      disabled={rel.busy}
-                      onclick={() => selectRelationshipForAdd(rel)}
+                  <label class="checkbox-label">
+                    <input
+                      type="checkbox"
+                      aria-label="Primary alias"
+                      checked={row.isPrimary}
+                      disabled={row.busy}
+                      onchange={(e) => void toggleAliasPrimary(row, e.currentTarget.checked)}
                     />
-                    <Button
-                      label="Remove Relationship"
-                      disabled={rel.busy}
-                      onclick={() => void removeRelationship(rel)}
+                    <span>Primary</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input
+                      type="checkbox"
+                      aria-label="Shorthand alias"
+                      checked={row.isShorthand}
+                      disabled={row.busy}
+                      onchange={(e) => void toggleAliasShorthand(row, e.currentTarget.checked)}
                     />
-                  </div>
+                    <span>Shorthand</span>
+                  </label>
+                  <Button
+                    label="Save"
+                    accent
+                    disabled={!canSaveAlias(row)}
+                    onclick={() => void saveAliasText(row)}
+                  />
+                  <Button
+                    label="Delete"
+                    disabled={row.busy || aliasRows.length <= 1}
+                    onclick={() => void removeAliasRow(row)}
+                  />
                 </div>
-                {#if rel.error}
-                  <p class="error">{rel.error}</p>
-                {/if}
-
-                {#if rel.rows.length > 0}
-                  <div class="value-list">
-                    {#each rel.rows as row (row.valueId)}
-                      <div class="item-card">
-                        <div class="item-row">
-                          <span class="kind-badge">{kindLabel(row.kind)}</span>
-
-                          {#if row.kind === 'parent'}
-                            <div class="tag-input-wrap">
-                              <TagAutocompleteInput
-                                libraryId={resolvedLibraryId}
-                                bind:selected={row.selectedTag}
-                                excludeTagId={tagId}
-                                disabled={row.busy}
-                                {debounceMs}
-                                ariaLabel="Parent tag"
-                                onSelect={(picked) => void replaceStructuralTag(row, picked)}
-                              />
-                            </div>
-                            <label class="checkbox-label">
-                              <input
-                                type="checkbox"
-                                aria-label="Primary parent"
-                                checked={row.primary}
-                                disabled={row.busy}
-                                onchange={(e) =>
-                                  void toggleParentPrimary(row, e.currentTarget.checked)}
-                              />
-                              <span>Primary</span>
-                            </label>
-                          {:else if row.kind === 'component'}
-                            <div class="tag-input-wrap">
-                              <TagAutocompleteInput
-                                libraryId={resolvedLibraryId}
-                                bind:selected={row.selectedTag}
-                                excludeTagId={tagId}
-                                disabled={row.busy}
-                                {debounceMs}
-                                ariaLabel="Component tag"
-                                onSelect={(picked) => void replaceStructuralTag(row, picked)}
-                              />
-                            </div>
-                            <label class="checkbox-label">
-                              <input
-                                type="checkbox"
-                                aria-label="Recursive component"
-                                checked={row.recursive}
-                                disabled={row.busy}
-                                onchange={(e) =>
-                                  void toggleComponentFlags(
-                                    row,
-                                    e.currentTarget.checked,
-                                    row.attributed,
-                                  )}
-                              />
-                              <span>Recursive</span>
-                            </label>
-                            <label class="checkbox-label">
-                              <input
-                                type="checkbox"
-                                aria-label="Attributed component"
-                                checked={row.attributed}
-                                disabled={row.busy}
-                                onchange={(e) =>
-                                  void toggleComponentFlags(
-                                    row,
-                                    row.recursive,
-                                    e.currentTarget.checked,
-                                  )}
-                              />
-                              <span>Attributed</span>
-                            </label>
-                          {:else if row.kind === 'text'}
-                            <input
-                              type="text"
-                              class="value-input"
-                              aria-label="Text value"
-                              bind:value={row.textDraft}
-                              disabled={row.busy}
-                              onkeydown={(e) => onValueKeydown(e, row)}
-                            />
-                            <Button
-                              label="Save"
-                              accent
-                              disabled={!canSaveValueRow(row)}
-                              onclick={() => void saveValueRow(row)}
-                            />
-                          {:else if row.kind === 'number'}
-                            <input
-                              type="text"
-                              inputmode="decimal"
-                              class="value-input"
-                              aria-label="Number value"
-                              aria-invalid={isNumberInvalid(row)}
-                              bind:value={row.numberDraft}
-                              disabled={row.busy}
-                              onkeydown={(e) => onValueKeydown(e, row)}
-                            />
-                            <Button
-                              label="Save"
-                              accent
-                              disabled={!canSaveValueRow(row)}
-                              onclick={() => void saveValueRow(row)}
-                            />
-                          {:else if row.kind === 'tag'}
-                            <div class="tag-input-wrap">
-                              <TagAutocompleteInput
-                                libraryId={resolvedLibraryId}
-                                bind:selected={row.selectedTag}
-                                excludeTagId={row.instanceTagId}
-                                disabled={row.busy}
-                                {debounceMs}
-                                ariaLabel="Tag value"
-                                onSelect={(picked) => void saveTagValueRow(row, picked)}
-                              />
-                            </div>
-                          {/if}
-
-                          <Button
-                            label="Delete"
-                            disabled={row.busy}
-                            onclick={() => void removeValueRow(row)}
-                          />
-                        </div>
-
-                        {#if isNumberInvalid(row)}
-                          <p class="validation-error">Enter a valid number.</p>
-                        {/if}
-                        {#if row.rowError}
-                          <p class="error">{row.rowError}</p>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
+                {#if row.rowError}
+                  <p class="error">{row.rowError}</p>
                 {/if}
               </div>
             {/each}
           </div>
-        {/if}
 
-        <!-- Add relationship / value -->
-        <div class="add-value-box">
-          <span class="label">Add relationship or value</span>
-          <div class="add-value-grid">
-            <div class="field">
-              <span class="label">Related tag</span>
-              <TagAutocompleteInput
-                libraryId={resolvedLibraryId}
-                bind:selected={newRelatedTag}
-                excludeTagId={tagId}
-                disabled={addingValue}
-                {debounceMs}
-                ariaLabel="Related tag"
-              />
-            </div>
-
-            <label class="field">
-              <span class="label">Value type</span>
-              <select
-                aria-label="Value type"
-                bind:value={newValueKind}
-                disabled={addingValue}
-                onchange={() => (addValueError = null)}
-              >
-                <option value="parent">Parent</option>
-                <option value="component">Component</option>
-                <option value="text">Text</option>
-                <option value="number">Number</option>
-                <option value="tag">Tag</option>
-                <option value="none">None (relationship only)</option>
-              </select>
-            </label>
-          </div>
-
-          {#if newValueKind === 'parent'}
-            <div class="option-row">
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  aria-label="New primary parent"
-                  bind:checked={newParentPrimary}
-                  disabled={addingValue}
-                />
-                <span>Primary</span>
-              </label>
-            </div>
-          {:else if newValueKind === 'component'}
-            <div class="option-row">
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  aria-label="New recursive component"
-                  bind:checked={newComponentRecursive}
-                  disabled={addingValue}
-                />
-                <span>Recursive</span>
-              </label>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  aria-label="New attributed component"
-                  bind:checked={newComponentAttributed}
-                  disabled={addingValue}
-                />
-                <span>Attributed</span>
-              </label>
-            </div>
-          {:else if newValueKind === 'text'}
+          <div class="add-row">
             <input
               type="text"
               class="value-input"
-              aria-label="New text value"
-              placeholder="Enter text value"
-              bind:value={newTextValue}
-              disabled={addingValue}
+              aria-label="New alias"
+              placeholder="Add new alias"
+              bind:value={newAliasText}
+              disabled={addingAlias}
+              onkeydown={onNewAliasKeydown}
             />
-          {:else if newValueKind === 'number'}
-            <input
-              type="text"
-              inputmode="decimal"
-              class="value-input"
-              aria-label="New number value"
-              aria-invalid={newNumberInvalid}
-              placeholder="Enter numeric value"
-              bind:value={newNumberText}
-              disabled={addingValue}
-            />
-            {#if newNumberInvalid}
-              <p class="validation-error">Enter a valid number.</p>
-            {/if}
-          {:else if newValueKind === 'tag'}
-            <div class="field">
-              <span class="label">Referenced tag</span>
-              <TagAutocompleteInput
-                libraryId={resolvedLibraryId}
-                bind:selected={newRefTag}
-                excludeTagId={newRelatedTag?.tagId ?? tagId}
-                disabled={addingValue}
-                {debounceMs}
-                ariaLabel="New tag value"
-              />
-            </div>
-          {/if}
-
-          {#if addValueError}
-            <p class="error">{addValueError}</p>
-          {/if}
-
-          <div class="add-actions">
             <Button
-              label="Add Value"
+              label="Add Alias"
               accent
-              disabled={!canAddValue}
-              onclick={() => void createNewValue()}
+              disabled={!canAddAlias}
+              onclick={() => void createNewAlias()}
             />
           </div>
-        </div>
-      </section>
+          {#if aliasError}
+            <p class="error">{aliasError}</p>
+          {/if}
+        </section>
+      {:else if tab === 'relationships'}
+        <section class="panel" aria-label="Relationships & Values">
+          <h2 class="section-title">Relationships &amp; Values</h2>
 
-      <!-- Aliases -->
-      <section class="panel" aria-label="Aliases">
-        <h2 class="section-title">Aliases</h2>
-        <div class="item-list">
-          {#each aliasRows as row (row.aliasId)}
-            <div class="item-card">
-              <div class="item-row">
-                <input
-                  type="text"
-                  class="value-input"
-                  aria-label="Alias text"
-                  bind:value={row.textDraft}
-                  disabled={row.busy}
-                  onkeydown={(e) => onAliasKeydown(e, row)}
+          {#if relationships.length === 0}
+            <p class="placeholder">No relationships or values on this tag.</p>
+          {:else}
+            <div class="item-list">
+              {#each relationships as rel (rel.tagId)}
+                <div class="relationship-group">
+                  <div class="relationship-header">
+                    <TagChip
+                      name={rel.name}
+                      color={rel.color}
+                      tagId={rel.tagId}
+                      onclick={() => navigate(`/tags/${rel.tagId}`)}
+                    />
+                    <div class="relationship-actions">
+                      <Button
+                        label="+ Value"
+                        disabled={rel.busy}
+                        onclick={() => selectRelationshipForAdd(rel)}
+                      />
+                      <Button
+                        label="Remove Relationship"
+                        disabled={rel.busy}
+                        onclick={() => void removeRelationship(rel)}
+                      />
+                    </div>
+                  </div>
+                  {#if rel.error}
+                    <p class="error">{rel.error}</p>
+                  {/if}
+
+                  {#if rel.rows.length > 0}
+                    <div class="value-list">
+                      {#each rel.rows as row (row.valueId)}
+                        <div class="item-card">
+                          <div class="item-row">
+                            <span class="kind-badge">{kindLabel(row.kind)}</span>
+
+                            {#if row.kind === 'parent'}
+                              <div class="tag-input-wrap">
+                                <TagAutocompleteInput
+                                  libraryId={resolvedLibraryId}
+                                  bind:selected={row.selectedTag}
+                                  excludeTagId={tagId}
+                                  disabled={row.busy}
+                                  {debounceMs}
+                                  ariaLabel="Parent tag"
+                                  onSelect={(picked) => void replaceStructuralTag(row, picked)}
+                                />
+                              </div>
+                              <label class="checkbox-label">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Primary parent"
+                                  checked={row.primary}
+                                  disabled={row.busy}
+                                  onchange={(e) =>
+                                    void toggleParentPrimary(row, e.currentTarget.checked)}
+                                />
+                                <span>Primary</span>
+                              </label>
+                            {:else if row.kind === 'component'}
+                              <div class="tag-input-wrap">
+                                <TagAutocompleteInput
+                                  libraryId={resolvedLibraryId}
+                                  bind:selected={row.selectedTag}
+                                  excludeTagId={tagId}
+                                  disabled={row.busy}
+                                  {debounceMs}
+                                  ariaLabel="Component tag"
+                                  onSelect={(picked) => void replaceStructuralTag(row, picked)}
+                                />
+                              </div>
+                              <label class="checkbox-label">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Recursive component"
+                                  checked={row.recursive}
+                                  disabled={row.busy}
+                                  onchange={(e) =>
+                                    void toggleComponentFlags(
+                                      row,
+                                      e.currentTarget.checked,
+                                      row.attributed,
+                                    )}
+                                />
+                                <span>Recursive</span>
+                              </label>
+                              <label class="checkbox-label">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Attributed component"
+                                  checked={row.attributed}
+                                  disabled={row.busy}
+                                  onchange={(e) =>
+                                    void toggleComponentFlags(
+                                      row,
+                                      row.recursive,
+                                      e.currentTarget.checked,
+                                    )}
+                                />
+                                <span>Attributed</span>
+                              </label>
+                            {:else if row.kind === 'text'}
+                              <input
+                                type="text"
+                                class="value-input"
+                                aria-label="Text value"
+                                bind:value={row.textDraft}
+                                disabled={row.busy}
+                                onkeydown={(e) => onValueKeydown(e, row)}
+                              />
+                              <Button
+                                label="Save"
+                                accent
+                                disabled={!canSaveValueRow(row)}
+                                onclick={() => void saveValueRow(row)}
+                              />
+                            {:else if row.kind === 'number'}
+                              <input
+                                type="text"
+                                inputmode="decimal"
+                                class="value-input"
+                                aria-label="Number value"
+                                aria-invalid={isNumberInvalid(row)}
+                                bind:value={row.numberDraft}
+                                disabled={row.busy}
+                                onkeydown={(e) => onValueKeydown(e, row)}
+                              />
+                              <Button
+                                label="Save"
+                                accent
+                                disabled={!canSaveValueRow(row)}
+                                onclick={() => void saveValueRow(row)}
+                              />
+                            {:else if row.kind === 'tag'}
+                              <div class="tag-input-wrap">
+                                <TagAutocompleteInput
+                                  libraryId={resolvedLibraryId}
+                                  bind:selected={row.selectedTag}
+                                  excludeTagId={row.instanceTagId}
+                                  disabled={row.busy}
+                                  {debounceMs}
+                                  ariaLabel="Tag value"
+                                  onSelect={(picked) => void saveTagValueRow(row, picked)}
+                                />
+                              </div>
+                            {/if}
+
+                            <Button
+                              label="Delete"
+                              disabled={row.busy}
+                              onclick={() => void removeValueRow(row)}
+                            />
+                          </div>
+
+                          {#if isNumberInvalid(row)}
+                            <p class="validation-error">Enter a valid number.</p>
+                          {/if}
+                          {#if row.rowError}
+                            <p class="error">{row.rowError}</p>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          <!-- Add relationship / value -->
+          <div class="add-value-box">
+            <span class="label">Add relationship or value</span>
+            <div class="add-value-grid">
+              <div class="field">
+                <span class="label">Related tag</span>
+                <TagAutocompleteInput
+                  libraryId={resolvedLibraryId}
+                  bind:selected={newRelatedTag}
+                  excludeTagId={tagId}
+                  disabled={addingValue}
+                  {debounceMs}
+                  ariaLabel="Related tag"
                 />
+              </div>
+
+              <label class="field">
+                <span class="label">Value type</span>
+                <select
+                  aria-label="Value type"
+                  bind:value={newValueKind}
+                  disabled={addingValue}
+                  onchange={() => (addValueError = null)}
+                >
+                  <option value="parent">Parent</option>
+                  <option value="component">Component</option>
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="tag">Tag</option>
+                  <option value="none">None (relationship only)</option>
+                </select>
+              </label>
+            </div>
+
+            {#if newValueKind === 'parent'}
+              <div class="option-row">
                 <label class="checkbox-label">
                   <input
                     type="checkbox"
-                    aria-label="Primary alias"
-                    checked={row.isPrimary}
-                    disabled={row.busy}
-                    onchange={(e) => void toggleAliasPrimary(row, e.currentTarget.checked)}
+                    aria-label="New primary parent"
+                    bind:checked={newParentPrimary}
+                    disabled={addingValue}
                   />
                   <span>Primary</span>
                 </label>
+              </div>
+            {:else if newValueKind === 'component'}
+              <div class="option-row">
                 <label class="checkbox-label">
                   <input
                     type="checkbox"
-                    aria-label="Shorthand alias"
-                    checked={row.isShorthand}
-                    disabled={row.busy}
-                    onchange={(e) => void toggleAliasShorthand(row, e.currentTarget.checked)}
+                    aria-label="New recursive component"
+                    bind:checked={newComponentRecursive}
+                    disabled={addingValue}
                   />
-                  <span>Shorthand</span>
+                  <span>Recursive</span>
                 </label>
-                <Button
-                  label="Save"
-                  accent
-                  disabled={!canSaveAlias(row)}
-                  onclick={() => void saveAliasText(row)}
-                />
-                <Button
-                  label="Delete"
-                  disabled={row.busy || aliasRows.length <= 1}
-                  onclick={() => void removeAliasRow(row)}
+                <label class="checkbox-label">
+                  <input
+                    type="checkbox"
+                    aria-label="New attributed component"
+                    bind:checked={newComponentAttributed}
+                    disabled={addingValue}
+                  />
+                  <span>Attributed</span>
+                </label>
+              </div>
+            {:else if newValueKind === 'text'}
+              <input
+                type="text"
+                class="value-input"
+                aria-label="New text value"
+                placeholder="Enter text value"
+                bind:value={newTextValue}
+                disabled={addingValue}
+              />
+            {:else if newValueKind === 'number'}
+              <input
+                type="text"
+                inputmode="decimal"
+                class="value-input"
+                aria-label="New number value"
+                aria-invalid={newNumberInvalid}
+                placeholder="Enter numeric value"
+                bind:value={newNumberText}
+                disabled={addingValue}
+              />
+              {#if newNumberInvalid}
+                <p class="validation-error">Enter a valid number.</p>
+              {/if}
+            {:else if newValueKind === 'tag'}
+              <div class="field">
+                <span class="label">Referenced tag</span>
+                <TagAutocompleteInput
+                  libraryId={resolvedLibraryId}
+                  bind:selected={newRefTag}
+                  excludeTagId={newRelatedTag?.tagId ?? tagId}
+                  disabled={addingValue}
+                  {debounceMs}
+                  ariaLabel="New tag value"
                 />
               </div>
-              {#if row.rowError}
-                <p class="error">{row.rowError}</p>
-              {/if}
+            {/if}
+
+            {#if addValueError}
+              <p class="error">{addValueError}</p>
+            {/if}
+
+            <div class="add-actions">
+              <Button
+                label="Add Value"
+                accent
+                disabled={!canAddValue}
+                onclick={() => void createNewValue()}
+              />
             </div>
-          {/each}
-        </div>
+          </div>
+        </section>
 
-        <div class="add-row">
-          <input
-            type="text"
-            class="value-input"
-            aria-label="New alias"
-            placeholder="Add new alias"
-            bind:value={newAliasText}
-            disabled={addingAlias}
-            onkeydown={onNewAliasKeydown}
-          />
-          <Button
-            label="Add Alias"
-            accent
-            disabled={!canAddAlias}
-            onclick={() => void createNewAlias()}
-          />
-        </div>
-        {#if aliasError}
-          <p class="error">{aliasError}</p>
-        {/if}
-      </section>
+        <section class="panel hierarchy" aria-label="Tag hierarchy">
+          <h2 class="section-title">Hierarchy</h2>
+          <div class="hierarchy-grid">
+            {@render renderHierarchyGroup('Parents', parents)}
+            {@render renderHierarchyGroup('Ancestors', ancestors)}
+            {@render renderHierarchyGroup('Children', children)}
+            {@render renderHierarchyGroup('Descendants', descendants)}
+          </div>
+        </section>
+      {:else if resolvedLibraryId !== null}
+        <ExemplarsSection libraryId={resolvedLibraryId} {tagId} lookup={wikiLookup} {debounceMs} />
+      {/if}
     </div>
-
-    <aside class="hierarchy-sidebar" aria-label="Tag hierarchy">
-      <h2>Hierarchy</h2>
-      {@render renderHierarchyGroup('Parents', parents)}
-      {@render renderHierarchyGroup('Ancestors', ancestors)}
-      {@render renderHierarchyGroup('Children', children)}
-      {@render renderHierarchyGroup('Descendants', descendants)}
-    </aside>
   {/if}
 </div>
 
@@ -1612,33 +1413,12 @@
 
   .tag-detail-page {
     display: flex;
-    gap: 0;
-    align-items: stretch;
-    min-height: 100vh;
-  }
-
-  .main-column {
-    display: flex;
-    flex: 1;
-    min-width: 0;
     flex-direction: column;
-    gap: 14px;
-    padding: 20px;
+    gap: 12px;
+    height: 100%;
+    min-height: 0;
+    padding: 20px 20px 0;
     background: $color-shell-bg;
-  }
-
-  .breadcrumb button {
-    padding: 0;
-    font-family: inherit;
-    font-size: 13px;
-    color: $color-text-dim;
-    background: none;
-    border: 0;
-    cursor: pointer;
-
-    &:hover {
-      color: $color-text-strong;
-    }
   }
 
   .tag-header {
@@ -1723,13 +1503,6 @@
     border-radius: 2px;
   }
 
-  .section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
   .section-title {
     margin: 0;
     font-size: 14px;
@@ -1755,151 +1528,43 @@
 
   /* Wiki styles */
 
-  .wiki-editor {
+  .tab-panel {
     display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding-bottom: 20px;
+    overflow-y: auto;
+
+    /* The wiki fills the panel; its own area scrolls, and the exemplars stay at the bottom. */
+    &.wiki {
+      gap: 0;
+      padding-bottom: 0;
+      overflow: hidden;
+    }
+  }
+
+  .wiki-section {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    background: $color-sidebar-bg;
+  }
+
+  .wiki-section > .error {
+    padding: 10px 14px 0;
+  }
+
+  .wiki-scroll {
+    display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .textarea-wrap {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .wiki-textarea {
-    width: 100%;
-    min-height: 160px;
-    padding: 10px;
-    font-family: $font-body;
-    font-size: 13px;
-    line-height: 1.5;
-    color: $color-text-strong;
-    resize: vertical;
-    background: $color-panel-bg;
-    border: 0;
-    border-radius: 2px;
-
-    &:focus {
-      outline: none;
-    }
-  }
-
-  .wiki-hint {
-    margin: 0;
-    font-size: 11px;
-    color: $color-text-dim;
-
-    code {
-      padding: 1px 4px;
-      font-family: $font-mono;
-      background: $color-panel-bg;
-      border-radius: 2px;
-    }
-  }
-
-  .wiki-actions {
-    display: flex;
-    gap: 8px;
-  }
-
-  .wiki-body {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    font-size: 14px;
-    line-height: 1.6;
-    color: $color-text-strong;
-
-    h1,
-    h2,
-    h3,
-    h4,
-    h5,
-    h6 {
-      margin: 4px 0 0;
-      color: $color-text-strong;
-    }
-
-    h1 {
-      font-size: 18px;
-    }
-
-    h2 {
-      font-size: 16px;
-    }
-
-    h3 {
-      font-size: 14px;
-    }
-
-    p,
-    ul,
-    ol,
-    blockquote,
-    pre {
-      margin: 0;
-    }
-
-    ul,
-    ol {
-      padding-left: 20px;
-    }
-
-    blockquote {
-      padding-left: 10px;
-      color: $color-text-dim;
-      border-left: 3px solid $color-border;
-    }
-
-    code {
-      padding: 1px 5px;
-      font-family: $font-mono;
-      font-size: 12px;
-      background: $color-panel-bg;
-      border: 0;
-      border-radius: 2px;
-    }
-
-    pre {
-      padding: 10px;
-      overflow-x: auto;
-      background: $color-panel-bg;
-      border: 0;
-      border-radius: 2px;
-
-      code {
-        padding: 0;
-        background: none;
-        border: 0;
-      }
-    }
-
-    a {
-      color: $color-jobs-accent;
-      text-decoration: underline;
-    }
-
-    hr {
-      width: 100%;
-      border: 0;
-      border-top: 1px solid $color-border;
-    }
-  }
-
-  .inline-chip {
-    display: inline-flex;
-    vertical-align: middle;
-  }
-
-  .wiki-unresolved {
-    padding: 0 4px;
-    font-family: $font-mono;
-    font-size: 12px;
-    color: $color-text-dim;
-    background: $color-panel-bg;
-    border: 0;
-    border-radius: 2px;
+    min-height: 0;
+    padding: 12px 14px 16px;
+    overflow-y: auto;
   }
 
   /* Relationships & Aliases styles */
@@ -2038,21 +1703,10 @@
 
   /* Sidebar styles */
 
-  .hierarchy-sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    flex-shrink: 0;
-    width: 280px;
-    padding: 20px;
-    background: $color-sidebar-bg;
-
-    h2 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 600;
-      color: $color-text-strong;
-    }
+  .hierarchy-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 14px;
   }
 
   .sidebar-group {

@@ -352,4 +352,29 @@ export const migrations: Migration[] = [
       UPDATE tags SET color = NULL WHERE lower(trim(color)) = '#2563eb';
     `,
   },
+  {
+    name: '0006_tag_exemplars',
+    sql: `
+      -- A file that is an example (positive) or a non-example (negative) of one tag, for the
+      -- tag wiki and for the tagger context. One row for each (tag, file): a file is never
+      -- both. position orders one gallery (one tag and one polarity). The data is per tag,
+      -- so it is per library; the write path checks that the file has a location in the
+      -- tag's library.
+      CREATE TABLE tag_exemplars (
+        tag_id INTEGER NOT NULL,
+        file_id INTEGER NOT NULL,
+        polarity TEXT NOT NULL CHECK (polarity IN ('positive', 'negative')),
+        description TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (tag_id, file_id),
+        FOREIGN KEY (tag_id) REFERENCES tags (tag_id) ON DELETE CASCADE,
+        FOREIGN KEY (file_id) REFERENCES files (file_id) ON DELETE CASCADE,
+        FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+      );
+      CREATE INDEX idx_tag_exemplars_file ON tag_exemplars (file_id);
+    `,
+  },
 ];

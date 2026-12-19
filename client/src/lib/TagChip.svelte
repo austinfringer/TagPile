@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ExemplarPolarity } from './api';
   import { tagColorSpec } from './tagColors';
 
   let {
@@ -9,6 +10,7 @@
     mark,
     tagId,
     attachedFileId,
+    exemplar,
   }: {
     name: string;
     color?: string | null;
@@ -22,9 +24,19 @@
     /** Set when the tag is attached to a file (inspector, file page): the context menu
      *  gains Add Value / Edit Relationship for this file. */
     attachedFileId?: number | null;
+    /** The file in `attachedFileId` is an example (`positive`) or a non-example
+     *  (`negative`) of this tag. */
+    exemplar?: ExemplarPolarity | null;
   } = $props();
 
   const spec = $derived(tagColorSpec(color));
+  const title = $derived(
+    exemplar === 'positive'
+      ? `${name} (exemplar)`
+      : exemplar === 'negative'
+        ? `${name} (non-example)`
+        : name,
+  );
 </script>
 
 {#if onclick}
@@ -37,15 +49,22 @@
     style:background-color={spec.fill}
     style:border-color={spec.border}
     style:color={spec.text}
-    title={name}
+    {title}
     data-context={tagId === undefined ? undefined : 'tag'}
     data-tag-id={tagId}
     data-tag-name={tagId === undefined ? undefined : name}
     data-attached-file={attachedFileId ?? undefined}
+    data-exemplar={exemplar ?? undefined}
     {disabled}
     {onclick}
   >
-    {name}
+    {name}{#if exemplar}<span
+        class="exemplar-badge"
+        class:negative={exemplar === 'negative'}
+        aria-hidden="true"
+      >
+        {exemplar === 'positive' ? '★' : '⊘'}
+      </span>{/if}
   </button>
 {:else}
   <span
@@ -55,13 +74,20 @@
     style:background-color={spec.fill}
     style:border-color={spec.border}
     style:color={spec.text}
-    title={name}
+    {title}
     data-context={tagId === undefined ? undefined : 'tag'}
     data-tag-id={tagId}
     data-tag-name={tagId === undefined ? undefined : name}
     data-attached-file={attachedFileId ?? undefined}
+    data-exemplar={exemplar ?? undefined}
   >
-    {name}
+    {name}{#if exemplar}<span
+        class="exemplar-badge"
+        class:negative={exemplar === 'negative'}
+        aria-hidden="true"
+      >
+        {exemplar === 'positive' ? '★' : '⊘'}
+      </span>{/if}
   </span>
 {/if}
 
@@ -79,6 +105,12 @@
     white-space: nowrap;
     border: 1px solid transparent;
     border-radius: 2px;
+  }
+
+  .exemplar-badge {
+    margin-left: 3px;
+    font-size: 10px;
+    line-height: 1;
   }
 
   .tag-chip {

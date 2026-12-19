@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FolderInfo } from '../api';
+import type { FolderInfo, QueriedFile } from '../api';
 import { clearPreviews } from '../previews.svelte';
 import SelectionInspector from './SelectionInspector.svelte';
 
@@ -70,5 +70,39 @@ describe('SelectionInspector folder', () => {
   it('hides the reset when nothing is pinned', () => {
     renderFolder(FOLDER, { canTag: true });
     expect(screen.queryByRole('button', { name: 'Reset to default' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SelectionInspector exemplars', () => {
+  afterEach(() => {
+    cleanup();
+    clearPreviews();
+    vi.unstubAllGlobals();
+  });
+
+  it('marks an instance that is a non-example', () => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(JSON.stringify({ previews: [], notFound: [] })),
+    );
+    const detail = {
+      fileId: 7,
+      name: 'a.jpg',
+      instances: [
+        { tagId: 1, name: 'Sun', values: [], exemplar: 'negative' },
+        { tagId: 2, name: 'Sea', values: [], exemplar: null },
+      ],
+    } as unknown as QueriedFile;
+    const { container } = render(SelectionInspector, {
+      detail,
+      selection: [7],
+      filesById: new Map(),
+      tagInfo: new Map(),
+    });
+    expect(container.querySelector('[data-tag-id="1"]')).toHaveAttribute(
+      'data-exemplar',
+      'negative',
+    );
+    expect(container.querySelector('[data-tag-id="2"]')).not.toHaveAttribute('data-exemplar');
   });
 });

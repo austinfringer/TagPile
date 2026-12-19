@@ -5,10 +5,20 @@ import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import type { TagValue, TagValueUpdate } from '../db/tagging_operations.ts';
+import {
+  MAX_EXEMPLAR_DESCRIPTION,
+  getExemplar,
+  isExemplarPolarity,
+  listExemplars,
+  removeExemplar,
+  reorderExemplars,
+  setExemplar,
+} from '../db/exemplar_operations.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import { isPositiveInt, parseId, parseQueryInt, parseQueryString, sendError } from './util.ts';
 
 export const MAX_TAG_PAGE = 500;
+export const MAX_EXEMPLAR_ORDER = 500;
 
 /** The body of a new tag-tag value. */
 export type TagValueInput =
@@ -388,6 +398,83 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     const valueId = parseId(req.params.valueId);
     if (valueId === null) return res.status(404).json({ error: 'Value not found' });
     if (attempt(res, () => tagOps.deleteTagValueById(db, ids[0]!, valueId))) {
+      res.status(204).send();
+    }
+  });
+
+  //Exemplars
+
+  router.get('/tags/:tagId/exemplars', canRead, (req, res) => {
+    const ids = resolveTags(res, req.params.tagId);
+    if (!ids) return;
+    res.status(200).json({ exemplars: listExemplars(db, ids[0]!, libraryIdOf(res)) });
+  });
+
+  router.put('/tags/:tagId/exemplars/:fileId', canWrite, (req, res) => {
+    const ids = resolveTags(res, req.params.tagId);
+    if (!ids) return;
+    const fileId = parseId(req.params.fileId);
+    if (fileId === null) return res.status(404).json({ error: 'File not found' });
+    const body: unknown = req.body;
+    const input = isObject(body) ? body : {};
+    const { polarity, description } = input;
+    if (!isExemplarPolarity(polarity)) {
+      return res.status(400).json({ error: "polarity must be 'positive' or 'negative'" });
+    }
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' || description.length > MAX_EXEMPLAR_DESCRIPTION)
+    ) {
+      return res.status(400).json({
+        error: `description must be a string of at most ${MAX_EXEMPLAR_DESCRIPTION} characters`,
+      });
+    }
+    const tagId = ids[0]!;
+    const libraryId = libraryIdOf(res);
+    let created = false;
+    const ok = attempt(res, () => {
+      created = setExemplar(
+        db,
+        tagId,
+        fileId,
+        libraryId,
+        { polarity, description },
+        scopeOf(res).userId,
+      ).created;
+    });
+    if (!ok) return;
+    res.status(created ? 201 : 200).json({ exemplar: getExemplar(db, tagId, fileId, libraryId) });
+  });
+
+  router.delete('/tags/:tagId/exemplars/:fileId', canWrite, (req, res) => {
+    const ids = resolveTags(res, req.params.tagId);
+    if (!ids) return;
+    const fileId = parseId(req.params.fileId);
+    if (fileId === null) return res.status(404).json({ error: 'Exemplar not found' });
+    if (attempt(res, () => removeExemplar(db, ids[0]!, fileId, libraryIdOf(res)))) {
+      res.status(204).send();
+    }
+  });
+
+  router.put('/tags/:tagId/exemplar-order', canWrite, (req, res) => {
+    const ids = resolveTags(res, req.params.tagId);
+    if (!ids) return;
+    const body: unknown = req.body;
+    const input = isObject(body) ? body : {};
+    const { polarity, fileIds } = input;
+    if (!isExemplarPolarity(polarity)) {
+      return res.status(400).json({ error: "polarity must be 'positive' or 'negative'" });
+    }
+    if (
+      !Array.isArray(fileIds) ||
+      fileIds.length > MAX_EXEMPLAR_ORDER ||
+      !fileIds.every(isPositiveInt)
+    ) {
+      return res.status(400).json({
+        error: `fileIds must be an array of at most ${MAX_EXEMPLAR_ORDER} positive integers`,
+      });
+    }
+    if (attempt(res, () => reorderExemplars(db, ids[0]!, libraryIdOf(res), polarity, fileIds))) {
       res.status(204).send();
     }
   });

@@ -71,6 +71,7 @@
         color: info?.color ?? null,
         isCategory: info?.isCategory ?? false,
         values: instance.values,
+        exemplar: instance.exemplar ?? null,
       };
     }),
   );
@@ -189,6 +190,7 @@
                     color={tag.color}
                     tagId={tag.tagId}
                     attachedFileId={file.fileId}
+                    exemplar={tag.exemplar}
                     onclick={() => navigate(`/tags/${tag.tagId}`)}
                   />
                   {#if tag.isCategory}
