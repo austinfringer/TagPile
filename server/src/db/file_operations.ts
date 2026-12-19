@@ -1,5 +1,6 @@
 import type { Db } from './index.ts';
 import { inClause, visibleFilesClause } from './library_operations.ts';
+import { resolvePrimary } from './merge_operations.ts';
 import { resolveTagColors } from './tag_colors.ts';
 
 export type LocationRecord = {
@@ -71,6 +72,8 @@ export function migrateFileData(
   newFileId: number,
   libraryId: number,
 ): void {
+  //A member holds no data: the data is read from its primary.
+  const sourceFileId = resolvePrimary(db, libraryId, oldFileId);
   //Copy over tags. file_count only grows for instances the insert actually adds.
   const tagIds = (
     db
@@ -79,7 +82,7 @@ export function migrateFileData(
          JOIN tags t ON t.tag_id = ftr.tag_id
          WHERE ftr.file_id = ? AND t.library_id = ?`,
       )
-      .all(oldFileId, libraryId) as { tag_id: number }[]
+      .all(sourceFileId, libraryId) as { tag_id: number }[]
   ).map((r) => r.tag_id);
   const insert = db.prepare(
     'INSERT OR IGNORE INTO file_tag_relationships (file_id, tag_id) VALUES (?, ?)',
@@ -98,7 +101,7 @@ export function migrateFileData(
        FROM tag_exemplars e
        JOIN tags t ON t.tag_id = e.tag_id
        WHERE e.file_id = ? AND t.library_id = ?`,
-    ).run(newFileId, new Date().toISOString(), oldFileId, libraryId);
+    ).run(newFileId, new Date().toISOString(), sourceFileId, libraryId);
   })();
   //Later: copy over others as implemented.
 }

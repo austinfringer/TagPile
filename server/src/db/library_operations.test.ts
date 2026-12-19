@@ -4,6 +4,7 @@ import { createTestDb, createTestUser } from '../test/helpers.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
 import { createFile, createLocation, getFileById, getVisibleFile } from './file_operations.ts';
+import { mergeFiles, resolvePrimary } from './merge_operations.ts';
 
 describe('library_operations', () => {
   let db: Db;
@@ -11,6 +12,59 @@ describe('library_operations', () => {
     db = createTestDb();
   });
   afterEach(() => db.close());
+
+  describe('deleteOrphanFiles with a group', () => {
+    it('promotes a member when the primary loses its last location', () => {
+      const lib = libOps.createLibrary(db, 'lib', '/data/lib');
+      const a = createFile(db, 'ha', 300);
+      const b = createFile(db, 'hb', 200);
+      const c = createFile(db, 'hc', 100);
+      createLocation(db, 'a.png', lib, a);
+      createLocation(db, 'b.png', lib, b);
+      createLocation(db, 'c.png', lib, c);
+      const t = tagOps.createTag(db, { alias: 't', libraryId: lib });
+      tagOps.tagFile(db, a, t, lib);
+      mergeFiles(db, lib, [a, b, c], { primaryFileId: a });
+      db.prepare('DELETE FROM locations WHERE file_id = ?').run(a);
+
+      expect(libOps.deleteOrphanFiles(db)).toBe(1);
+
+      expect(getFileById(db, a)).toBeNull();
+      expect(resolvePrimary(db, lib, b)).toBe(b);
+      expect(resolvePrimary(db, lib, c)).toBe(b);
+      const rows = db.prepare('SELECT file_id, primary_file_id FROM file_merges').all();
+      expect(rows).toEqual([{ file_id: c, primary_file_id: b }]);
+      const tagged = db
+        .prepare('SELECT file_id FROM file_tag_relationships WHERE tag_id = ?')
+        .all(t) as { file_id: number }[];
+      expect(tagged).toEqual([{ file_id: b }]);
+      const count = (
+        db.prepare('SELECT file_count FROM tags WHERE tag_id = ?').get(t) as {
+          file_count: number;
+        }
+      ).file_count;
+      expect(count).toBe(1);
+    });
+
+    it('deletes a group whose files are all orphans, with no file_merges row left', () => {
+      const lib = libOps.createLibrary(db, 'lib', '/data/lib');
+      const a = createFile(db, 'ha', 300);
+      const b = createFile(db, 'hb', 200);
+      createLocation(db, 'a.png', lib, a);
+      createLocation(db, 'b.png', lib, b);
+      const t = tagOps.createTag(db, { alias: 't', libraryId: lib });
+      tagOps.tagFile(db, a, t, lib);
+      mergeFiles(db, lib, [a, b], { primaryFileId: a });
+      db.prepare('DELETE FROM locations').run();
+
+      expect(libOps.deleteOrphanFiles(db)).toBe(2);
+
+      expect(db.prepare('SELECT COUNT(*) AS n FROM file_merges').get()).toEqual({ n: 0 });
+      expect(db.prepare('SELECT file_count FROM tags WHERE tag_id = ?').get(t)).toEqual({
+        file_count: 0,
+      });
+    });
+  });
 
   describe('normalizeRootPath', () => {
     it('resolves and strips a trailing separator', () => {

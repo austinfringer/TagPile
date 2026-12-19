@@ -32,10 +32,15 @@ describe('DbSelectionWalker', () => {
   };
   const run = (selection: JobSelection, pageSize?: number) => {
     const walker = new DbSelectionWalker({ db, libraryId: lib, selection, pageSize });
-    const entries: { path: string; fileId: number }[] = [];
+    const entries: { path: string; fileId: number; locationFileId: number }[] = [];
     for (;;) {
       const { entry, done } = walker.step();
-      if (entry) entries.push({ path: entry.path, fileId: entry.fileId });
+      if (entry)
+        entries.push({
+          path: entry.path,
+          fileId: entry.fileId,
+          locationFileId: entry.locationFileId,
+        });
       if (done) return { entries, counters: walker.counters, walker };
     }
   };
@@ -94,6 +99,72 @@ describe('DbSelectionWalker', () => {
     expect(entries.map((e) => e.path)).toEqual([Path.join('a', 'keep.png')]);
     expect(counters.ignored).toBe(2);
     expect(counters.missing).toBe(1);
+  });
+
+  /** Puts `member` in the primary's group by hand. The group is stored in `file_merges`. */
+  const group = (primary: number, member: number) => {
+    db.prepare(
+      `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
+       VALUES (?, ?, ?, ?, NULL, ?)`,
+    ).run(lib, member, primary, 0, new Date().toISOString());
+  };
+
+  it('gives a group one entry through its primary when the directory has both', () => {
+    const primary = add('a/primary.png', false, 'p');
+    const member = add('a/zmember.png', false, 'm');
+    group(primary, member);
+    const { entries } = run(sel({ directories: ['a'] }));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toEqual({
+      path: Path.join('a', 'primary.png'),
+      fileId: primary,
+      locationFileId: primary,
+    });
+  });
+
+  it('gives a member-only directory the primary as fileId and the member as locationFileId', () => {
+    const primary = add('a/primary.png', false, 'p');
+    const member = add('b/member.png', false, 'm');
+    group(primary, member);
+    const { entries } = run(sel({ directories: ['b'] }));
+    expect(entries).toEqual([
+      { path: Path.join('b', 'member.png'), fileId: primary, locationFileId: member },
+    ]);
+  });
+
+  it('resolves selected file IDs to the primary and dedupes them against directories', () => {
+    const primary = add('a/primary.png', false, 'p');
+    const member = add('b/member.png', false, 'm');
+    group(primary, member);
+    const { entries } = run(sel({ directories: ['a'], fileIds: [member] }));
+    expect(entries).toEqual([
+      { path: Path.join('a', 'primary.png'), fileId: primary, locationFileId: primary },
+    ]);
+    const onlyMember = run(sel({ fileIds: [member] }));
+    expect(onlyMember.entries).toEqual([
+      { path: Path.join('b', 'member.png'), fileId: primary, locationFileId: member },
+    ]);
+  });
+
+  it('gives the member as fileId when resolvePrimaries is false', () => {
+    const primary = add('a/primary.png', false, 'p');
+    const member = add('a/member.png', false, 'm');
+    group(primary, member);
+    const walker = new DbSelectionWalker({
+      db,
+      libraryId: lib,
+      selection: sel({ directories: ['a'] }),
+      resolvePrimaries: false,
+    });
+    const found: { fileId: number; locationFileId: number }[] = [];
+    for (;;) {
+      const { entry, done } = walker.step();
+      if (entry) found.push({ fileId: entry.fileId, locationFileId: entry.locationFileId });
+      if (done) break;
+    }
+    expect(found).toHaveLength(2);
+    for (const f of found) expect(f.fileId).toBe(f.locationFileId);
+    expect(found.map((f) => f.fileId).sort()).toEqual([primary, member].sort());
   });
 
   it('counts explicit files that are missing or outside the library', () => {

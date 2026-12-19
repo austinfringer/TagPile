@@ -120,12 +120,22 @@ function scopeOf(
   }
   const plainFrom = `locations l WHERE ${parts.join(' AND ')}`;
   const plainParams = [...params];
-  if (compiled.where !== null) {
+  let fileJoin = 'JOIN files ON files.file_id = l.file_id';
+  if (compiled.where !== null && compiled.merged) {
+    //In a library with merges, a member location passes when its primary matches (members
+    //hold no tags). `files` stays the file at the location, so sizes and sort keys are its own.
+    //The subquery on `files` is uncorrelated, so it runs one time.
+    fileJoin += ` LEFT JOIN file_merges m ON m.library_id = l.library_id AND m.file_id = l.file_id`;
+    parts.push(
+      `COALESCE(m.primary_file_id, l.file_id) IN (SELECT files.file_id FROM files WHERE ${compiled.where.sql})`,
+    );
+    params.push(...compiled.where.params);
+  } else if (compiled.where !== null) {
     parts.push(compiled.where.sql);
     params.push(...compiled.where.params);
   }
   return {
-    from: `locations l JOIN files ON files.file_id = l.file_id WHERE ${parts.join(' AND ')}`,
+    from: `locations l ${fileJoin} WHERE ${parts.join(' AND ')}`,
     params,
     plainFrom,
     plainParams,

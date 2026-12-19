@@ -177,4 +177,40 @@ describe('library selection routes', () => {
       ).toBe(403);
     });
   });
+
+  describe('merged groups', () => {
+    let primary: number;
+    let member: number;
+
+    beforeAll(() => {
+      primary = createFile(db, 'h-gp', 1);
+      createLocation(db, Path.join('g', 'p.png'), libA, primary);
+      member = createFile(db, 'h-gm', 1);
+      createLocation(db, Path.join('g', 'm.png'), libA, member);
+      db.prepare(
+        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
+         VALUES (?, ?, ?, 2, NULL, ?)`,
+      ).run(libA, member, primary, new Date().toISOString());
+    });
+
+    it('tags a primary and its member one time', async () => {
+      const t = tagOps.createTag(db, { alias: 'grouped', libraryId: libA });
+      const res = await post('/selection/batch', {
+        selection: { fileIds: [primary, member] },
+        ops: [{ op: 'tag', tagId: t }],
+      });
+      expect(res.body).toEqual({ fileCount: 1 });
+      expect(hasTag(primary, t)).toBe(true);
+      expect(hasTag(member, t)).toBe(false);
+      expect(tagOps.getTag(db, t)!.file_count).toBe(1);
+    });
+
+    it('resolves to primary ids without duplicates', async () => {
+      const res = await post('/selection/resolve', {
+        selection: { directories: ['g'] },
+        limit: 10,
+      });
+      expect((res.body.files as { fileId: number }[]).map((f) => f.fileId)).toEqual([primary]);
+    });
+  });
 });

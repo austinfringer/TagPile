@@ -1,5 +1,6 @@
 import * as Path from 'node:path';
 import type { Db } from './index.ts';
+import { promoteForDeletion } from './merge_operations.ts';
 
 export type LibraryRecord = {
   library_id: number;
@@ -71,7 +72,7 @@ export function getLibraryById(db: Db, libraryId: number): LibraryRecord | null 
     null) as LibraryRecord | null;
 }
 
-function inClause(ids: readonly number[]) {
+export function inClause(ids: readonly number[]) {
   return { sql: ids.map(() => '?').join(', '), params: [...ids] };
 }
 
@@ -123,25 +124,38 @@ export function updateLibrary(
 
 /** Files are global; once a library's locations are gone, any file no longer referenced anywhere is garbage. */
 export function deleteOrphanFiles(db: Db): number {
-  //The cascade below would silently drop tag instances of orphan files, so their counts
-  //must move first.
-  db.prepare(
-    `UPDATE tags SET file_count = file_count - (
-       SELECT COUNT(*) FROM file_tag_relationships ftr
-       WHERE ftr.tag_id = tags.tag_id
-         AND NOT EXISTS (
-           SELECT 1 FROM locations
-           WHERE file_id = ftr.file_id OR previous_file_id = ftr.file_id
-         )
-     )`,
-  ).run();
-  return db
-    .prepare(
-      `DELETE FROM files WHERE NOT EXISTS (
-         SELECT 1 FROM locations WHERE file_id = files.file_id OR previous_file_id = files.file_id
+  return db.transaction(() => {
+    const orphanIds = (
+      db
+        .prepare(
+          `SELECT file_id FROM files WHERE NOT EXISTS (
+             SELECT 1 FROM locations WHERE file_id = files.file_id OR previous_file_id = files.file_id
+           )`,
+        )
+        .all() as { file_id: number }[]
+    ).map((r) => r.file_id);
+    //A group whose primary is an orphan keeps its tags on a remaining member.
+    promoteForDeletion(db, orphanIds);
+    //The cascade below would silently drop tag instances of orphan files, so their counts
+    //must move first.
+    db.prepare(
+      `UPDATE tags SET file_count = file_count - (
+         SELECT COUNT(*) FROM file_tag_relationships ftr
+         WHERE ftr.tag_id = tags.tag_id
+           AND NOT EXISTS (
+             SELECT 1 FROM locations
+             WHERE file_id = ftr.file_id OR previous_file_id = ftr.file_id
+           )
        )`,
-    )
-    .run().changes;
+    ).run();
+    return db
+      .prepare(
+        `DELETE FROM files WHERE NOT EXISTS (
+           SELECT 1 FROM locations WHERE file_id = files.file_id OR previous_file_id = files.file_id
+         )`,
+      )
+      .run().changes;
+  })();
 }
 
 export function deleteLibrary(db: Db, libraryId: number): void {
@@ -197,5 +211,3 @@ export function visibleFilesClause(fileAlias: string, libraryIds: readonly numbe
     params,
   };
 }
-
-export { inClause };

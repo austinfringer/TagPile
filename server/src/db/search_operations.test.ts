@@ -10,6 +10,8 @@ import {
   parseQuery,
   search,
   SearchSyntaxError,
+  tagCountsForFiles,
+  tagCountsForQuery,
 } from './search_operations.ts';
 import type { LocationMetadata } from './file_operations.ts';
 
@@ -48,6 +50,29 @@ describe('search_operations', () => {
   };
 
   const run = (query: string, lib: number = libraryId) => search(db, query, lib).fileIds.sort();
+
+  describe('merged groups', () => {
+    it('shows the primary only, and matches location terms of any member', () => {
+      const meta = (path: string) => fileOps.locationMetadata(path, 1000, 2000);
+      const a = makeFile('a.jpg', 1, meta('a.jpg'));
+      const b = makeFile('b.png', 1, meta('b.png'));
+      const other = makeFile('c.gif', 1, meta('c.gif'));
+      db.prepare(
+        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
+         VALUES (?, ?, ?, 3, NULL, '2026-01-01T00:00:00.000Z')`,
+      ).run(libraryId, b, a);
+      const cat = tag('cat');
+      tagFile(a, cat);
+
+      expect(search(db, '', libraryId)).toEqual({ total: 2, fileIds: [a, other] });
+      expect(run('cat')).toEqual([a]);
+      expect(run('extension:png')).toEqual([a]);
+      expect(run('extension:jpg')).toEqual([a]);
+      expect(run('extension:gif')).toEqual([other]);
+      expect(tagCountsForQuery(db, '', libraryId)).toEqual({ [cat]: 1 });
+      expect(tagCountsForFiles(db, [a, b], libraryId)).toEqual({ [cat]: 1 });
+    });
+  });
 
   describe('bare terms', () => {
     it('matches a directly applied tag', () => {
@@ -769,6 +794,16 @@ describe('compileSearch', () => {
       orderBy: [],
       orderParams: [],
       sorts: [],
+      merged: false,
+    });
+  });
+
+  it('keeps the SQL of a location term when the library has no merges', () => {
+    const compiled = compileSearch(db, 'extension:png', libraryId);
+    expect(compiled.where).toEqual({
+      sql: `EXISTS (SELECT 1 FROM locations l
+          WHERE l.file_id = files.file_id AND l.library_id = ? AND l.extension = ?)`,
+      params: [libraryId, 'png'],
     });
   });
 

@@ -505,4 +505,38 @@ describe('library tag routes', () => {
       expect(res.body.tagsCreated).toBe(3000);
     });
   });
+
+  describe('exemplars of merged groups', () => {
+    it('puts the exemplar on the primary and orders by primary', async () => {
+      const mk = (hash: string, path: string) => {
+        const id = fileOps.createFile(db, hash, 10);
+        fileOps.createLocation(db, path, libA, id);
+        return id;
+      };
+      const primary = mk('exg1', 'exg/one.png');
+      const member = mk('exg2', 'exg/two.png');
+      db.prepare(
+        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
+         VALUES (?, ?, ?, 2, NULL, ?)`,
+      ).run(libA, member, primary, new Date().toISOString());
+      const t = tag();
+      const url = (f: number) => `/tags/${t}/exemplars/${f}`;
+      const res = await send('put', url(member), { polarity: 'positive' }).expect(201);
+      expect(res.body.exemplar.fileId).toBe(primary);
+      const list = async () =>
+        ((await get(`/tags/${t}/exemplars`)).body.exemplars as { fileId: number }[]).map(
+          (e) => e.fileId,
+        );
+      expect(await list()).toEqual([primary]);
+      await send('put', `/tags/${t}/exemplar-order`, {
+        polarity: 'positive',
+        fileIds: [member, primary],
+      }).expect(204);
+      await send('delete', url(member)).expect(204);
+      expect(await list()).toEqual([]);
+      await send('put', `/tags/${t}/exemplars/${fileOps.createFile(db, 'exg9', 1)}`, {
+        polarity: 'positive',
+      }).expect(404);
+    });
+  });
 });

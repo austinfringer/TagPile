@@ -162,6 +162,35 @@ describe('file_operations', () => {
     });
   });
 
+  describe('migrateFileData from a member', () => {
+    it('reads the tags and exemplars of the primary and does not join the group', () => {
+      const primary = makeFile();
+      const member = makeFile();
+      const newFile = makeFile();
+      db.prepare(
+        `INSERT INTO file_merges (library_id, file_id, primary_file_id, merged_at)
+         VALUES (?, ?, ?, ?)`,
+      ).run(libraryId, member, primary, '2025-01-01T00:00:00.000Z');
+      const a = insertTag();
+      applyTag(primary, a);
+      db.prepare(
+        `INSERT INTO tag_exemplars (tag_id, file_id, polarity, description, position, created_at, updated_at)
+         VALUES (?, ?, 'positive', 'x', 0, ?, ?)`,
+      ).run(a, primary, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z');
+
+      migrateFileData(db, member, newFile, libraryId);
+
+      expect(tagsOf(newFile)).toEqual([a]);
+      expect(fileCount(a)).toBe(2);
+      expect(
+        db.prepare('SELECT COUNT(*) AS n FROM tag_exemplars WHERE file_id = ?').get(newFile),
+      ).toEqual({ n: 1 });
+      expect(
+        db.prepare('SELECT COUNT(*) AS n FROM file_merges WHERE file_id = ?').get(newFile),
+      ).toEqual({ n: 0 });
+    });
+  });
+
   describe('filesInLibrary', () => {
     it('returns the ids with a location in the library, missing or not', () => {
       const here = makeFile();

@@ -545,4 +545,57 @@ describe('library file routes', () => {
       await send('post', '/files/batch', body).expect(400);
     });
   });
+
+  describe('merged groups', () => {
+    let primary: number;
+    let member: number;
+    const hasTagOn = (fileId: number, tagId: number) =>
+      instances([fileId])
+        .get(fileId)
+        ?.some((i) => i.tagId === tagId) ?? false;
+
+    beforeAll(() => {
+      primary = createFile(db, 'hash-gp', 10);
+      createLocation(db, 'g/primary.jpg', libA, primary);
+      member = createFile(db, 'hash-gm', 10);
+      createLocation(db, 'g/member.jpg', libA, member);
+      db.prepare(
+        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
+         VALUES (?, ?, ?, 2, NULL, ?)`,
+      ).run(libA, member, primary, new Date().toISOString());
+    });
+
+    it('writes a tag, a value, and an untag to the primary', async () => {
+      const t = tag();
+      await send('put', `/files/${member}/tags/${t}`).expect(204);
+      expect(hasTagOn(primary, t)).toBe(true);
+      expect(hasTagOn(member, t)).toBe(false);
+      const created = await send('post', `/files/${member}/tags/${t}/values`, {
+        kind: 'text',
+        text: 'hi',
+      }).expect(201);
+      const valueId = created.body.value.valueId as number;
+      await send('patch', `/files/${member}/values/${valueId}`, {
+        kind: 'text',
+        text: 'yo',
+      }).expect(200);
+      await send('delete', `/files/${member}/values/${valueId}`).expect(204);
+      await send('delete', `/files/${member}/tags/${t}`).expect(204);
+      expect(hasTagOn(primary, t)).toBe(false);
+    });
+
+    it('batch tags a primary and its member one time', async () => {
+      const t = tag();
+      await send('post', '/files/batch', {
+        fileIds: [primary, member],
+        ops: [{ op: 'tag', tagId: t }],
+      }).expect(200);
+      expect(hasTagOn(primary, t)).toBe(true);
+      expect(fileCount(t)).toBe(1);
+    });
+
+    it('checks the sent id before it resolves', async () => {
+      await send('put', `/files/${fileB}/tags/${tag()}`).expect(404);
+    });
+  });
 });

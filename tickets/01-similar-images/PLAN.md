@@ -200,18 +200,18 @@ export type SimilarCandidate = { fileA: FileSummary; fileB: FileSummary; distanc
 ### 3.8 The job (`similar-images`)
 
 - `server/src/JobModules/similarImages.ts`, `selection: { directories: true, files: true, source: 'database' }`.
-- Options: `{ libraryId, selection, autoMergeDistance = 2, reviewDistance = 6, recheck = false }`.
+- Options: `{ libraryId, selection, autoMergeDistance = 2, reviewDistance = 6 }`. There is no `recheck` option: the job matches every selected file in each run (see step 4).
 - Permission: `LIBRARY_JOBS['similar-images'] = () => ['can_tag_files']`. Not in `ADMIN_ONLY_DIRECT_START`.
 - Run:
   1. Build the band index from the fingerprints of all the files with a location in the library (`getLibraryFingerprints`). Load the rejected pairs and the current primaries.
   2. Walk the selection with `DbSelectionWalker`, one time for each `locationFileId`.
   3. Hash phase: when the file has no fingerprint with the current `algo`, call `PreviewService.fingerprintPixels(source)`. Run 4 files at a time. Insert the fingerprint. Files with no fingerprint support count as `skippedNoFingerprint`.
-  4. Match phase, for each new fingerprint (and each old one when `recheck`): query the index, keep the candidates in the library with distance ≤ `reviewDistance` that pass the aspect gate and are not rejected. Compare against the **primary** of the candidate's group only (no chains). At distance ≤ `autoMergeDistance`, call `mergeFiles`. Else insert a `pending` candidate (`INSERT OR IGNORE`). Add the hash to the index.
+  4. Match phase, for each selected file with a fingerprint (new or old). Fingerprints are global but groups are per library, so a file hashed by a run in another library must still be matched in this one. Matching is cheap and a second match adds nothing (merged files share a primary; `addCandidate` ignores a known pair). For each file: query the index, keep the candidates in the library with distance ≤ `reviewDistance` that pass the aspect gate and are not rejected. Compare against the **primary** of the candidate's group only (no chains). At distance ≤ `autoMergeDistance`, call `mergeFiles`. Else insert a `pending` candidate (`INSERT OR IGNORE`). Add the hash to the index.
   5. Counters: `filesSeen`, `fingerprinted`, `alreadyFingerprinted`, `skippedNoFingerprint`, `unreadable`, `merged`, `candidatesAdded`.
 
 ### 3.9 Client
 
-- `lib/jobs/similarImages/`: registry entry (label "Similar images"), Options form (two distances, recheck), `describe`, `counters`, and `Details` with the review list (side-by-side thumbnails, distance, Merge, Not similar).
+- `lib/jobs/similarImages/`: registry entry (label "Similar images"), Options form (two distances), `describe`, `counters`, and `Details` with the review list (side-by-side thumbnails, distance, Merge, Not similar).
 - `FileTile.svelte`: a badge `×N` (N = `memberCount + 1`) when `memberCount > 0`. A badge `≈` when `primaryFileId` is set (folder view). The tile uses `fileId` for the preview and content, and `primaryFileId ?? fileId` for `data-file-id`, the selection, and tag actions.
 - `FileDetailPage.svelte`: a "Similar files" section when `group` is set: each file with thumbnail, dimensions, format, size, distance, and locations, and **Make primary** and **Detach** buttons. It highlights the file of the URL.
 - `SlideshowViewer.svelte`: when the current file has a group, a small strip shows the files of the group. A click shows that file's content. Tags stay those of the primary.

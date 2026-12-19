@@ -60,6 +60,24 @@ describe('folder_operations', () => {
   const filesOf = (entries: FolderEntry[]) =>
     entries.filter((e): e is FileEntry => e.kind === 'file');
 
+  describe('merged groups', () => {
+    it('lists the location of a member when the group matches the query', () => {
+      const a = add('x/a.jpg');
+      const b = add('y/b.png');
+      add('x/other.jpg');
+      db.prepare(
+        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
+         VALUES (?, ?, ?, 3, NULL, '2026-01-01T00:00:00.000Z')`,
+      ).run(libraryId, b, a);
+      const cat = tagOps.createTag(db, { alias: 'cat', libraryId });
+      tagOps.tagFile(db, a, cat, libraryId);
+      const found = (dir: string) =>
+        filesOf(list(dir, { query: 'cat' }).entries).map((e) => e.file.fileId);
+      expect(found('x')).toEqual([a]);
+      expect(found('y')).toEqual([b]);
+    });
+  });
+
   describe('listFolder', () => {
     it('lists the root with directories first and recursive counts', () => {
       add('top.png');

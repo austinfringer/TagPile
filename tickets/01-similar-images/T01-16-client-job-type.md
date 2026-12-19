@@ -21,7 +21,7 @@ Let users start the similar images job from the jobs UI and in automations, and 
 ## Steps
 
 1. Create `client/src/lib/jobs/similarImages/index.ts`: label "Similar images", `selection: { directories: true, files: true }`, `minimumVisibility: () => 'editors'`, `describe` (library, the two distances, selection), `counters` (the list above with labels).
-2. Create `SimilarImagesOptions.svelte`: number inputs for "Merge at distance" (`autoMergeDistance`, 0–7, default 2) and "Review up to distance" (`reviewDistance`, 0–7, default 6, not below the first), and a "Recheck files that have a fingerprint" checkbox. Explain in one line that a lower distance means a closer match.
+2. Create `SimilarImagesOptions.svelte`: number inputs for "Merge at distance" (`autoMergeDistance`, 0–7, default 2) and "Review up to distance" (`reviewDistance`, 0–7, default 6, not below the first) Explain in one line that a lower distance means a closer match.
 3. Create `SimilarImagesDetails.svelte`: a paged list (50 at a time) of pending candidates of the job's library. Each row: both thumbnails side by side, file names, distance, **Merge** and **Not similar** buttons. Remove a row after a successful action, call `notifyRelationshipChanged()` (`lib/contextmenu/contextmenu.svelte.ts`), and show a toast (`showToast`). Add `data-context="file"` with `data-file-id` and `data-file-name` on each thumbnail.
 4. Import the type in `client/src/lib/jobs/index.ts`.
 

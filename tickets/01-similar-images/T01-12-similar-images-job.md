@@ -26,12 +26,12 @@ Add the `similar-images` job. It computes missing fingerprints for the selected 
 ## Steps
 
 1. Create `server/src/JobModules/similarImages.ts` with `SimilarImagesModule` (`name = 'similar-images'`, `selection = { directories: true, files: true, source: 'database' }`).
-2. `parseOptions`: `{ libraryId: number, selection, autoMergeDistance = 2, reviewDistance = 6, recheck = false }`. Integers from 0 to `MAX_INDEX_DISTANCE`; `reviewDistance >= autoMergeDistance`. Throw `ValidationError` (400) on bad input. Parse the selection with `parseSelection`.
+2. `parseOptions`: `{ libraryId: number, selection, autoMergeDistance = 2, reviewDistance = 6 }`. There is no `recheck` option; ignore an unknown `recheck` key. Integers from 0 to `MAX_INDEX_DISTANCE`; `reviewDistance >= autoMergeDistance`. Throw `ValidationError` (400) on bad input. Parse the selection with `parseSelection`.
 3. At start: load `getLibraryFingerprints` into a `BandIndex` and keep the sizes in a `Map<number, { width; height }>`. Load `getRejectedPairs`.
 4. Walk with `DbSelectionWalker({ resolvePrimaries: false })`. Use each `locationFileId` one time.
 5. For each file, up to 4 at a time:
-   1. If `hasCurrentFingerprint` and not `recheck`, count `alreadyFingerprinted` and stop for this file. (A file with a current fingerprint was matched when it was hashed.)
-   2. Else, if it has a current fingerprint, use it. Else, if `!canFingerprint(extension)`, count `skippedNoFingerprint`. Else `findContent`, `fingerprintPixels`, `phashFromPixels`, `upsertFingerprint`; count `fingerprinted`. A read or decode error counts `unreadable` and the job goes on.
+   1. If the file has a fingerprint with the current algo (`getFingerprint`), count `alreadyFingerprinted` and use it. Still match it (step 3): fingerprints are global, but groups are per library, so a file hashed by a run in another library has never been matched in this one. A second match adds nothing.
+   2. Else, if `!canFingerprint(extension)`, count `skippedNoFingerprint`. Else `findContent`, `fingerprintPixels`, `phashFromPixels`, `upsertFingerprint`; count `fingerprinted`. A read or decode error counts `unreadable` and the job goes on.
    3. Match (synchronous, so two files never merge at the same time): `index.query(hash, reviewDistance, fileId)`. For each match, take `p = resolvePrimary(match.fileId)`; skip when `p` is the file's own primary, when the pair `(file, p)` is rejected, or when `sameAspect` fails with the size of `p`. Compute the distance to `p`'s hash (not to the match: this prevents chains). Keep the nearest primary.
    4. If the nearest distance ≤ `autoMergeDistance`: `mergeFiles(db, libraryId, [p, fileId], { distance, userId: null })`; count `merged`. Else if ≤ `reviewDistance`: `addCandidate`; count `candidatesAdded` when it returns true.
    5. Add the hash to the index.
@@ -43,6 +43,7 @@ Add the `similar-images` job. It computes missing fingerprints for the selected 
 - [ ] A PNG and a JPEG (quality 90) of one picture in a library merge into one group after one run.
 - [ ] A PNG and a heavily changed copy (distance between `autoMergeDistance` and `reviewDistance`) give one pending candidate and no merge.
 - [ ] A second run with no new files hashes nothing and adds nothing.
+- [ ] A file fingerprinted by a run in library A, with a re-encode in library B, merges in library B when the job runs there.
 - [ ] A rejected pair is not merged or proposed again.
 - [ ] A non-image file counts as `skippedNoFingerprint`. An unreadable image counts as `unreadable`.
 - [ ] Halt stops the job as in the other modules.

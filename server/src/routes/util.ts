@@ -3,6 +3,7 @@ import type { JWTVerifyResult } from 'jose';
 import { getUserById } from '../db/auth_operations.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../db/errors.ts';
 import type { Db } from '../db/index.ts';
+import { resolvePrimaries } from '../db/merge_operations.ts';
 import { SearchSyntaxError } from '../db/search_operations.ts';
 
 export const userIdOf = (req: Request): string => {
@@ -59,4 +60,10 @@ export function sendError(res: Response, err: unknown, extra: object = {}): void
           : null;
   if (status === null) throw err;
   res.status(status).json({ error: (err as Error).message, ...extra });
+}
+
+/** The primary of each id, in input order, without duplicates. */
+export function primaryIds(db: Db, libraryId: number, fileIds: readonly number[]): number[] {
+  const map = resolvePrimaries(db, libraryId, fileIds);
+  return [...new Set(fileIds.map((id) => map.get(id) ?? id))];
 }

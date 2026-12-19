@@ -138,6 +138,8 @@ export function libraryFoldersRouter({
     if (outsider !== undefined) {
       return res.status(404).json({ error: 'File not found', fileId: outsider });
     }
+    //No resolve here: a pin shows a picture of the file the client chose, so a member keeps its
+    //own id.
     setFolderPreviews(db, libraryId, toStoredPath(path), fileIds);
     res.status(204).send();
   });

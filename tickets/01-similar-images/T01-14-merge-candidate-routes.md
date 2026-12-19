@@ -11,7 +11,7 @@ Add the routes to merge files by hand, change the primary, detach a member, and 
 ## Context
 
 - Read `tickets/01-similar-images/PLAN.md` section 3.7 (the route table and types).
-- Library routes: see `server/src/routes/libraryFiles.ts` for `libraryScope`, `requireCapability`, `parseId`, and `sendError` (`server/src/routes/util.ts` maps `NotFoundError` to 404, `ValidationError` to 400, `ConflictError` to 409).
+- Library routes: see `server/src/routes/libraryFiles.ts` for `libraryScope`, `requireCapability`, how it parses a numeric route parameter (there is no shared `parseId`; `parseIdList` in `libraryFiles.ts` and `parseQueryInt` in `routes/util.ts` exist), and `sendError` (`server/src/routes/util.ts` maps `NotFoundError` to 404, `ValidationError` to 400, `ConflictError` to 409).
 - Mount new routers where the other library routers are mounted (search for `libraryFilesRouter` in `server/src/app.ts` or `server/src/routes/libraries.ts`).
 - `server/src/db/merge_operations.ts` (T01-07): `mergeFiles`, `setPrimary`, `detachFile`, `listPendingCandidates`, `rejectCandidate`. `getFileSummaries` in `file_operations.ts`.
 - `userIdOf(req)` gives the user id for `merged_by`.

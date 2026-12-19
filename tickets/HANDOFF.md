@@ -8,7 +8,7 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 | ----- | ------------ | ----------- | ------ |
 | A     | T01-01 to 05 | in progress |        |
 | B     | T01-06 to 11 | todo        |        |
-| C     | T01-12 to 14 | todo        |        |
+| C     | T01-12 to 14 | in progress |        |
 | D     | T01-15 to 19 | todo        |        |
 | E     | T01-20, 21   | todo        |        |
 
@@ -19,10 +19,17 @@ Branch: `Similar-image-detection`. Baseline `npm run ci` passed before any chang
 - T01-03 done (Haiku). `BandIndex`, checked against a full scan for distances 0 to 7.
 - T01-04 done (Sonnet). `PreviewGenerator.fingerprintPixels`, `PreviewService.canFingerprint` and `fingerprintPixels`.
 - T01-05 done (Haiku). `db/fingerprint_operations.ts`.
-- T01-06 done (Sonnet). `db/merge_operations.ts` (resolve, copy, move); `inClause` exported. In the Phase B commit.
+- T01-06 done (Sonnet). `db/merge_operations.ts` (resolve, copy, move); `inClause` exported.
+- T01-07 done (Sonnet). Merge, set primary, detach, group read, member counts, candidates.
+- T01-08 done (Haiku). `promoteForDeletion` (a new primary must also have a location in the library), `deleteOrphanFiles` in one transaction, `migrateFileData` reads from the primary.
+- T01-09 done (Sonnet). Search hides members only when `libraryHasMerges`; location terms through `file_merges`. I changed the folder-view filter: `files` stays the file at the location, and the filter is `COALESCE(m.primary_file_id, l.file_id) IN (SELECT files.file_id FROM files WHERE ...)`, so sizes stay per location.
+- T01-10 done (Sonnet). `primaryIds` in `routes/util.ts`; write routes resolve after the visibility check. `/files/batch` returns summaries of the primaries (the client ignores them).
+- T01-11 done (Haiku). `DbSelectionEntry.locationFileId`, `resolvePrimaries` option.
 
 ## Notes and deviations
 
 - Ticket fixes before run: T01-06 (`inClause` is private; export it), T01-09 (check no-term path of `tagCountsForQuery`), T01-11 (comment wording: image from `entry.path`, tags to the primary).
 - Three old upgrade tests listed every later migration by name and broke on `0008`. They now use `namesFrom(first)` from `test/helpers.ts`.
 - Risk (T01-04): on a smooth gradient, a ±1 grey-level rounding difference in sharp changed 10 hash bits. Near-flat images have many DCT coefficients close to the median, so their hash is unstable. Test with real photos; consider skipping low-contrast images later.
+- Plan change (T01-12, T01-16, PLAN 3.8): no `recheck` option. The job matches every selected file in each run, because fingerprints are global but groups are per library: a file hashed in library A would never be matched in library B.
+- Gap (not fixed): when the content at a primary's path changes and the old file stays in another library, the primary has no location in this library, and search hides the whole group. Fix later in the library scan: promote when a primary loses its last location in a library.
