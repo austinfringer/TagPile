@@ -4,6 +4,8 @@ import { ValidationError } from './errors.ts';
 const LLM_SETTINGS_KEY = 'llm_settings';
 
 export const DEFAULT_LLM_TIMEOUT_SECONDS = 120;
+export const DEFAULT_LLM_MAX_CONCURRENT_REQUESTS = 1;
+export const MAX_LLM_CONCURRENT_REQUESTS = 10;
 
 /** The server-wide LLM endpoint. `apiKey` is write-only: no route returns it. */
 export type LlmSettings = {
@@ -11,6 +13,7 @@ export type LlmSettings = {
   model: string;
   apiKey: string;
   timeoutSeconds: number;
+  maxConcurrentRequests: number;
 };
 
 /** What a route may send to a client. It holds no key. */
@@ -19,6 +22,7 @@ export type LlmSettingsView = {
   model: string;
   hasApiKey: boolean;
   timeoutSeconds: number;
+  maxConcurrentRequests: number;
 };
 
 /** The input of a save. `apiKey` omitted keeps the key, '' clears it, a string sets it. */
@@ -27,6 +31,7 @@ export type LlmSettingsInput = {
   model: string;
   apiKey?: string;
   timeoutSeconds: number;
+  maxConcurrentRequests: number;
 };
 
 const EMPTY: LlmSettings = {
@@ -34,6 +39,7 @@ const EMPTY: LlmSettings = {
   model: '',
   apiKey: '',
   timeoutSeconds: DEFAULT_LLM_TIMEOUT_SECONDS,
+  maxConcurrentRequests: DEFAULT_LLM_MAX_CONCURRENT_REQUESTS,
 };
 
 export function getLlmSettings(db: Db): LlmSettings {
@@ -50,6 +56,11 @@ export function getLlmSettings(db: Db): LlmSettings {
         typeof stored.timeoutSeconds === 'number'
           ? stored.timeoutSeconds
           : DEFAULT_LLM_TIMEOUT_SECONDS,
+      maxConcurrentRequests:
+        typeof stored.maxConcurrentRequests === 'number' &&
+        Number.isInteger(stored.maxConcurrentRequests)
+          ? Math.min(Math.max(stored.maxConcurrentRequests, 1), MAX_LLM_CONCURRENT_REQUESTS)
+          : DEFAULT_LLM_MAX_CONCURRENT_REQUESTS,
     };
   } catch {
     return { ...EMPTY };
@@ -69,6 +80,7 @@ export function presentLlmSettings(settings: LlmSettings): LlmSettingsView {
     model: settings.model,
     hasApiKey: settings.apiKey !== '',
     timeoutSeconds: settings.timeoutSeconds,
+    maxConcurrentRequests: settings.maxConcurrentRequests,
   };
 }
 
@@ -77,7 +89,10 @@ export function parseLlmSettingsInput(raw: unknown): LlmSettingsInput {
   if (typeof raw !== 'object' || raw === null) {
     throw new ValidationError('Settings must be an object');
   }
-  const { baseUrl, model, apiKey, timeoutSeconds } = raw as Record<string, unknown>;
+  const { baseUrl, model, apiKey, timeoutSeconds, maxConcurrentRequests } = raw as Record<
+    string,
+    unknown
+  >;
   if (typeof baseUrl !== 'string') throw new ValidationError('baseUrl must be a string');
   const url = baseUrl.trim().replace(/\/+$/, '');
   if (url !== '') {
@@ -99,11 +114,23 @@ export function parseLlmSettingsInput(raw: unknown): LlmSettingsInput {
   if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout < 1 || timeout > 600) {
     throw new ValidationError('timeoutSeconds must be an integer from 1 to 600');
   }
+  const concurrent = maxConcurrentRequests ?? DEFAULT_LLM_MAX_CONCURRENT_REQUESTS;
+  if (
+    typeof concurrent !== 'number' ||
+    !Number.isInteger(concurrent) ||
+    concurrent < 1 ||
+    concurrent > MAX_LLM_CONCURRENT_REQUESTS
+  ) {
+    throw new ValidationError(
+      `maxConcurrentRequests must be an integer from 1 to ${MAX_LLM_CONCURRENT_REQUESTS}`,
+    );
+  }
   return {
     baseUrl: url,
     model: model.trim(),
     ...(apiKey !== undefined ? { apiKey: apiKey.trim() } : {}),
     timeoutSeconds: timeout,
+    maxConcurrentRequests: concurrent,
   };
 }
 
@@ -114,5 +141,6 @@ export function applyLlmSettingsInput(current: LlmSettings, input: LlmSettingsIn
     model: input.model,
     apiKey: input.apiKey === undefined ? current.apiKey : input.apiKey,
     timeoutSeconds: input.timeoutSeconds,
+    maxConcurrentRequests: input.maxConcurrentRequests,
   };
 }

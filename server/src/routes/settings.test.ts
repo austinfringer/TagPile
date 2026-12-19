@@ -56,6 +56,7 @@ describe('settings routes', () => {
       model: '',
       hasApiKey: false,
       timeoutSeconds: 120,
+      maxConcurrentRequests: 1,
     });
   });
 
@@ -67,6 +68,7 @@ describe('settings routes', () => {
       model: 'gemma',
       hasApiKey: true,
       timeoutSeconds: 120,
+      maxConcurrentRequests: 1,
     });
     expect(JSON.stringify(res.body)).not.toContain('secret');
     expect(getLlmSettings(db).apiKey).toBe('secret');
@@ -78,6 +80,7 @@ describe('settings routes', () => {
     const got = await request(app).get('/api/settings/llm').set('Cookie', adminCookie);
     expect(JSON.stringify(got.body)).not.toContain('secret');
     expect(got.body.settings.timeoutSeconds).toBe(30);
+    expect(got.body.settings.maxConcurrentRequests).toBe(1);
 
     res = await put({ baseUrl: 'http://localhost:8080/v1', model: 'gemma2', apiKey: '' });
     expect(res.body.settings.hasApiKey).toBe(false);
@@ -93,6 +96,18 @@ describe('settings routes', () => {
       400,
     );
     expect((await put({ baseUrl: 'http://x/v1', model: 'm', apiKey: 3 })).status).toBe(400);
+  });
+
+  it('saves and validates the request limit', async () => {
+    const base = { baseUrl: 'http://x/v1', model: 'm' };
+    const res = await put({ ...base, maxConcurrentRequests: 10 });
+    expect(res.status).toBe(200);
+    expect(res.body.settings.maxConcurrentRequests).toBe(10);
+    expect(getLlmSettings(db).maxConcurrentRequests).toBe(10);
+    expect((await put({ ...base, maxConcurrentRequests: 0 })).status).toBe(400);
+    expect((await put({ ...base, maxConcurrentRequests: 11 })).status).toBe(400);
+    expect((await put({ ...base, maxConcurrentRequests: 2.5 })).status).toBe(400);
+    expect((await put({ ...base, maxConcurrentRequests: '3' })).status).toBe(400);
   });
 
   it('tests the endpoint with a bearer key', async () => {

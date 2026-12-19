@@ -118,6 +118,7 @@ describe('SingleTurnLlmModule', () => {
       model: 'gemma',
       apiKey: '',
       timeoutSeconds: 30,
+      maxConcurrentRequests: 1,
     });
     requests = [];
     respond = () => reply([]);
@@ -176,7 +177,13 @@ describe('SingleTurnLlmModule', () => {
 
   describe('createJob', () => {
     it('fails when no endpoint is set', () => {
-      saveLlmSettings(db, { baseUrl: '', model: '', apiKey: '', timeoutSeconds: 30 });
+      saveLlmSettings(db, {
+        baseUrl: '',
+        model: '',
+        apiKey: '',
+        timeoutSeconds: 30,
+        maxConcurrentRequests: 1,
+      });
       expect(() => run()).toThrow('The single turn LLM job needs an LLM endpoint');
     });
     it('fails when a tag is in another library', () => {
@@ -192,6 +199,7 @@ describe('SingleTurnLlmModule', () => {
       model: 'gemma',
       apiKey: 'sk-secret',
       timeoutSeconds: 30,
+      maxConcurrentRequests: 1,
     });
     const { finished, callbacks } = run();
     await finished;
@@ -347,6 +355,7 @@ describe('SingleTurnLlmModule', () => {
       model: 'gemma',
       apiKey: 'sk-secret',
       timeoutSeconds: 30,
+      maxConcurrentRequests: 1,
     });
     const { finished, job } = run();
     await finished;
@@ -413,6 +422,46 @@ describe('SingleTurnLlmModule', () => {
     expect(callbacks.jobComplete).not.toHaveBeenCalled();
     expect(requests).toHaveLength(1);
     expect(requests[0]!.init.signal?.aborted).toBe(true);
+  });
+
+  it('runs up to maxConcurrentRequests requests at the same time', async () => {
+    const extra = ['c.png', 'd.png', 'e.png'];
+    for (const name of extra) fs.tree[name] = name;
+    const scan = new LibraryScanModule({ fs });
+    const cb = { stepComplete: vi.fn(), jobComplete: vi.fn(), jobFailed: vi.fn() };
+    const scanJob = scan.createJob(scan.parseOptions({ libraryId }), db, cb);
+    while (!cb.jobComplete.mock.calls.length) scanJob.execute();
+    for (const name of extra) delete fs.tree[name];
+    saveLlmSettings(db, {
+      baseUrl: 'http://llm.test/v1',
+      model: 'gemma',
+      apiKey: '',
+      timeoutSeconds: 30,
+      maxConcurrentRequests: 3,
+    });
+    let open = 0;
+    let most = 0;
+    const gates: (() => void)[] = [];
+    respond = async () => {
+      open++;
+      most = Math.max(most, open);
+      await new Promise<void>((r) => gates.push(r));
+      open--;
+      return reply([toolCall({ tag: 'cat' })]);
+    };
+    const { finished, callbacks, job } = run();
+    await vi.waitFor(() => expect(requests).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(requests).toHaveLength(3);
+    expect(callbacks.jobComplete).not.toHaveBeenCalled();
+    while (!callbacks.jobComplete.mock.calls.length) {
+      gates.shift()?.();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await finished;
+    expect(most).toBe(3);
+    expect(requests).toHaveLength(5);
+    expect(job.status()).toMatchObject({ imagesSent: 5, filesTagged: 5, tagsApplied: 5 });
   });
 
   it('processes a selected file once even if a directory also holds it', async () => {

@@ -46,7 +46,7 @@
   } from '../lib/contextmenu/contextmenu.svelte';
   import { navigate } from '../lib/router.svelte';
   import { tagStore, upsertTag, upsertTagDetail } from '../lib/tagStore.svelte';
-  import { DEFAULT_TAG_COLOR } from '../lib/tagColors';
+  import TagColorField from '../lib/tag/TagColorField.svelte';
   import ExemplarsSection from '../lib/tag/ExemplarsSection.svelte';
   import ExemplarStrip from '../lib/tag/ExemplarStrip.svelte';
   import TagAutocompleteInput, { type SelectedTag } from '../lib/tag/TagAutocompleteInput.svelte';
@@ -115,7 +115,10 @@
 
   let primaryName = $state('');
   let fileCount = $state(0);
-  let colorDraft = $state(DEFAULT_TAG_COLOR);
+  /** The tag's own color; null when it inherits from its parent chain. */
+  let ownColor = $state<string | null>(null);
+  /** The color that shows: the own color, else the inherited color (null: the default). */
+  let effectiveColor = $state<string | null>(null);
   let isCategory = $state(false);
   let settingsBusy = $state(false);
   let settingsError = $state<string | null>(null);
@@ -312,7 +315,8 @@
     const primary = detail.aliases.find((a) => a.is_primary === 1) ?? detail.aliases[0];
     primaryName = primary?.text ?? `#${detail.tag.tag_id}`;
     fileCount = detail.tag.file_count;
-    colorDraft = detail.tag.color ?? DEFAULT_TAG_COLOR;
+    ownColor = detail.tag.color;
+    effectiveColor = detail.tag.color ?? detail.effectiveColor ?? null;
     isCategory = detail.tag.is_category === 1;
     wikiText = detail.tag.wiki_text ?? '';
     currentAliases = detail.aliases;
@@ -426,9 +430,11 @@
 
   // ---- Tag settings (color & category) --------------------------------------
 
-  async function saveColor(nextColor: string) {
+  /** Saves a color of the tag's own, or null to inherit the color of the parent chain. */
+  async function saveColor(nextColor: string | null) {
     if (settingsBusy) return;
-    colorDraft = nextColor;
+    ownColor = nextColor;
+    if (nextColor !== null) effectiveColor = nextColor;
     settingsBusy = true;
     settingsError = null;
     try {
@@ -917,7 +923,7 @@
         <div class="title-row">
           <h1>{primaryName}</h1>
           <span class="tag-id-badge">#{tagId}</span>
-          <TagChip name={primaryName} color={colorDraft} {tagId} />
+          <TagChip name={primaryName} color={effectiveColor} {tagId} />
         </div>
         <p class="subtitle">
           {fileCount}
@@ -926,19 +932,12 @@
       </div>
 
       <div class="settings-row">
-        <label class="color-field">
-          <span class="label">Color</span>
-          <span class="color-row">
-            <input
-              type="color"
-              aria-label="Tag color"
-              bind:value={colorDraft}
-              disabled={settingsBusy}
-              onchange={(e) => void saveColor(e.currentTarget.value)}
-            />
-            <span class="color-value">{colorDraft}</span>
-          </span>
-        </label>
+        <TagColorField
+          color={ownColor}
+          {effectiveColor}
+          disabled={settingsBusy}
+          onchange={(next) => void saveColor(next)}
+        />
 
         <label class="checkbox-label">
           <input
@@ -1464,34 +1463,6 @@
     display: flex;
     align-items: center;
     gap: 18px;
-  }
-
-  .color-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .color-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    input[type='color'] {
-      width: 32px;
-      height: 28px;
-      padding: 0;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-      cursor: pointer;
-    }
-  }
-
-  .color-value {
-    font-family: $font-mono;
-    font-size: 12px;
-    color: $color-text-dim;
   }
 
   .panel {

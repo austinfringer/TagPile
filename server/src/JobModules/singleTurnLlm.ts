@@ -645,6 +645,10 @@ class SingleTurnLlmJob implements Job {
   private controller = new AbortController();
   private finished = false;
   private errorsInARow = 0;
+  private walkerDone = false;
+  private inFlight = 0;
+  private parked = false;
+  private concurrency: number;
 
   private counters: Counters = {
     state: 'running',
@@ -677,6 +681,7 @@ class SingleTurnLlmJob implements Job {
     this.settings = deps.settings;
     this.llmClient = deps.llmClient;
     this.loadImage = deps.loadImage;
+    this.concurrency = Math.max(1, deps.settings.maxConcurrentRequests);
 
     const record = libOps.getLibraryById(db, options.libraryId);
     if (!record) throw new Error('Library not found');
@@ -702,32 +707,25 @@ class SingleTurnLlmJob implements Job {
     });
   }
 
+  /**
+   * Takes at most one walker step, then starts its request without waiting for the reply.
+   * Up to `settings.maxConcurrentRequests` requests run at the same time. When that many run,
+   * the next step waits until one of them ends.
+   */
   execute() {
     if (this.finished) return;
-    let step: ReturnType<DbSelectionWalker['step']>;
-    try {
-      step = this.walker.step();
-    } catch (error) {
-      this.fail(error);
-      return;
+    if (!this.walkerDone) {
+      let step: ReturnType<DbSelectionWalker['step']>;
+      try {
+        step = this.walker.step();
+      } catch (error) {
+        this.fail(error);
+        return;
+      }
+      if (step.done) this.walkerDone = true;
+      else if (step.entry) this.start(step.entry.path, step.entry.fileId);
     }
-    if (step.done) {
-      this.finished = true;
-      this.counters.state = 'complete';
-      this.counters.message = 'complete';
-      this.callbacks.jobComplete();
-      return;
-    }
-    if (!step.entry) {
-      this.callbacks.stepComplete();
-      return;
-    }
-    const entry = step.entry;
-    this.processEntry(entry.path, entry.fileId)
-      .then(() => {
-        if (!this.finished) this.callbacks.stepComplete();
-      })
-      .catch((error) => this.fail(error));
+    this.advance();
   }
 
   halt() {
@@ -736,9 +734,44 @@ class SingleTurnLlmJob implements Job {
     this.controller.abort();
   }
 
+  private start(path: string, fileId: number | null) {
+    this.inFlight++;
+    this.processEntry(path, fileId)
+      .catch((error) => this.fail(error))
+      .finally(() => {
+        this.inFlight--;
+        if (this.parked) {
+          this.parked = false;
+          this.advance();
+        }
+      });
+  }
+
+  /** Asks for the next step, completes the job, or parks until a request ends. */
+  private advance() {
+    if (this.finished) return;
+    if (this.walkerDone) {
+      if (this.inFlight > 0) {
+        this.parked = true;
+        return;
+      }
+      this.finished = true;
+      this.counters.state = 'complete';
+      this.counters.message = 'complete';
+      this.callbacks.jobComplete();
+      return;
+    }
+    if (this.inFlight >= this.concurrency) {
+      this.parked = true;
+      return;
+    }
+    this.callbacks.stepComplete();
+  }
+
   private fail(error: unknown) {
     if (this.finished) return;
     this.finished = true;
+    this.controller.abort();
     console.error('Error during single turn LLM job:', error);
     this.counters.state = 'error';
     this.counters.message =

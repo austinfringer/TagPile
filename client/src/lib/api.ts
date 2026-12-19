@@ -1543,6 +1543,8 @@ export interface LlmSettings {
   model: string;
   hasApiKey: boolean;
   timeoutSeconds: number;
+  /** How many requests a single turn LLM job sends at the same time (1 to 10). */
+  maxConcurrentRequests: number;
 }
 
 /** `apiKey` omitted keeps the saved key, `''` clears it, a string replaces it. */
@@ -1551,6 +1553,7 @@ export interface LlmSettingsInput {
   model: string;
   apiKey?: string;
   timeoutSeconds: number;
+  maxConcurrentRequests: number;
 }
 
 export interface LlmTestResult {

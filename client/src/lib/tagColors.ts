@@ -3,7 +3,8 @@
  *  middle (up for dark colors, down for light colors), and the text is white on dark
  *  colors or the same hue/saturation at 12% lightness on light colors. */
 
-export const DEFAULT_TAG_COLOR = '#5d5d6a';
+/** The color of a tag with no color of its own and no parent color. */
+export const DEFAULT_TAG_COLOR = '#2563eb';
 
 export interface TagColorSpec {
   fill: string;

@@ -16,13 +16,20 @@ function stubFetch(hasApiKey = false) {
             model: body.model,
             hasApiKey: body.apiKey === undefined ? hasApiKey : body.apiKey !== '',
             timeoutSeconds: body.timeoutSeconds,
+            maxConcurrentRequests: body.maxConcurrentRequests,
           },
         }),
       );
     }
     return Promise.resolve(
       Response.json({
-        settings: { baseUrl: 'http://x/v1', model: 'm', hasApiKey, timeoutSeconds: 60 },
+        settings: {
+          baseUrl: 'http://x/v1',
+          model: 'm',
+          hasApiKey,
+          timeoutSeconds: 60,
+          maxConcurrentRequests: 4,
+        },
       }),
     );
   });
@@ -47,7 +54,12 @@ describe('LlmSettingsForm', () => {
     await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('m'));
     expect(screen.getByLabelText('Endpoint')).toHaveValue('http://x/v1');
 
+    expect(screen.getByLabelText('Max concurrent requests')).toHaveValue(4);
+
     await fireEvent.input(screen.getByLabelText('Model'), { target: { value: 'gemma' } });
+    await fireEvent.input(screen.getByLabelText('Max concurrent requests'), {
+      target: { value: '6' },
+    });
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
@@ -55,6 +67,7 @@ describe('LlmSettingsForm', () => {
       baseUrl: 'http://x/v1',
       model: 'gemma',
       timeoutSeconds: 60,
+      maxConcurrentRequests: 6,
     });
   });
 

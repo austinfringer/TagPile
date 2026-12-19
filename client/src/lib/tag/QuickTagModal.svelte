@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '../Button.svelte';
+  import TagColorField from './TagColorField.svelte';
 
   let {
     onCreate,
@@ -11,14 +12,13 @@
      *  modal once it resolves. */
     onCreate: (alias: string, color: string | null) => void | Promise<void>;
     onCancel: () => void;
-    /** The name of the parent of the new tag. Set it to offer color inheritance. */
+    /** The name of the parent of the new tag, if it has one. */
     parentName?: string;
   } = $props();
 
   let alias = $state('');
-  let color = $state('#2563eb');
-  // svelte-ignore state_referenced_locally
-  let inherit = $state(parentName !== undefined);
+  /** The new tag's own color; null inherits (a tag with no parent shows the default color). */
+  let color = $state<string | null>(null);
   let creating = $state(false);
   let error = $state<string | null>(null);
   let aliasInput = $state<HTMLInputElement>();
@@ -32,7 +32,7 @@
     creating = true;
     error = null;
     try {
-      await onCreate(alias.trim(), inherit ? null : color);
+      await onCreate(alias.trim(), color);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -60,25 +60,14 @@
       <input type="text" bind:value={alias} bind:this={aliasInput} disabled={creating} />
     </label>
 
-    <label class="field">
-      <span class="label">Color</span>
-      <span class="color-row">
-        <input
-          type="color"
-          bind:value={color}
-          disabled={creating || inherit}
-          aria-label="Tag color"
-        />
-        <span class="color-value">{inherit ? 'Inherited' : color}</span>
-      </span>
-    </label>
-
-    {#if parentName !== undefined}
-      <label class="inherit">
-        <input type="checkbox" bind:checked={inherit} disabled={creating} />
-        <span>Inherit the color of {parentName}</span>
-      </label>
-    {/if}
+    <div class="field">
+      <TagColorField
+        {color}
+        disabled={creating}
+        inheritLabel={parentName ? `Inherit the color of ${parentName}` : 'Inherit'}
+        onchange={(next) => (color = next)}
+      />
+    </div>
 
     {#if error}
       <p class="error">{error}</p>
@@ -98,15 +87,6 @@
 
 <style lang="scss">
   @use '../../styles/variables' as *;
-
-  .inherit {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-    font-size: 12px;
-    color: $color-text-inactive;
-  }
 
   .overlay {
     position: fixed;
@@ -162,28 +142,6 @@
     background: $color-chip-bg;
     border: 0;
     border-radius: 2px;
-  }
-
-  .color-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .field input[type='color'] {
-    width: 44px;
-    height: 28px;
-    padding: 0;
-    background: $color-chip-bg;
-    border: 0;
-    border-radius: 2px;
-    cursor: pointer;
-  }
-
-  .color-value {
-    font-family: $font-mono;
-    font-size: 12px;
-    color: $color-text-dim;
   }
 
   .error {

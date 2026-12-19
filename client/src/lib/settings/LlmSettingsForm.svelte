@@ -11,6 +11,7 @@
   let model = $state('');
   let apiKey = $state('');
   let timeoutSeconds = $state(120);
+  let maxConcurrentRequests = $state(1);
   let hasApiKey = $state(false);
   let clearKey = $state(false);
   let saving = $state(false);
@@ -23,6 +24,7 @@
     baseUrl = settings.baseUrl;
     model = settings.model;
     timeoutSeconds = settings.timeoutSeconds;
+    maxConcurrentRequests = settings.maxConcurrentRequests;
     hasApiKey = settings.hasApiKey;
     apiKey = '';
     clearKey = false;
@@ -48,6 +50,7 @@
           baseUrl,
           model,
           timeoutSeconds: Number(timeoutSeconds),
+          maxConcurrentRequests: Number(maxConcurrentRequests),
           ...(clearKey ? { apiKey: '' } : apiKey !== '' ? { apiKey } : {}),
         }),
       );
@@ -107,6 +110,14 @@
     <span>Timeout (seconds)</span>
     <input type="number" min="1" max="600" bind:value={timeoutSeconds} disabled={saving} />
   </label>
+  <label>
+    <span>Max concurrent requests</span>
+    <input type="number" min="1" max="10" bind:value={maxConcurrentRequests} disabled={saving} />
+  </label>
+  <p class="hint">
+    A single turn LLM job sends up to this many requests at the same time (1 to 10). For llama.cpp,
+    set <code>--parallel</code> to the same number or more.
+  </p>
   <p class="hint">
     The endpoint must be OpenAI compatible. For llama.cpp, start <code>llama-server</code> with
     <code>--jinja</code> (tool calls) and <code>--mmproj</code> (images).

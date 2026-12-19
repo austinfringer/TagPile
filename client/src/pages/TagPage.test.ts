@@ -429,7 +429,7 @@ describe('TagPage', () => {
       const post = calls.find(
         (c) => c.url === '/api/libraries/3/tags' && c.init?.method === 'POST',
       );
-      expect(post?.init?.body).toBe(JSON.stringify({ alias: 'Night', color: '#2563eb' }));
+      expect(post?.init?.body).toBe(JSON.stringify({ alias: 'Night', color: null }));
     });
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Quick tag' })).not.toBeInTheDocument(),

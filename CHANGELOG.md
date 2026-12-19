@@ -9,10 +9,11 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - One tag browser for the Browse, Tag, and Manage tags pages. A category path box above the search narrows the list to a category and its descendants; type `/` to step into a child category, or `/` alone for the full tree. The search looks in the category. Tags with children fold open and closed, and categories show as headings.
 - With no category and no search, the browser ranks the most used tags: in the selection, folder, or search results on the Browse and Tag pages, and in the library on the Manage tags page.
 - Each tag shows its total file count and, in parentheses, its count in the current selection or view (`POST /tag-counts`).
-- Tag colors cascade: a tag with no color of its own shows the color of its parent, up the parent chain. A change to a parent color shows on all inheriting tags. The Edit tag dialog has an "Inherit from parent" option, and Quick tag under a parent inherits by default.
+- Tag colors cascade: a tag with no color of its own shows the color of its parent, up the parent chain. A change to a parent color shows on all inheriting tags. Each color picker (the tag view, the Edit tag dialog, and Quick tag) has an "Inherit" option, and a new Quick tag inherits by default. A tag that inherits and has no parent color shows the default blue (`#2563eb`).
 - Tag exemplars: mark a file as an example or a non-example of a tag, with a description (from the tag context menu on a file, "Exemplar of…" on a file, or "Add examples…" and "Add non-examples…" on the Exemplars tab, which open the Browse view in a dialog). Migration `0006_tag_exemplars`.
 - A rich wiki editor: format text with a toolbar or with markdown shortcuts, and type `[[` to link a tag or to create one. The wiki is still stored as markdown.
 - The Wiki tab shows the exemplar previews of the tag as a footer.
+- The LLM settings have "Max concurrent requests" (1 to 10, default 1). The Single turn LLM job sends up to this many requests at the same time.
 - A `[[tag]]` link in a wiki links the two tags. The graph shows links as dotted lines, with an arrow to the linked tag, or no arrow when the tags link to each other. The graph of a tag includes the tags that link to it, and the relationship editor lists them under "Linked from". Removing the link from the wiki removes the relationship, unless the relationship also has a parent, component, or value.
 
 ### Changed

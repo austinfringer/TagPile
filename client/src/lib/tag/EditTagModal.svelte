@@ -25,7 +25,7 @@
   } from '../api';
   import { notifyRelationshipChanged, resolveLibraryId } from '../contextmenu/contextmenu.svelte';
   import { tagStore, upsertTag, upsertTagDetail } from '../tagStore.svelte';
-  import { DEFAULT_TAG_COLOR } from '../tagColors';
+  import TagColorField from './TagColorField.svelte';
   import TagAutocompleteInput, { type SelectedTag } from './TagAutocompleteInput.svelte';
 
   const NUMBER_RE = /^-?(?:\d+\.?\d*|\.\d+)$/;
@@ -91,9 +91,10 @@
   let loading = $state(true);
   let loadError = $state<string | null>(null);
 
-  let colorDraft = $state(DEFAULT_TAG_COLOR);
-  /** True when the tag has no color of its own and shows the color of its parent chain. */
-  let inheritColor = $state(false);
+  /** The tag's own color; null when it inherits from its parent chain. */
+  let ownColor = $state<string | null>(null);
+  /** The color that shows: the own color, else the inherited color (null: the default). */
+  let effectiveColor = $state<string | null>(null);
   let isCategory = $state(false);
   let settingsBusy = $state(false);
   let settingsError = $state<string | null>(null);
@@ -238,8 +239,8 @@
 
   function applyDetail(detail: TagDetail) {
     upsertTagDetail(detail, resolvedLibraryId);
-    inheritColor = detail.tag.color === null;
-    colorDraft = detail.tag.color ?? detail.effectiveColor ?? DEFAULT_TAG_COLOR;
+    ownColor = detail.tag.color;
+    effectiveColor = detail.tag.color ?? detail.effectiveColor ?? null;
     isCategory = detail.tag.is_category === 1;
     aliasRows = detail.aliases.map(toAliasRow);
     relationships = detail.instances.map(toRelationship);
@@ -285,8 +286,8 @@
   /** Saves a color of the tag's own, or null to inherit the color of the parent chain. */
   async function saveColor(nextColor: string | null) {
     if (settingsBusy) return;
-    if (nextColor !== null) colorDraft = nextColor;
-    inheritColor = nextColor === null;
+    ownColor = nextColor;
+    if (nextColor !== null) effectiveColor = nextColor;
     settingsBusy = true;
     settingsError = null;
     try {
@@ -750,30 +751,13 @@
         <!-- Tag properties: color & category -->
         <section class="section">
           <div class="settings-row">
-            <label class="color-field">
-              <span class="label">Color</span>
-              <span class="color-row">
-                <input
-                  type="color"
-                  aria-label="Tag color"
-                  bind:value={colorDraft}
-                  disabled={settingsBusy}
-                  onchange={(e) => void saveColor(e.currentTarget.value)}
-                />
-                <span class="color-value">{colorDraft}</span>
-              </span>
-            </label>
-
-            <label class="checkbox-label" title="Use the color of the parent tag">
-              <input
-                type="checkbox"
-                aria-label="Inherit color"
-                checked={inheritColor}
-                disabled={settingsBusy}
-                onchange={(e) => void saveColor(e.currentTarget.checked ? null : colorDraft)}
-              />
-              <span>Inherit from parent</span>
-            </label>
+            <TagColorField
+              color={ownColor}
+              {effectiveColor}
+              disabled={settingsBusy}
+              inheritLabel="Inherit from parent"
+              onchange={(next) => void saveColor(next)}
+            />
 
             <label class="checkbox-label">
               <input
@@ -1244,34 +1228,6 @@
     background: transparent;
     border: 0;
     border-radius: 2px;
-  }
-
-  .color-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .color-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    input[type='color'] {
-      width: 36px;
-      height: 26px;
-      padding: 0;
-      background: $color-chip-bg;
-      border: 0;
-      border-radius: 2px;
-      cursor: pointer;
-    }
-  }
-
-  .color-value {
-    font-family: $font-mono;
-    font-size: 12px;
-    color: $color-text-dim;
   }
 
   .checkbox-label {
