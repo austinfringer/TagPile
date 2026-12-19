@@ -115,8 +115,9 @@
     <input type="number" min="1" max="10" bind:value={maxConcurrentRequests} disabled={saving} />
   </label>
   <p class="hint">
-    A single turn LLM job sends up to this many requests at the same time (1 to 10). For llama.cpp,
-    set <code>--parallel</code> to the same number or more.
+    An LLM job sends up to this many requests at the same time (1 to 10). For llama.cpp, set <code>
+      --parallel
+    </code> to the same number or more.
   </p>
   <p class="hint">
     The endpoint must be OpenAI compatible. For llama.cpp, start <code>llama-server</code> with

@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { fetchLlmTools, type LlmToolDefinition } from '../../api';
   import TagAutocompleteInput, { type SelectedTag } from '../../tag/TagAutocompleteInput.svelte';
   import type { JobOptionProps } from '../registry';
-  import { DEFAULT_SINGLE_TURN_PROMPT, TOOLS } from './prompt';
+  import { DEFAULT_LLM_PROMPT, MAX_TURNS, TOOLS } from './prompt';
+  import { customDescriptions, previewTools } from './toolDefinitions';
 
   let { libraryId, initial, onChange }: JobOptionProps = $props();
 
@@ -41,38 +43,92 @@
     return value.filter((name): name is string => TOOLS.some((tool) => tool.name === name));
   }
 
+  function initialDescriptions(value: unknown): Record<string, string> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    );
+  }
+
   let prompt = $state(
-    typeof initialOptions.prompt === 'string' ? initialOptions.prompt : DEFAULT_SINGLE_TURN_PROMPT,
+    typeof initialOptions.prompt === 'string' ? initialOptions.prompt : DEFAULT_LLM_PROMPT,
   );
   let tools = $state<string[]>(initialTools(initialOptions.tools));
   let tags = $state<TagDraft[]>(tagDrafts(initialOptions.tags));
   let maxImageSize = $state(
     typeof initialOptions.maxImageSize === 'number' ? initialOptions.maxImageSize : 1024,
   );
+  /** The description text of each tool. A tool with no saved description gets its default. */
+  let descriptions = $state<Record<string, string>>(
+    initialDescriptions(initialOptions.toolDescriptions),
+  );
+  let toolDefaults = $state<LlmToolDefinition[]>([]);
+  let toolsError = $state<string | null>(null);
+  const checkedTools = $derived(TOOLS.map((tool) => tool.name).filter((n) => tools.includes(n)));
+  const toolJson = $derived(
+    JSON.stringify(previewTools(toolDefaults, checkedTools, descriptions), null, 2),
+  );
+
+  $effect(() => {
+    fetchLlmTools()
+      .then((list) => {
+        toolDefaults = list;
+        for (const tool of list) {
+          const name = tool.function.name;
+          if (untrack(() => descriptions[name]) === undefined) {
+            descriptions[name] = tool.function.description;
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        toolsError = error instanceof Error ? error.message : 'Could not load the tools';
+      });
+  });
+
+  function resetDescription(name: string) {
+    const fallback = toolDefaults.find((tool) => tool.function.name === name);
+    descriptions[name] = fallback?.function.description ?? '';
+  }
+
+  //A saved job from before turns has no maxTurns: it had one turn.
+  let maxTurns = $state(typeof initialOptions.maxTurns === 'number' ? initialOptions.maxTurns : 1);
+  const turnsValid = $derived(Number.isInteger(maxTurns) && maxTurns >= 1 && maxTurns <= MAX_TURNS);
+  /** The checked tools that need 2 or more turns, when the form has fewer. */
+  const toolsThatNeedTurns = $derived(
+    turnsValid && maxTurns < 2
+      ? TOOLS.filter((tool) => tool.needsTurns && tools.includes(tool.name)).map((t) => t.name)
+      : [],
+  );
 
   $effect(() => {
     const ids = tags.map((draft) => draft.tag?.tagId);
     const valid =
       prompt.trim() !== '' &&
-      (!tools.includes('add_tag') || tags.length > 0) &&
       tags.every((draft) => draft.tag !== null) &&
       new Set(ids).size === ids.length &&
       Number.isInteger(maxImageSize) &&
       maxImageSize >= 256 &&
-      maxImageSize <= 4096;
+      maxImageSize <= 4096 &&
+      turnsValid &&
+      toolsThatNeedTurns.length === 0;
     if (!valid) {
       onChange(null);
       return;
     }
+    const edited = customDescriptions(descriptions, toolDefaults);
     onChange({
       prompt,
-      tools: TOOLS.map((tool) => tool.name).filter((name) => tools.includes(name)),
+      tools: checkedTools,
       tags: tags.map((draft) => ({
         tagId: draft.tag!.tagId,
         tagName: draft.tag!.name,
         ...(draft.hint.trim() !== '' ? { hint: draft.hint.trim() } : {}),
       })),
       maxImageSize,
+      maxTurns,
+      ...(Object.keys(edited).length > 0 ? { toolDescriptions: edited } : {}),
     });
   });
 
@@ -94,7 +150,7 @@
     <span class="label">Prompt</span>
     <textarea rows="8" bind:value={prompt} aria-label="Prompt"></textarea>
   </label>
-  <button type="button" class="text-button" onclick={() => (prompt = DEFAULT_SINGLE_TURN_PROMPT)}>
+  <button type="button" class="text-button" onclick={() => (prompt = DEFAULT_LLM_PROMPT)}>
     Reset to default
   </button>
 
@@ -113,7 +169,30 @@
           <span class="hint">{tool.description}</span>
         </span>
       </label>
+      {#if tools.includes(tool.name)}
+        <div class="tool-description">
+          <label>
+            <span class="label">Description of {tool.name} for the model</span>
+            <textarea
+              rows="4"
+              bind:value={descriptions[tool.name]}
+              aria-label={`Description of ${tool.name}`}></textarea>
+          </label>
+          <button type="button" class="text-button" onclick={() => resetDescription(tool.name)}>
+            Reset {tool.name} to default
+          </button>
+        </div>
+      {/if}
     {/each}
+    {#if toolsError}
+      <p class="error" role="alert">{toolsError}</p>
+    {/if}
+    {#if checkedTools.length > 0}
+      <details class="tool-json">
+        <summary>Tool JSON sent to the model</summary>
+        <pre aria-label="Tool JSON">{toolJson}</pre>
+      </details>
+    {/if}
   </fieldset>
 
   <table class="tag-table" aria-label="Tags to apply">
@@ -169,10 +248,21 @@
       aria-label="Max image size"
     />
   </label>
+  <label>
+    <span class="label">Max turns (1 to {MAX_TURNS})</span>
+    <input type="number" min="1" max={MAX_TURNS} bind:value={maxTurns} aria-label="Max turns" />
+  </label>
+  {#if toolsThatNeedTurns.length > 0}
+    <p class="error" role="alert">
+      {toolsThatNeedTurns.join(', ')} needs 2 or more turns: its result comes back in the next turn.
+    </p>
+  {/if}
   <p class="hint">
     The job sends each image, resized to this size, with its metadata, the tags above with their
-    aliases and hints, and the tools to the LLM endpoint in Settings. The model gets one turn for
-    each file. An admin sets the endpoint.
+    hints and details (aliases, parents, children, relationships, and wiki), and the tools to the
+    LLM endpoint in Settings. An admin sets the endpoint. With 1 turn, the model replies one time
+    for each file. With more turns, the job sends the tool results back, and the model can call
+    tools again. A file stops when the model calls no tool or when it gets to the turn limit.
   </p>
 </div>
 
@@ -262,6 +352,33 @@
     }
   }
 
+  .tool-description {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: $space-1;
+    margin-left: 24px;
+
+    label {
+      width: 100%;
+    }
+  }
+
+  .tool-json {
+    font-size: 12px;
+    color: $color-text-dim;
+
+    pre {
+      max-height: 400px;
+      overflow: auto;
+      padding: $space-2;
+      font-size: 12px;
+      color: $color-text-strong;
+      background: $color-panel-bg;
+      white-space: pre-wrap;
+    }
+  }
+
   .tool {
     flex-direction: row;
     align-items: flex-start;
@@ -309,6 +426,12 @@
     &:hover {
       color: $color-text-strong;
     }
+  }
+
+  .error {
+    margin: 0;
+    font-size: 12px;
+    color: $color-error;
   }
 
   .hint {

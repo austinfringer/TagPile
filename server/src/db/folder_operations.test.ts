@@ -409,6 +409,7 @@ describe('0003_folder_previews migration', () => {
         '0004_location_indexes',
         '0005_inherited_tag_colors',
         '0006_tag_exemplars',
+        '0007_llm_job_type',
       ]);
       expect(listFolder(db, 1, 'a', { previewExtensions }, '/').entries).toMatchObject([
         { kind: 'file', path: 'a/x.png' },

@@ -1543,7 +1543,7 @@ export interface LlmSettings {
   model: string;
   hasApiKey: boolean;
   timeoutSeconds: number;
-  /** How many requests a single turn LLM job sends at the same time (1 to 10). */
+  /** How many requests an LLM job sends at the same time (1 to 10). */
   maxConcurrentRequests: number;
 }
 
@@ -1592,4 +1592,17 @@ export async function testLlmSettings(fetchFn: typeof fetch = fetch): Promise<Ll
     'POST',
     {},
   );
+}
+
+/** One tool definition of the LLM job, as the server sends it to the model. */
+export interface LlmToolDefinition {
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+
+/** The default definition of each LLM job tool (`GET /api/llm/tools`). */
+export async function fetchLlmTools(fetchFn: typeof fetch = fetch): Promise<LlmToolDefinition[]> {
+  return (
+    await apiRequest<{ tools: LlmToolDefinition[] }>(fetchFn, 'fetch LLM tools', '/api/llm/tools')
+  ).tools;
 }

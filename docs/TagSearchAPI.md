@@ -45,7 +45,7 @@ A selection is `{ fileIds?: number[], directories?: string[], query?: string }`.
 | POST   | `/selection/batch`   | `can_tag_files` | Body `{ selection, ops }`. Only `tag` and `untag` ops (max 50). Every tag must belong to the library. One transaction. Reply `{ fileCount }`. Bad input gets `400`; a foreign tag gets `404`.                                                |
 | POST   | `/tag-counts`        | `can_read`      | Body `{ query }` or `{ selection }`. Counts the tags on the files that match a search query (all pages), or on the files of a selection (at most 100000). Reply `{ counts: { [tagId]: number }, truncated, total? }`. Direct instances only. |
 
-Automations: `POST /api/automations/:id/run` also accepts `query`. `AutomationSummary.acceptsQuery` is true for a job that reads the database (single-turn-llm, json-import). `GET /api/automations?acceptsSelection=1` lists the automations that accept files or directories.
+Automations: `POST /api/automations/:id/run` also accepts `query`. `AutomationSummary.acceptsQuery` is true for a job that reads the database (llm, json-import). `GET /api/automations?acceptsSelection=1` lists the automations that accept files or directories.
 
 ## Folders
 

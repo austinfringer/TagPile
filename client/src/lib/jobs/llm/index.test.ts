@@ -12,14 +12,14 @@ const libraries: LibrarySummary[] = [
   },
 ];
 
-describe('single-turn-llm job type', () => {
+describe('llm job type', () => {
   it('registers with a label', () => {
-    expect(jobLabel('single-turn-llm')).toBe('Single turn LLM');
+    expect(jobLabel('llm')).toBe('LLM');
   });
 
   it('describes library, tags, and selection', () => {
     const subtitle = jobSubtitle({
-      type: 'single-turn-llm',
+      type: 'llm',
       options: {
         libraryId: 3,
         tools: ['add_tag'],
@@ -29,12 +29,22 @@ describe('single-turn-llm job type', () => {
       statusData: null,
       libraries,
     });
-    expect(subtitle).toBe('Library: Photos / Tools: add_tag / Tags: cat, #2 / Whole library');
+    expect(subtitle).toBe(
+      'Library: Photos / Tools: add_tag / Tags: cat, #2 / Max turns: 1 / Whole library',
+    );
+    expect(
+      jobSubtitle({
+        type: 'llm',
+        options: { libraryId: 3, tools: ['get_tag'], tags: [], maxTurns: 4 },
+        statusData: null,
+        libraries,
+      }),
+    ).toContain('Tools: get_tag / Tags: None / Max turns: 4');
   });
 
   it('reads counters from the status data and defaults to zero', () => {
     const counters = jobCounters({
-      type: 'single-turn-llm',
+      type: 'llm',
       options: null,
       statusData: { state: 'running', imagesSent: 4, tagsApplied: 2 },
       libraries,
@@ -43,5 +53,6 @@ describe('single-turn-llm job type', () => {
     expect(counters.find((c) => c.label === 'Tags applied')?.value).toBe(2);
     expect(counters.find((c) => c.label === 'Request errors')?.value).toBe(0);
     expect(counters.find((c) => c.label === 'Files to review')?.value).toBe(0);
+    expect(counters.find((c) => c.label === 'Tags recommended')?.value).toBe(0);
   });
 });

@@ -16,12 +16,12 @@ export const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => 
       );
     return creates ? ['can_tag_files', 'can_create_tag'] : ['can_tag_files'];
   },
-  'single-turn-llm': () => ['can_tag_files'],
+  llm: () => ['can_tag_files'],
 };
 
 /** Job types that only an admin starts by a direct `POST /api/jobs`. An automation run still
  *  uses `LIBRARY_JOBS`, so the automation visibility decides who runs these. */
-export const ADMIN_ONLY_DIRECT_START = new Set(['single-turn-llm']);
+export const ADMIN_ONLY_DIRECT_START = new Set(['llm']);
 
 export const libraryIdOf = (options: unknown): unknown =>
   (options as { libraryId?: unknown } | null)?.libraryId;

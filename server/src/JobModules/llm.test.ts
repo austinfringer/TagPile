@@ -9,13 +9,15 @@ import { saveLlmSettings } from '../db/settings_operations.ts';
 import { createLlmClient } from '../services/llmClient.ts';
 import { fakeFs } from '../test/fakeFs.ts';
 import LibraryScanModule from './libraryScan.ts';
-import SingleTurnLlmModule, {
-  buildAddTagTool,
+import LlmModule, {
+  DEFAULT_TOOL_DESCRIPTIONS,
   buildTagChoices,
   buildTagResolver,
-  type SingleTurnLlmOptions,
+  buildToolDefinitions,
+  finalTurnMessage,
+  type LlmOptions,
   type ImageLoader,
-} from './singleTurnLlm.ts';
+} from './llm.ts';
 
 const ROOT = '/library';
 
@@ -38,7 +40,7 @@ const reply = (toolCalls: unknown[] | undefined, extra: Record<string, unknown> 
     }),
   );
 
-describe('SingleTurnLlmModule', () => {
+describe('LlmModule', () => {
   let db: Db;
   let libraryId: number;
   let cat: number;
@@ -62,9 +64,9 @@ describe('SingleTurnLlmModule', () => {
   }) as typeof fetch;
 
   const fs = fakeFs({ 'b.png': 'y', 'a.png': 'x', 'notes.txt': 'z' }, ROOT);
-  const module = () => new SingleTurnLlmModule({ llmClient: createLlmClient(fetchFn), loadImage });
+  const module = () => new LlmModule({ llmClient: createLlmClient(fetchFn), loadImage });
 
-  const options = (extra: Partial<SingleTurnLlmOptions> = {}) => ({
+  const options = (extra: Partial<LlmOptions> = {}) => ({
     libraryId,
     selection: { directories: ['.'], fileIds: [], ignorePaths: [] },
     prompt: 'You tag images.',
@@ -143,12 +145,23 @@ describe('SingleTurnLlmModule', () => {
       expect(parse({ prompt: 'x'.repeat(20_001) })).toThrow('prompt');
     });
     it('rejects bad tags', () => {
-      expect(parse({ tags: [] })).toThrow('add_tag needs at least one tag');
+      expect(parse({ tags: 'cat' })).toThrow('tags');
       expect(parse({ tags: [{ tagId: 1 }, { tagId: 1 }] })).toThrow('repeat');
       expect(parse({ tags: [{ tagId: 1, hint: 'x'.repeat(2001) }] })).toThrow('hint');
     });
-    it('accepts no tags when add_tag is off', () => {
+    it('accepts no tags', () => {
       expect(parse({ tools: [], tags: [] })()).toMatchObject({ tools: [], tags: [] });
+      expect(parse({ tags: [] })()).toMatchObject({ tools: ['add_tag'], tags: [] });
+    });
+    it('reads tool descriptions and drops the empty ones', () => {
+      expect(parse({ toolDescriptions: { add_tag: ' Tag it. ', get_tag: '  ' } })()).toMatchObject({
+        toolDescriptions: { add_tag: 'Tag it.' },
+      });
+      expect(parse({ toolDescriptions: { get_tag: '' } })()).not.toHaveProperty('toolDescriptions');
+      expect(parse({ toolDescriptions: { other: 'x' } })).toThrow('toolDescriptions');
+      expect(parse({ toolDescriptions: { add_tag: 3 } })).toThrow('string');
+      expect(parse({ toolDescriptions: { add_tag: 'x'.repeat(4001) } })).toThrow('at most');
+      expect(parse({ toolDescriptions: [] })).toThrow('object');
     });
     it('rejects bad tools', () => {
       expect(parse({ tools: ['delete_everything'] })).toThrow('tools');
@@ -170,6 +183,22 @@ describe('SingleTurnLlmModule', () => {
       expect(parse({ maxImageSize: 100 })).toThrow('maxImageSize');
       expect(parse({ maxImageSize: 5000 })).toThrow('maxImageSize');
     });
+    it('reads maxTurns, with 1 as the default', () => {
+      expect(parse({})()).toMatchObject({ maxTurns: 1 });
+      expect(parse({ maxTurns: 5 })()).toMatchObject({ maxTurns: 5 });
+      expect(parse({ maxTurns: 0 })).toThrow('maxTurns');
+      expect(parse({ maxTurns: 21 })).toThrow('maxTurns');
+      expect(parse({ maxTurns: 1.5 })).toThrow('maxTurns');
+    });
+    it('accepts the new tools and needs two turns for get_tag', () => {
+      expect(
+        parse({ tools: ['add_tag', 'get_tag', 'recommend_tag'], maxTurns: 2 })(),
+      ).toMatchObject({ tools: ['add_tag', 'get_tag', 'recommend_tag'] });
+      expect(parse({ tools: ['get_tag'], maxTurns: 1 })).toThrow('get_tag needs maxTurns');
+      expect(parse({ tools: ['recommend_tag'], tags: [] })()).toMatchObject({
+        tools: ['recommend_tag'],
+      });
+    });
     it('rejects an empty selection', () => {
       expect(parse({ selection: { directories: [], fileIds: [] } })).toThrow('empty');
     });
@@ -184,7 +213,7 @@ describe('SingleTurnLlmModule', () => {
         timeoutSeconds: 30,
         maxConcurrentRequests: 1,
       });
-      expect(() => run()).toThrow('The single turn LLM job needs an LLM endpoint');
+      expect(() => run()).toThrow('The LLM job needs an LLM endpoint');
     });
     it('fails when a tag is in another library', () => {
       const other = createLibrary(db, 'other', '/other');
@@ -212,15 +241,23 @@ describe('SingleTurnLlmModule', () => {
     expect(first.body.tool_choice).toBe('auto');
     expect(first.body.messages[0]).toEqual({ role: 'system', content: 'You tag images.' });
     const parts = first.body.messages[1].content;
-    expect(parts[0].text).toContain('File metadata:');
-    expect(parts[0].text).toContain('"path": "a.png"');
-    expect(parts[0].text).toContain('"width": 1600');
-    expect(parts[0].text).toContain('- cat (aliases: kitty): A cat is visible');
-    expect(parts[0].text).toContain('- ocr\n');
-    expect(parts[1].image_url.url).toMatch(/^data:image\/jpeg;base64,/);
+    expect(parts[0].text).toMatch(/^Tags you can use:\n\{/);
+    const listed = JSON.parse(parts[0].text.slice(parts[0].text.indexOf('{'))).tags;
+    expect(listed[0]).toMatchObject({
+      name: 'cat',
+      aliases: ['kitty'],
+      hint: 'A cat is visible',
+      addTagName: 'cat',
+    });
+    expect(listed[1]).not.toHaveProperty('hint');
+    expect(parts[1].text).toContain('File metadata:');
+    expect(parts[1].text).toContain('"path": "a.png"');
+    expect(parts[1].text).toContain('"width": 1600');
+    expect(parts[2].image_url.url).toMatch(/^data:image\/jpeg;base64,/);
     const fn = first.body.tools[0].function;
     expect(fn.name).toBe('add_tag');
-    expect(fn.parameters.properties.tag.enum).toEqual(['cat', 'kitty', 'ocr', 'year']);
+    expect(fn.parameters.properties.tag.enum).toBeUndefined();
+    expect(fn.description).toBe(DEFAULT_TOOL_DESCRIPTIONS.add_tag);
     expect(fn.parameters.properties.value_type.enum).toEqual(['text', 'number', 'tag']);
     expect(fn.parameters.properties.unsure.type).toBe('boolean');
     expect(fn.parameters.required).toEqual(['tag']);
@@ -339,12 +376,30 @@ describe('SingleTurnLlmModule', () => {
     ]);
   });
 
+  it('puts the get_tag data of each tag of the run in the first message', async () => {
+    taggingOps.updateTag(db, cat, libraryId, { wikiText: 'Small and furry' });
+    const kitten = taggingOps.createTag(db, { alias: 'kitten', libraryId });
+    taggingOps.createParentTagValue(db, kitten, cat);
+    const { finished } = run();
+    await finished;
+    const parts = requests[0]!.body.messages[1].content;
+    const json = parts[0].text.slice(parts[0].text.indexOf('{'));
+    const details = JSON.parse(json).tags;
+    expect(details.map((t: { name: string }) => t.name)).toEqual(['cat', 'ocr', 'year']);
+    expect(details[0]).toMatchObject({
+      wiki: 'Small and furry',
+      children: ['kitten'],
+      addTagName: 'cat',
+    });
+  });
+
   it('sends no tools when the run has none', async () => {
     const { finished, job } = run(options({ tools: [], tags: [] }));
     await finished;
     expect(requests[0]!.body.tools).toBeUndefined();
     expect(requests[0]!.body.tool_choice).toBeUndefined();
-    expect(requests[0]!.body.messages[1].content[0].text).not.toContain('Tags you can use');
+    expect(requests[0]!.body.messages[1].content).toHaveLength(2);
+    expect(requests[0]!.body.messages[1].content[0].text).toContain('File metadata:');
     const status = job.status() as JobStatus & Record<string, any>;
     expect(status.exchanges[0].note).toBe('no tools in this run');
   });
@@ -363,6 +418,14 @@ describe('SingleTurnLlmModule', () => {
     expect(text).not.toContain('sk-secret');
     expect(text).not.toContain('base64');
     expect(text).toContain('[image: 640x480 JPEG, 2 KB]');
+  });
+
+  it('logs the reasoning from a `reasoning` field', async () => {
+    respond = () => reply(undefined, { reasoning: 'A cat sits.' });
+    const { finished, job } = run();
+    await finished;
+    const status = job.status() as JobStatus & Record<string, any>;
+    expect(status.exchanges[0].response.reasoning_content).toBe('A cat sits.');
   });
 
   it('logs a reply with no tool calls', async () => {
@@ -464,6 +527,242 @@ describe('SingleTurnLlmModule', () => {
     expect(job.status()).toMatchObject({ imagesSent: 5, filesTagged: 5, tagsApplied: 5 });
   });
 
+  describe('turns', () => {
+    const onlyA = () =>
+      options({
+        selection: { directories: [], fileIds: [fileId('a.png')], ignorePaths: [], query: null },
+      });
+
+    it('sends the tool results back until the model calls no tool', async () => {
+      respond = (n) =>
+        n === 1
+          ? reply([{ ...toolCall({ alias: 'KITTY' }, 'get_tag'), id: 'look' }])
+          : n === 2
+            ? reply([toolCall({ tag: 'cat' }), toolCall({ tag: 'dog' })])
+            : reply(undefined);
+      const { finished, job } = run({
+        ...onlyA(),
+        tools: ['add_tag', 'get_tag'],
+        maxTurns: 5,
+      });
+      await finished;
+      expect(requests).toHaveLength(3);
+      const second = requests[1]!.body.messages;
+      expect(second).toHaveLength(4);
+      expect(second[2]).toMatchObject({
+        role: 'assistant',
+        tool_calls: [{ id: 'look', type: 'function', function: { name: 'get_tag' } }],
+      });
+      expect(second[3]).toMatchObject({ role: 'tool', tool_call_id: 'look' });
+      const lookup = JSON.parse(second[3].content);
+      expect(lookup.tags).toEqual([
+        {
+          name: 'cat',
+          aliases: ['kitty'],
+          isCategory: false,
+          parents: [],
+          children: [],
+          relationships: [],
+          wiki: '',
+          fileCount: 0,
+          addTagName: 'cat',
+        },
+      ]);
+      const third = requests[2]!.body.messages;
+      expect(third.slice(5).map((m: { content: string }) => m.content)).toEqual([
+        'The tag was added.',
+        'Error: No tag in the library has this name or alias',
+      ]);
+      expect(third[4].tool_calls.map((c: { id: string }) => c.id)).toEqual(['call_1', 'call_1']);
+      expect(tagIds(fileId('a.png'))).toEqual([cat]);
+      const status = job.status() as JobStatus & Record<string, any>;
+      expect(status).toMatchObject({
+        imagesSent: 1,
+        requestsSent: 3,
+        tagLookups: 1,
+        tagsApplied: 1,
+        invalidToolCalls: 1,
+        filesTagged: 1,
+      });
+      expect(status.exchanges.map((e: { turn: number }) => e.turn)).toEqual([1, 2, 3]);
+      expect(status.exchanges[1].request.messages).toEqual([
+        expect.objectContaining({ role: 'tool', tool_call_id: 'look' }),
+      ]);
+      expect(status.exchanges[2].note).toBe('no tool calls');
+      expect(status.exchanges[1].results).toEqual([
+        'The tag was added.',
+        'Error: No tag in the library has this name or alias',
+      ]);
+      expect(JSON.parse(status.exchanges[0].results[0]).tags[0].name).toBe('cat');
+    });
+
+    it('stops at maxTurns', async () => {
+      respond = () => reply([toolCall({ tag: 'cat' })]);
+      const { finished, job } = run({ ...onlyA(), maxTurns: 2 });
+      await finished;
+      expect(requests).toHaveLength(2);
+      const status = job.status() as JobStatus & Record<string, any>;
+      expect(status.turnLimitReached).toBe(1);
+      expect(status.exchanges[1].note).toBe('turn limit reached');
+    });
+
+    it('tells the model in a user message that the last turn is the final turn', async () => {
+      respond = () => reply([toolCall({ tag: 'cat' })]);
+      const { finished, job } = run({ ...onlyA(), tools: ['add_tag', 'get_tag'], maxTurns: 3 });
+      await finished;
+      const roles = (n: number) =>
+        requests[n]!.body.messages.map((m: { role: string }) => m.role) as string[];
+      expect(roles(0)).toEqual(['system', 'user']);
+      expect(roles(1)).toEqual(['system', 'user', 'assistant', 'tool']);
+      expect(roles(2).filter((r) => r === 'system')).toHaveLength(1);
+      const last = requests[2]!.body.messages.at(-1);
+      expect(last).toEqual({ role: 'user', content: finalTurnMessage(['add_tag', 'get_tag']) });
+      expect(last.content).toContain('This is the final turn');
+      const status = job.status() as JobStatus & Record<string, any>;
+      expect(status.exchanges[2].request.messages.at(-1)).toEqual(last);
+    });
+
+    it('sends no final-turn message with 1 turn', async () => {
+      const { finished } = run(onlyA());
+      await finished;
+      expect(requests[0]!.body.messages.map((m: { role: string }) => m.role)).toEqual([
+        'system',
+        'user',
+      ]);
+    });
+
+    it('names only the tools of the run in the final-turn message', () => {
+      expect(finalTurnMessage(['add_tag', 'recommend_tag', 'get_tag'])).toBe(
+        'This is the final turn. No tool results come back after this reply. Make all the ' +
+          'add_tag and recommend_tag calls that you still need now, in this reply. A get_tag ' +
+          'call now gives you nothing.',
+      );
+      expect(finalTurnMessage(['get_tag'])).not.toContain('Make all');
+    });
+
+    it('gives each call an id when the reply has none', async () => {
+      respond = (n) =>
+        n === 1 ? reply([{ function: toolCall({ tag: 'cat' }).function }]) : reply([]);
+      const { finished } = run({ ...onlyA(), maxTurns: 2 });
+      await finished;
+      const messages = requests[1]!.body.messages;
+      expect(messages[2].tool_calls[0].id).toBe('call_1_0');
+      expect(messages[3].tool_call_id).toBe('call_1_0');
+    });
+
+    it('reports a get_tag alias that no tag has', async () => {
+      respond = (n) => (n === 1 ? reply([toolCall({ alias: 'dog' }, 'get_tag')]) : reply([]));
+      const { finished } = run({ ...onlyA(), tools: ['get_tag'], tags: [], maxTurns: 2 });
+      await finished;
+      expect(requests[1]!.body.messages[3].content).toBe(
+        'Error: No tag in the library has this name or alias',
+      );
+    });
+
+    it('adds a tag of the library that is not in the list', async () => {
+      const dog = taggingOps.createTag(db, { alias: 'dog', libraryId });
+      taggingOps.addAlias(db, dog, 'Hound', libraryId);
+      respond = (n) =>
+        n === 1 ? reply([toolCall({ tag: 'hound', value: 'Cat', value_type: 'tag' })]) : reply([]);
+      const { finished } = run({
+        ...onlyA(),
+        tags: [],
+        toolDescriptions: { add_tag: 'Tag the file.' },
+      });
+      await finished;
+      expect(requests[0]!.body.tools[0].function.description).toBe('Tag the file.');
+      expect(tagIds(fileId('a.png'))).toContain(dog);
+      const instances = taggingOps.getFileInstances(db, [fileId('a.png')], libraryId);
+      const onDog = instances.get(fileId('a.png'))!.find((i) => i.tagId === dog)!;
+      expect(onDog.values).toEqual([expect.objectContaining({ kind: 'tag', refTagId: cat })]);
+    });
+
+    it('finds a tag that is not in the list', async () => {
+      const dog = taggingOps.createTag(db, { alias: 'dog', libraryId, wikiText: 'A [[cat]] foe' });
+      taggingOps.createParentTagValue(db, dog, year);
+      const corgi = taggingOps.createTag(db, { alias: 'corgi', libraryId });
+      taggingOps.createParentTagValue(db, corgi, dog);
+      taggingOps.createTextTagValue(db, dog, ocr, 'woof');
+      taggingOps.createRefTagValue(db, dog, year, cat);
+      respond = (n) => (n === 1 ? reply([toolCall({ alias: 'Dog' }, 'get_tag')]) : reply([]));
+      const { finished } = run({ ...onlyA(), tools: ['get_tag'], tags: [], maxTurns: 2 });
+      await finished;
+      expect(JSON.parse(requests[1]!.body.messages[3].content).tags).toEqual([
+        expect.objectContaining({
+          name: 'dog',
+          parents: ['year'],
+          children: ['corgi'],
+          relationships: [
+            { tag: 'cat' },
+            { tag: 'ocr', values: ['woof'] },
+            { tag: 'year', values: ['cat'] },
+          ],
+          wiki: 'A [[cat]] foe',
+          addTagName: 'dog',
+        }),
+      ]);
+    });
+  });
+
+  describe('recommend_tag', () => {
+    it('collects recommendations by name and skips names that exist', async () => {
+      respond = (n) =>
+        n === 1
+          ? reply([
+              toolCall({ name: 'Corgi', description: 'A breed of [[dog]].' }, 'recommend_tag'),
+              toolCall({ name: 'Kitty', description: 'exists' }, 'recommend_tag'),
+              toolCall({ name: 'empty', description: ' ' }, 'recommend_tag'),
+            ])
+          : reply([
+              toolCall({ name: 'corgi', description: 'Other text' }, 'recommend_tag'),
+              toolCall({ name: 'Sunset', description: 'Evening light' }, 'recommend_tag'),
+            ]);
+      const { finished, job } = run(options({ tools: ['recommend_tag'], tags: [] }));
+      await finished;
+      const status = job.status() as JobStatus & Record<string, any>;
+      expect(status.tagsRecommended).toBe(2);
+      expect(status.invalidToolCalls).toBe(1);
+      expect(status.filesTagged).toBe(0);
+      expect(status.recommendations).toEqual([
+        {
+          name: 'Corgi',
+          description: 'A breed of [[dog]].',
+          count: 2,
+          files: [
+            { fileId: fileId('a.png'), path: 'a.png' },
+            { fileId: fileId('b.png'), path: 'b.png' },
+          ],
+        },
+        {
+          name: 'Sunset',
+          description: 'Evening light',
+          count: 1,
+          files: [{ fileId: fileId('b.png'), path: 'b.png' }],
+        },
+      ]);
+      expect(status.exchanges[0].applied.map((a: { outcome: string }) => a.outcome)).toEqual([
+        'recommended',
+        'duplicate',
+        'invalid',
+      ]);
+      expect(status.exchanges[0].applied[0]).toMatchObject({
+        tool: 'recommend_tag',
+        tag: 'Corgi',
+        description: 'A breed of [[dog]].',
+      });
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM tags`).get()).toEqual({ n: 3 });
+    });
+
+    it('describes the [[tag]] format in the tool', async () => {
+      const { finished } = run(options({ tools: ['recommend_tag'], tags: [] }));
+      await finished;
+      const fn = requests[0]!.body.tools[0].function;
+      expect(fn.name).toBe('recommend_tag');
+      expect(fn.description).toContain('[[tag name]]');
+      expect(fn.parameters.required).toEqual(['name', 'description']);
+    });
+  });
+
   it('processes a selected file once even if a directory also holds it', async () => {
     const { finished } = run(
       options({
@@ -488,7 +787,7 @@ describe('SingleTurnLlmModule', () => {
     await finished;
     delete fs.tree['unscanned.png'];
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.body.messages[1].content[0].text).toContain('"path": "b.png"');
+    expect(requests[0]!.body.messages[1].content[1].text).toContain('"path": "b.png"');
   });
 });
 
@@ -505,10 +804,27 @@ describe('tool helpers', () => {
     expect(resolve(' EX ')).toMatchObject({ choice: { tagId: 2 } });
     expect(resolve('Y')).toMatchObject({ choice: { tagId: 3 } });
     expect(resolve('shared')).toEqual({ error: '"shared" names more than one tag' });
-    expect(resolve('z')).toEqual({ error: 'The tag is not in the list' });
-    const tool = buildAddTagTool(choices);
-    expect(tool.function.parameters).toMatchObject({
-      properties: { tag: { enum: ['x (#1)', 'shared', 'x (#2)', 'ex', 'y'] } },
-    });
+    expect(resolve('z')).toEqual({ error: 'No tag in the library has this name or alias' });
+  });
+
+  it('looks in the library when the run has no tag with the text', () => {
+    const choices = buildTagChoices([{ tagId: 1, name: 'x' }]);
+    const inLibrary = (text: string) =>
+      text === 'z' ? [{ tagId: 9, name: 'zed', aliases: [] }] : text === 'two' ? twoTags : [];
+    const twoTags = [
+      { tagId: 7, name: 'a', aliases: [] },
+      { tagId: 8, name: 'b', aliases: [] },
+    ];
+    const resolve = buildTagResolver(choices, inLibrary);
+    expect(resolve('X')).toMatchObject({ choice: { tagId: 1 } });
+    expect(resolve('z')).toMatchObject({ choice: { tagId: 9, name: 'zed' } });
+    expect(resolve('two')).toEqual({ error: '"two" names more than one tag' });
+  });
+
+  it('builds the tools with the default or the given description', () => {
+    const tools = buildToolDefinitions(['get_tag', 'add_tag'], { add_tag: 'Tag it.' });
+    expect(tools.map((t) => t.function.name)).toEqual(['get_tag', 'add_tag']);
+    expect(tools[0]!.function.description).toBe(DEFAULT_TOOL_DESCRIPTIONS.get_tag);
+    expect(tools[1]!.function.description).toBe('Tag it.');
   });
 });

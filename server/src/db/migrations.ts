@@ -377,4 +377,14 @@ export const migrations: Migration[] = [
       CREATE INDEX idx_tag_exemplars_file ON tag_exemplars (file_id);
     `,
   },
+  {
+    name: '0007_llm_job_type',
+    sql: `
+      -- The Auto-tag job (auto-tag) became the Single turn LLM job (single-turn-llm), and
+      -- then the LLM job (llm). The llm module reads the options of both old types, so the
+      -- saved automations and the job history move to the new type.
+      UPDATE automations SET job_type = 'llm' WHERE job_type IN ('auto-tag', 'single-turn-llm');
+      UPDATE jobs SET type = 'llm' WHERE type IN ('auto-tag', 'single-turn-llm');
+    `,
+  },
 ];

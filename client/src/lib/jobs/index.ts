@@ -2,7 +2,7 @@
 // anywhere the job registry is consumed (the Jobs pages / app shell).
 import './libraryScan';
 import './jsonImport';
-import './singleTurnLlm';
+import './llm';
 
 export * from './registry';
 export * from './present';

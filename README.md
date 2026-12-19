@@ -152,15 +152,21 @@ Keep the list small. An admin account can read all files below the listed direct
 - An admin can remove a user in **Settings > User management**. This ends all sessions of that user at once.
 - After 10 failed logins for one username in 15 minutes, TagPile refuses logins for that username for the rest of the 15 minutes. One address can have 50 failures in 15 minutes.
 
-## Single turn LLM job (LLM endpoint)
+## LLM job (LLM endpoint)
 
-The Single turn LLM job sends images to an LLM that you run or rent. An admin sets the endpoint in **Settings > LLM endpoint**: the base URL of an OpenAI-compatible API (for example `http://localhost:8080/v1` or `https://openrouter.ai/api/v1`), the model name, an optional API key, and a timeout. **Test connection** lists the models of the endpoint. The server sends the requests, not the browser. TagPile saves the API key in the database as plain text and never returns it.
+The LLM job sends images to an LLM that you run or rent. An admin sets the endpoint in **Settings > LLM endpoint**: the base URL of an OpenAI-compatible API (for example `http://localhost:8080/v1` or `https://openrouter.ai/api/v1`), the model name, an optional API key, and a timeout. **Test connection** lists the models of the endpoint. The server sends the requests, not the browser. TagPile saves the API key in the database as plain text and never returns it.
 
 The model must accept images and tool calls. For llama.cpp, start `llama-server` with `--jinja` (tool calls) and `--mmproj` (images).
 
-Create a Single turn LLM automation to edit the prompt, choose the tools that the model can call, and choose the tags that the model can use (each with an optional hint). The model gets one turn for each image, with the image, its metadata, and the tags with their aliases.
+Create an LLM automation to edit the prompt, choose the tools that the model can call, choose the tags that the model gets in its first message (each with an optional hint), edit the description of each tool (the form shows the tool JSON that the job sends), and set **Max turns** (1 to 20, default 1). The model gets the image, its metadata, and the tags. For each tag of the run, the first message has the data that `get_tag` gives, with the hint. With 1 turn, the model replies one time for each image. With more turns, the job sends the tool results back to the model, and the model can call tools again. A file stops when the model calls no tool or when it gets to the turn limit. With more than 1 turn, the last request ends with a user message that tells the model that it is the final turn: no tool results come back, so it must make its `add_tag` and `recommend_tag` calls in that reply.
 
-The `add_tag` tool takes a tag name or alias, an optional value with a value type (`text`, `number`, or `tag`), and an optional `unsure` flag. Adding a tag that is already on the file changes nothing. Each call with a value adds the value again. The job page lists the files with unsure tags under **Files to review**, and **Show only unsure tags** hides the other tags in the request log.
+The tools:
+
+- `add_tag` takes the name or an alias of any tag of the library, not only a tag of the list, an optional value with a value type (`text`, `number`, or `tag`), and an optional `unsure` flag. Adding a tag that is already on the file changes nothing. Each call with a value adds the value again.
+- `get_tag` takes a name or alias and returns each tag of the library with that alias: its aliases, parents, children (the first 50), relationships to other tags with their values, wiki, file count, and the name to give to `add_tag`. It needs 2 or more turns.
+- `recommend_tag` takes the name and the description of a new tag. The description can mention tags as `[[tag name]]`. It does not create the tag.
+
+The job page lists the files with unsure tags under **Files to review**, and the recommendations under **Recommended tags**. **Import** creates the recommended tag with the description as its wiki. **Show only unsure tags** and **Show only recommended tags** hide the other entries in the request log.
 
 An editor who can see the automation can run it. Only an admin can start the job without an automation.
 

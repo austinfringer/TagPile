@@ -50,7 +50,7 @@ describe('0006_tag_exemplars migration', () => {
   afterEach(() => db.close());
 
   it('upgrades a database that has data and accepts a row', () => {
-    expect(runMigrations(db)).toEqual(['0006_tag_exemplars']);
+    expect(runMigrations(db)).toEqual(['0006_tag_exemplars', '0007_llm_job_type']);
     insertExemplar();
     expect(db.prepare('SELECT COUNT(*) AS n FROM tag_exemplars').get()).toEqual({ n: 1 });
   });

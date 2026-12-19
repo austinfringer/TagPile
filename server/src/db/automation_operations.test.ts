@@ -227,3 +227,45 @@ describe('automation_operations', () => {
     }
   });
 });
+
+describe('0007_llm_job_type migration', () => {
+  it('moves saved auto-tag and single-turn-llm jobs to the llm type', () => {
+    const db = openDatabase(':memory:');
+    try {
+      const index = migrations.findIndex((m) => m.name === '0007_llm_job_type');
+      runMigrations(db, migrations.slice(0, index));
+      const now = '2025-01-01T00:00:00.000Z';
+      db.prepare(
+        `INSERT INTO libraries (library_id, name, root_path, created_at, updated_at)
+         VALUES (1, 'Old library', '/tmp/tagpile-llm-upgrade', ?, ?)`,
+      ).run(now, now);
+      const insertAutomation = db.prepare(
+        `INSERT INTO automations (id, library_id, name, job_type, options, visibility, created_at, updated_at)
+         VALUES (?, 1, ?, ?, '{}', 'admins', ?, ?)`,
+      );
+      insertAutomation.run('a1', 'old auto-tag', 'auto-tag', now, now);
+      insertAutomation.run('a2', 'single turn', 'single-turn-llm', now, now);
+      insertAutomation.run('a3', 'scan', 'library-scan', now, now);
+      const insertJob = db.prepare(
+        `INSERT INTO jobs (id, type, status, created_at, updated_at) VALUES (?, ?, 'complete', ?, ?)`,
+      );
+      insertJob.run('j1', 'auto-tag', now, now);
+      insertJob.run('j2', 'single-turn-llm', now, now);
+      insertJob.run('j3', 'json-import', now, now);
+
+      expect(runMigrations(db)).toEqual(['0007_llm_job_type']);
+      expect(db.prepare('SELECT id, job_type FROM automations ORDER BY id').all()).toEqual([
+        { id: 'a1', job_type: 'llm' },
+        { id: 'a2', job_type: 'llm' },
+        { id: 'a3', job_type: 'library-scan' },
+      ]);
+      expect(db.prepare('SELECT id, type FROM jobs ORDER BY id').all()).toEqual([
+        { id: 'j1', type: 'llm' },
+        { id: 'j2', type: 'llm' },
+        { id: 'j3', type: 'json-import' },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});

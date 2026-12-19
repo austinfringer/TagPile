@@ -82,6 +82,7 @@ describe('job routes', () => {
       ['put', '/api/jobs/some-id'],
       ['delete', '/api/jobs/some-id'],
       ['delete', '/api/jobs'],
+      ['get', '/api/llm/tools'],
     ] as const)('rejects %s %s without a session', async (method, path) => {
       const spy = vi.spyOn(jobManager, 'clearJobs');
       const res = await request(app)[method](path).send({ jobType: 'test-job', options: {} });
@@ -89,6 +90,19 @@ describe('job routes', () => {
       expect(res.body).toEqual({ error: 'Invalid JWT' });
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
+    });
+  });
+
+  describe('GET /api/llm/tools', () => {
+    it('returns the default definition of each LLM tool', async () => {
+      const res = await request(app).get('/api/llm/tools').set('Cookie', cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual([
+        'add_tag',
+        'get_tag',
+        'recommend_tag',
+      ]);
+      expect(res.body.tools[0].function.description).toContain('any tag of the library');
     });
   });
 
@@ -129,7 +143,7 @@ describe('job routes', () => {
       expect(jobManager.getJobs()).toEqual([]);
     });
 
-    it('refuses a non-admin editor who starts single-turn-llm directly', async () => {
+    it('refuses a non-admin editor who starts llm directly', async () => {
       const libraryId = libOps.createLibrary(db, 'tagging', '/data/tagging');
       const { cookie: editorCookie, user: editor } = await loginTestUser(app, db, {
         username: 'editor',
@@ -140,15 +154,15 @@ describe('job routes', () => {
       const res = await request(app)
         .post('/api/jobs')
         .set('Cookie', editorCookie)
-        .send({ jobType: 'single-turn-llm', options: { libraryId } });
+        .send({ jobType: 'llm', options: { libraryId } });
       expect(res.status).toBe(403);
     });
 
-    it('lets an admin pass the single-turn-llm permission check', async () => {
+    it('lets an admin pass the llm permission check', async () => {
       const res = await request(app)
         .post('/api/jobs')
         .set('Cookie', cookie)
-        .send({ jobType: 'single-turn-llm', options: {} });
+        .send({ jobType: 'llm', options: {} });
       expect(res.status).toBe(400);
     });
 

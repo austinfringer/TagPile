@@ -7,6 +7,7 @@ import type { JobRecord } from '../db/types.ts';
 import { getAutomation } from '../db/automation_operations.ts';
 import { ADMIN_ONLY_DIRECT_START, checkJobStart, libraryIdOf } from './jobPermissions.ts';
 import { userIdOf } from './util.ts';
+import { TOOL_NAMES, buildToolDefinitions } from '../JobModules/llm.ts';
 
 /** API-facing job summary: the persisted record with parsed options plus the job's current
  *  status payload (live counters for active jobs, the final snapshot for finished ones). */
@@ -78,6 +79,11 @@ export function jobRouter({ db, jobManager }: JobDeps) {
     const access = record ? accessTo(record, userId, isAdmin(userId)) : 'none';
     return record && access !== 'none' ? { record, access } : null;
   };
+
+  //The default definitions of the LLM job tools, so the job form can show and edit them.
+  router.get('/llm/tools', (_req, res) => {
+    res.status(200).json({ tools: buildToolDefinitions(TOOL_NAMES) });
+  });
 
   router.post('/jobs', (req, res) => {
     const { jobType, options } = req.body ?? {};

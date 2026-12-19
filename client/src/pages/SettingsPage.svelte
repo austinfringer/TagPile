@@ -110,8 +110,8 @@
       <div class="settings-card-info">
         <h2>LLM endpoint</h2>
         <p class="section-subtitle">
-          The Single turn LLM job sends images to this OpenAI-compatible endpoint. The server calls
-          it, not the browser.
+          The LLM job sends images to this OpenAI-compatible endpoint. The server calls it, not the
+          browser.
         </p>
       </div>
       <LlmSettingsForm />
