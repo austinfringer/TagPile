@@ -1,7 +1,7 @@
 <script lang="ts">
   //Rapid review: one candidate pair at a time, decided with the arrow keys.
-  //Left or Right merges the pair and keeps that side's cover picture. Down marks the pair
-  //as not similar. Up skips the pair; it stays pending for later.
+  //The smaller file is always on the left. Left or Right merges the pair and keeps that
+  //side's cover picture. Down marks the pair as not similar. Up skips the pair; it stays pending for later.
   import { onMount } from 'svelte';
   import {
     ApiError,
@@ -35,6 +35,14 @@
   let overlay = $state<HTMLDivElement>();
 
   const current = $derived(queue[0] ?? null);
+  //Smaller file on the left; a tie keeps the server's order.
+  const sides = $derived(
+    current
+      ? current.fileB.size < current.fileA.size
+        ? ([current.fileB, current.fileA] as const)
+        : ([current.fileA, current.fileB] as const)
+      : null,
+  );
   const remaining = $derived(Math.max(0, total - skipped));
 
   async function load() {
@@ -70,7 +78,8 @@
 
   async function decide(action: Action) {
     const pair = current;
-    if (!pair || busy) return;
+    const order = sides;
+    if (!pair || !order || busy) return;
     if (action === 'skip') {
       skipped++;
       await advance();
@@ -83,7 +92,7 @@
       if (action === 'reject') await rejectCandidate(libraryId, a, b);
       else {
         //The chosen side's cover becomes the cover of the merged file.
-        const cover = (action === 'left' ? pair.fileA : pair.fileB).coverLocationId;
+        const cover = order[action === 'left' ? 0 : 1].coverLocationId;
         await mergeCandidate(libraryId, a, b, cover);
       }
       changed = true;
@@ -164,9 +173,9 @@
     </button>
   </header>
 
-  {#if current}
+  {#if current && sides}
     <div class="pair" aria-busy={busy}>
-      {#each [current.fileA, current.fileB] as file, side (side)}
+      {#each sides as file, side (side)}
         <figure class="side">
           <div class="frame">
             <img

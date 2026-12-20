@@ -100,6 +100,20 @@ describe('RapidReview', () => {
     await screen.findByAltText('a5.png');
   });
 
+  it('puts the smaller file on the left and merges with the cover of that side', async () => {
+    api.fetchSimilarCandidates.mockResolvedValue({
+      total: 1,
+      candidates: [
+        { fileA: { ...file(1, 'a1.png'), size: 9000 }, fileB: file(2, 'b2.png'), distance: 2 },
+      ],
+    });
+    render(RapidReview, { libraryId: 3, onClose: vi.fn() });
+    const images = await screen.findAllByRole('img');
+    expect(images.map((img) => img.getAttribute('alt'))).toEqual(['b2.png', 'a1.png']);
+    await key('ArrowLeft');
+    await waitFor(() => expect(api.mergeCandidate).toHaveBeenCalledWith(3, 1, 2, 102));
+  });
+
   it('rejects with Down and skips with Up', async () => {
     render(RapidReview, { libraryId: 3, onClose: vi.fn() });
     await screen.findByAltText('a1.png');
