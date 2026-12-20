@@ -152,4 +152,47 @@ describe('BandIndex', () => {
     expect(() => index.query(hash, 0)).not.toThrow();
     expect(() => index.query(hash, 7)).not.toThrow();
   });
+  it('finds every hash within the limit for each index limit 0..7 (brute-force check)', () => {
+    const next = makeRng(7);
+    const hashes: PHash[] = [];
+    for (let i = 0; i < 300; i++) hashes.push({ hi: next(), lo: next() });
+    //Near copies at every distance, so the bands see flips in every bit range.
+    for (let i = 0; i < 300; i++) {
+      const base = hashes[i % 50]!;
+      let { hi, lo } = base;
+      for (let flip = 0; flip < i % 8; flip++) {
+        const bit = next() % 64;
+        if (bit < 32) lo = (lo ^ (1 << bit)) >>> 0;
+        else hi = (hi ^ (1 << (bit - 32))) >>> 0;
+      }
+      hashes.push({ hi, lo });
+    }
+    for (let limit = 0; limit <= MAX_INDEX_DISTANCE; limit++) {
+      const index = new BandIndex(limit);
+      hashes.forEach((hash, id) => index.add(id, hash));
+      for (let q = 0; q < 50; q++) {
+        const expected = hashes
+          .map((hash, fileId) => ({ fileId, distance: hammingDistance(hashes[q]!, hash) }))
+          .filter((match) => match.distance <= limit)
+          .sort((a, b) => a.distance - b.distance || a.fileId - b.fileId);
+        expect(index.query(hashes[q]!, limit)).toEqual(expected);
+      }
+    }
+  });
+
+  it('removes a hash from a bucket that holds several', () => {
+    const index = new BandIndex(2);
+    const hash: PHash = { hi: 5, lo: 9 };
+    index.add(1, hash);
+    index.add(2, hash);
+    index.add(3, hash);
+    index.remove(1);
+    expect(index.query(hash, 0).map((m) => m.fileId)).toEqual([2, 3]);
+  });
+
+  it('rejects a query above the limit of the index', () => {
+    const index = new BandIndex(3);
+    expect(() => index.query({ hi: 0, lo: 0 }, 4)).toThrow(RangeError);
+    expect(() => new BandIndex(8)).toThrow(RangeError);
+  });
 });

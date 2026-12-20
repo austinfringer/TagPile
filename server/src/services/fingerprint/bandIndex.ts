@@ -3,23 +3,63 @@ import { hammingDistance, type PHash } from './phash.ts';
 export const MAX_INDEX_DISTANCE = 7;
 export type IndexMatch = { fileId: number; distance: number };
 
-const BAND_COUNT = 8;
+function checkDistance(value: number, limit: number = MAX_INDEX_DISTANCE): void {
+  if (!Number.isInteger(value) || value < 0 || value > limit) {
+    throw new RangeError(`maxDistance must be an integer from 0 to ${limit}, got ${value}`);
+  }
+}
 
-/** Band 0..3 are the bytes of lo (low byte first); band 4..7 are the bytes of hi. */
-function bandValue(hash: PHash, band: number): number {
-  return band < 4 ? (hash.lo >>> (band * 8)) & 0xff : (hash.hi >>> ((band - 4) * 8)) & 0xff;
+/** Bit range of one band in the 64-bit hash (bit 0 is the low bit of lo). */
+type Band = { start: number; width: number };
+
+/** Splits 64 bits into count bands whose widths differ by at most one bit. */
+function makeBands(count: number): Band[] {
+  const bands: Band[] = [];
+  let start = 0;
+  for (let i = 0; i < count; i++) {
+    const width = Math.floor((64 - start) / (count - i));
+    bands.push({ start, width });
+    start += width;
+  }
+  return bands;
+}
+
+function maskOf(width: number): number {
+  return width >= 32 ? 0xffffffff : (1 << width) - 1;
+}
+
+/** The value of one band. A band is at most 32 bits wide, so it is a safe integer. */
+function bandValue(hash: PHash, band: Band): number {
+  const { start, width } = band;
+  if (start >= 32) return ((hash.hi >>> (start - 32)) & maskOf(width)) >>> 0;
+  const lowWidth = Math.min(width, 32 - start);
+  const low = ((hash.lo >>> start) & maskOf(lowWidth)) >>> 0;
+  const highWidth = width - lowWidth;
+  if (highWidth === 0) return low;
+  return low + ((hash.hi & maskOf(highWidth)) >>> 0) * 2 ** lowWidth;
 }
 
 /**
- * In-memory index of perceptual hashes. Two hashes within distance 7 share at least one of
- * the 8 bytes (pigeonhole), so a query only compares the entries in the query's 8 buckets.
+ * In-memory index of perceptual hashes (multi-index hashing). The index splits a hash into
+ * maxDistance + 1 bands (at least 2). Two hashes within maxDistance differ in at most that
+ * many bits, so by the pigeonhole rule they agree on at least one whole band. A query only
+ * compares the entries in the query's matching buckets. A lower maxDistance gives wider
+ * bands, smaller buckets, and fewer candidates.
  */
 export class BandIndex {
   private readonly hashes = new Map<number, PHash>();
-  private readonly buckets: Map<number, number[]>[] = Array.from(
-    { length: BAND_COUNT },
-    () => new Map<number, number[]>(),
-  );
+  private readonly bands: Band[];
+  private readonly buckets: Map<number, number[]>[];
+
+  /** maxDistance (0..7) is the largest distance that query accepts. */
+  readonly maxDistance: number;
+
+  constructor(maxDistance: number = MAX_INDEX_DISTANCE) {
+    checkDistance(maxDistance);
+    this.maxDistance = maxDistance;
+    this.bands = makeBands(Math.max(2, maxDistance + 1));
+    this.buckets = this.bands.map(() => new Map<number, number[]>());
+  }
 
   get size(): number {
     return this.hashes.size;
@@ -37,8 +77,8 @@ export class BandIndex {
   add(fileId: number, hash: PHash): void {
     if (this.hashes.has(fileId)) this.remove(fileId);
     this.hashes.set(fileId, hash);
-    for (let band = 0; band < BAND_COUNT; band++) {
-      const value = bandValue(hash, band);
+    for (let band = 0; band < this.bands.length; band++) {
+      const value = bandValue(hash, this.bands[band]!);
       const bucket = this.buckets[band]!;
       const ids = bucket.get(value);
       if (ids) ids.push(fileId);
@@ -50,28 +90,28 @@ export class BandIndex {
     const hash = this.hashes.get(fileId);
     if (!hash) return;
     this.hashes.delete(fileId);
-    for (let band = 0; band < BAND_COUNT; band++) {
-      const value = bandValue(hash, band);
+    for (let band = 0; band < this.bands.length; band++) {
+      const value = bandValue(hash, this.bands[band]!);
       const bucket = this.buckets[band]!;
       const ids = bucket.get(value);
       if (!ids) continue;
       const at = ids.indexOf(fileId);
-      if (at !== -1) ids.splice(at, 1);
+      if (at !== -1) {
+        //Swap with the last id: bucket order does not matter, and the sort in query fixes the result order.
+        ids[at] = ids[ids.length - 1]!;
+        ids.pop();
+      }
       if (ids.length === 0) bucket.delete(value);
     }
   }
 
   /** Files within maxDistance (0..7) of hash, nearest first, then by fileId. Leaves out excludeFileId. */
   query(hash: PHash, maxDistance: number, excludeFileId?: number): IndexMatch[] {
-    if (!Number.isInteger(maxDistance) || maxDistance < 0 || maxDistance > MAX_INDEX_DISTANCE) {
-      throw new RangeError(
-        `maxDistance must be an integer from 0 to ${MAX_INDEX_DISTANCE}, got ${maxDistance}`,
-      );
-    }
+    checkDistance(maxDistance, this.maxDistance);
 
     const candidates = new Set<number>();
-    for (let band = 0; band < BAND_COUNT; band++) {
-      const ids = this.buckets[band]!.get(bandValue(hash, band));
+    for (let band = 0; band < this.bands.length; band++) {
+      const ids = this.buckets[band]!.get(bandValue(hash, this.bands[band]!));
       if (ids) for (const id of ids) candidates.add(id);
     }
 

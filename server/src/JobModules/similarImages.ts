@@ -8,7 +8,6 @@ import { findPhashByContent, getLibraryPhashes, storePhash } from '../db/locatio
 import { BandIndex, MAX_INDEX_DISTANCE } from '../services/fingerprint/bandIndex.ts';
 import {
   FINGERPRINT_ALGO,
-  hammingDistance,
   phashFromPixels,
   sameAspect,
   type PHash,
@@ -119,7 +118,8 @@ class SimilarImagesJob implements Job {
   private callbacks: JobCallbacks;
   private previews: PreviewService;
   private walker: DbSelectionWalker;
-  private index = new BandIndex();
+  private index: BandIndex;
+  private fileOf: { get(locationId: number, libraryId: number): unknown };
   private sizes = new Map<number, Size>();
   private seen = new Set<string>();
   private finished = false;
@@ -151,6 +151,11 @@ class SimilarImagesJob implements Job {
     this.options = options;
     this.callbacks = callbacks;
     this.previews = previews;
+    //Bands follow reviewDistance: a lower limit gives wider bands and fewer candidates.
+    this.index = new BandIndex(options.reviewDistance);
+    this.fileOf = db.prepare(
+      'SELECT file_id FROM locations WHERE location_id = ? AND library_id = ?',
+    );
 
     if (!libOps.getLibraryById(db, options.libraryId)) throw new Error('Library not found');
     for (const row of getLibraryPhashes(db, options.libraryId)) {
@@ -308,9 +313,7 @@ class SimilarImagesJob implements Job {
 
   private match(locationId: number, hash: PHash, size: Size) {
     const { libraryId, autoMerge, autoMergeDistance, reviewDistance } = this.options;
-    const fileOf = this.db.prepare(
-      'SELECT file_id FROM locations WHERE location_id = ? AND library_id = ?',
-    );
+    const fileOf = this.fileOf;
     //Read the file now: a merge in this run changes it.
     const own = (fileOf.get(locationId, libraryId) as { file_id: number } | undefined)?.file_id;
     if (own === undefined) return;
@@ -318,16 +321,16 @@ class SimilarImagesJob implements Job {
     let best: { file: number; distance: number; pending: boolean } | null = null;
 
     for (const hit of this.index.query(hash, reviewDistance, locationId)) {
+      //The in-memory aspect check comes first: it skips the database reads below.
+      if (!sameAspect(size, this.sizes.get(hit.fileId)!)) continue;
       const hitFile = (fileOf.get(hit.fileId, libraryId) as { file_id: number } | undefined)
         ?.file_id;
       if (hitFile === undefined || hitFile === own || tried.has(hitFile)) continue;
       tried.add(hitFile);
       const known = candidateStatus(this.db, libraryId, own, hitFile);
       if (known === 'rejected') continue;
-      const hitSize = this.sizes.get(hit.fileId)!;
-      if (!sameAspect(size, hitSize)) continue;
-      const distance = hammingDistance(hash, this.index.get(hit.fileId)!);
-      if (distance > reviewDistance) continue;
+      //query returns only hits within reviewDistance, nearest first.
+      const distance = hit.distance;
       if (!best || distance < best.distance) {
         best = { file: hitFile, distance, pending: known === 'pending' };
       }
