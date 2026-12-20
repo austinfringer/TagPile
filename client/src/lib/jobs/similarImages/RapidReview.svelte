@@ -2,6 +2,7 @@
   //Rapid review: one candidate pair at a time, decided with the arrow keys.
   //The smaller file is always on the left. Left or Right merges the pair and keeps that
   //side's cover picture. Down marks the pair as not similar. Up skips the pair; it stays pending for later.
+  //Backslash switches to the overlay view: both images on one canvas, with bright color where they differ.
   import { onMount } from 'svelte';
   import {
     ApiError,
@@ -15,6 +16,7 @@
   import Icon from '../../Icon.svelte';
   import type { IconName } from '../../icons';
   import { showToast } from '../../toast.svelte';
+  import { overlayDivergence, overlaySize } from './divergence';
 
   let { libraryId, onClose }: { libraryId: number; onClose: (changed: boolean) => void } = $props();
 
@@ -33,6 +35,9 @@
   let changed = false;
   let sizes = $state<Record<number, { width: number; height: number }>>({});
   let overlay = $state<HTMLDivElement>();
+  let overlayMode = $state(false);
+  let diffCanvas = $state<HTMLCanvasElement>();
+  let diffError = $state('');
 
   const current = $derived(queue[0] ?? null);
   //Smaller file on the left; a tie keeps the server's order.
@@ -69,6 +74,53 @@
     if (!next) return;
     new Image().src = locationContentUrl(next.fileA.coverLocationId);
     new Image().src = locationContentUrl(next.fileB.coverLocationId);
+  });
+
+  function loadImage(url: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Could not load an image'));
+      img.src = url;
+    });
+  }
+
+  //Draw the overlay when the view is on and the pair changes. A newer run cancels an older one.
+  $effect(() => {
+    const order = sides;
+    const canvas = diffCanvas;
+    if (!overlayMode || !order || !canvas) return;
+    let cancelled = false;
+    diffError = '';
+    void (async () => {
+      try {
+        const [left, right] = await Promise.all(
+          order.map((file) => loadImage(locationContentUrl(file.coverLocationId))),
+        );
+        if (cancelled || !left || !right) return;
+        const { width, height } = overlaySize(left.naturalWidth, left.naturalHeight);
+        canvas.width = width;
+        canvas.height = height;
+        const read = (img: HTMLImageElement) => {
+          const scratch = document.createElement('canvas');
+          scratch.width = width;
+          scratch.height = height;
+          const context = scratch.getContext('2d', { willReadFrequently: true })!;
+          context.drawImage(img, 0, 0, width, height);
+          return context.getImageData(0, 0, width, height);
+        };
+        const a = read(left);
+        const b = read(right);
+        const out = canvas.getContext('2d')!.createImageData(width, height);
+        overlayDivergence(a.data, b.data, out.data);
+        canvas.getContext('2d')!.putImageData(out, 0, 0);
+      } catch (error) {
+        if (!cancelled) diffError = error instanceof Error ? error.message : 'Could not compare';
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   });
 
   async function advance() {
@@ -118,6 +170,11 @@
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '\\') {
+      event.preventDefault();
+      overlayMode = !overlayMode;
+      return;
+    }
     const action: Action | undefined = (
       {
         ArrowLeft: 'left',
@@ -174,7 +231,19 @@
   </header>
 
   {#if current && sides}
-    <div class="pair" aria-busy={busy}>
+    {#if overlayMode}
+      <div class="overlay" aria-busy={busy}>
+        <div class="frame">
+          <canvas bind:this={diffCanvas} aria-label="Overlay of both images, color shows divergence"
+          ></canvas>
+        </div>
+        <p class="hint">
+          {diffError ||
+            'Overlay: grey where the images agree, bright color where they differ. More saturation means a larger difference.'}
+        </p>
+      </div>
+    {/if}
+    <div class="pair" class:hidden={overlayMode} aria-busy={busy}>
       {#each sides as file, side (side)}
         <figure class="side">
           <div class="frame">
@@ -213,6 +282,16 @@
   {/if}
 
   <footer class="keys">
+    <button
+      type="button"
+      class="key"
+      class:active={overlayMode}
+      title="Toggle overlay view (\)"
+      onclick={() => (overlayMode = !overlayMode)}
+    >
+      <span class="cap">\</span>
+      Overlay
+    </button>
     {#each KEYS as key (key.action)}
       <button
         type="button"
@@ -273,6 +352,43 @@
     &[aria-busy='true'] {
       opacity: 0.6;
     }
+  }
+
+  .hidden {
+    display: none;
+  }
+
+  .overlay {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    padding: 12px;
+
+    &[aria-busy='true'] {
+      opacity: 0.6;
+    }
+
+    .frame {
+      canvas {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+      }
+    }
+  }
+
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    text-align: center;
+    color: $color-text-dim;
+  }
+
+  .key.active .cap {
+    background: $color-chip-bg;
+    border-color: $color-text-strong;
   }
 
   .side {
