@@ -1,10 +1,15 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openDatabase } from '../db/index.ts';
+import { PreviewService } from '../services/previewService.ts';
+import { createServices } from '../services/index.ts';
 import * as libOps from '../db/library_operations.ts';
+import { createApp } from '../app.ts';
+import { loadConfig } from '../config.ts';
 import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/helpers.ts';
 
 type TestFile = { fileId: number; path: string; bytes: Buffer };
@@ -248,5 +253,112 @@ describe('preview routes', () => {
       const ids = (res.body.previews as { fileId: number }[]).map((p) => p.fileId);
       expect(ids).toEqual([large.fileId]);
     });
+  });
+});
+
+describe('preview routes: locations and asset URLs', () => {
+  const { app, db } = createTestApp();
+  let alice: string;
+  let root: string;
+  let locationId: number;
+  let hiddenLocation: number;
+  let textLocation: number;
+  let fileId: number;
+
+  beforeAll(async () => {
+    const a = await loginTestUser(app, db);
+    const b = await loginTestUser(app, db, { username: 'bob', email: 'bob@example.com' });
+    alice = a.cookie;
+    root = mkdtempSync(join(tmpdir(), 'tagpile-previews-loc-'));
+    const libA = libOps.createLibrary(db, 'A', join(root, 'a'));
+    const libB = libOps.createLibrary(db, 'B', join(root, 'b'));
+    libOps.addMember(db, libA, a.user.id, 'owner');
+    libOps.addMember(db, libB, b.user.id, 'owner');
+    mkdirSync(join(root, 'a'));
+    mkdirSync(join(root, 'b'));
+    const png = await sharp({
+      create: { width: 800, height: 600, channels: 3, background: { r: 1, g: 2, b: 3 } },
+    })
+      .png()
+      .toBuffer();
+    writeFileSync(join(root, 'a', 'one.png'), png);
+    writeFileSync(join(root, 'b', 'two.png'), png);
+    writeFileSync(join(root, 'a', 'doc.txt'), 'text');
+    fileId = seedFile(db, { libraryId: libA, path: 'one.png', hash: 'abcdefghijklmnop' });
+    const hiddenFile = seedFile(db, { libraryId: libB, path: 'two.png', hash: 'two' });
+    const textFile = seedFile(db, { libraryId: libA, path: 'doc.txt', hash: 'doc' });
+    const idOf = (id: number) =>
+      (
+        db.prepare('SELECT location_id FROM locations WHERE file_id = ?').get(id) as {
+          location_id: number;
+        }
+      ).location_id;
+    locationId = idOf(fileId);
+    hiddenLocation = idOf(hiddenFile);
+    textLocation = idOf(textFile);
+  });
+
+  afterAll(() => {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('serves the thumbnail of a location', async () => {
+    const res = await request(app)
+      .get(`/api/previews/locations/${locationId}`)
+      .set('Cookie', alice)
+      .buffer(true);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/webp');
+  });
+
+  it('answers 204 without a preview, and 404 for an unreadable or unknown location', async () => {
+    await request(app)
+      .get(`/api/previews/locations/${textLocation}`)
+      .set('Cookie', alice)
+      .expect(204);
+    await request(app)
+      .get(`/api/previews/locations/${hiddenLocation}`)
+      .set('Cookie', alice)
+      .expect(404);
+    await request(app).get('/api/previews/locations/99999').set('Cookie', alice).expect(404);
+    await request(app).get('/api/previews/locations/x').set('Cookie', alice).expect(400);
+  });
+
+  it('adds ?v=<12 characters of the content hash> to batch asset URLs', async () => {
+    //A generator that makes an asset, since the real image generator makes none.
+    const previewService = new PreviewService(openDatabase(':memory:'), {
+      generators: [
+        {
+          kind: 'image',
+          extensions: ['png'],
+          generate: async () => ({
+            thumbnail: { mime: 'image/png', data: Buffer.from('t') },
+            assets: { strip: { mime: 'image/png', data: Buffer.from('s') } },
+          }),
+        },
+      ],
+    });
+    const app2 = createApp({
+      db,
+      version: 'test',
+      config: loadConfig({ JWT_SECRET: 'test-secret' }),
+      services: { ...createServices(db, openDatabase(':memory:')), previewService },
+    });
+    const post = () =>
+      request(app2)
+        .post('/api/previews')
+        .set('Cookie', alice)
+        .send({ ids: [fileId] });
+    let body: { previews: { assets: Record<string, { url: string }> }[]; pending: number[] } = (
+      await post()
+    ).body;
+    for (let i = 0; i < 100 && body.pending.length > 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      body = (await post()).body;
+    }
+    expect(body.previews[0]!.assets['strip']!.url).toBe(
+      `/api/previews/${fileId}/assets/strip?v=abcdefghijkl`,
+    );
   });
 });

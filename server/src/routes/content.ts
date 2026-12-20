@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import type { Db } from '../db/index.ts';
 import { inClause, isWithin, normalizeRootPath } from '../db/library_operations.ts';
 
-export type ContentLocation = { fullPath: string; extension: string; size: number };
+export type ContentLocation = {
+  fullPath: string;
+  extension: string;
+  size: number;
+  contentHash: string;
+};
 
 type Key = { fileId: number } | { locationId: number } | { contentHash: string };
 
@@ -35,13 +40,18 @@ export async function findContent(
         : ['l.content_hash = ?', key.contentHash, 'l.location_id'];
   const candidates = db
     .prepare(
-      `SELECT l.path, l.extension, lib.root_path
+      `SELECT l.path, l.extension, l.content_hash, lib.root_path
        FROM locations l
        JOIN libraries lib ON lib.library_id = l.library_id
        WHERE ${where} AND l.missing = 0 AND l.library_id IN (${sql})
        ORDER BY ${order}`,
     )
-    .all(value, ...params) as { path: string; extension: string | null; root_path: string }[];
+    .all(value, ...params) as {
+    path: string;
+    extension: string | null;
+    content_hash: string;
+    root_path: string;
+  }[];
 
   for (const location of candidates) {
     try {
@@ -51,7 +61,12 @@ export async function findContent(
       const info = await stat(fullPath);
       if (!info.isFile()) continue;
       const extension = location.extension ?? /\.([^.]+)$/.exec(location.path)?.[1] ?? '';
-      return { fullPath, extension: extension.toLowerCase(), size: info.size };
+      return {
+        fullPath,
+        extension: extension.toLowerCase(),
+        size: info.size,
+        contentHash: location.content_hash,
+      };
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw err;

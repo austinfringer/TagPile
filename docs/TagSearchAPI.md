@@ -114,6 +114,18 @@ Alias text must be unique among siblings (see `tags.md`). The empty text and `*`
 
 The global `GET /api/files/:id` stays. It is the cross-library view of one file.
 
+## Content and previews (global routes)
+
+These routes are under `/api`, not under a library. A location is visible when its library is one of the libraries of the user. Any other location gets `404`, the same as an unknown id.
+
+| Method | Path                              | Reply                                                                   |
+| ------ | --------------------------------- | ----------------------------------------------------------------------- |
+| GET    | `/files/:id/content`              | The bytes of the cover location of the file.                            |
+| GET    | `/locations/:locationId/content`  | The bytes of one location, with the same conversion rules.              |
+| GET    | `/previews/locations/:locationId` | The thumbnail of the content of one location. `204` when there is none. |
+
+Content replies use `Cache-Control: private, no-cache` and `ETag: "<content hash>"`. A request with a matching `If-None-Match` gets `304`. A file id does not name fixed bytes, because the cover can change. Each asset URL in `POST /previews` has `?v=<first 12 characters of the content hash>`. The asset route ignores `v`.
+
 ## File groups and similar images
 
 A merged file is one file with several locations. Each id in a request must be a file of the library, else the reply is `404 { error: 'File not found' }`. Writes need `can_tag_files`. The list needs `can_read`.

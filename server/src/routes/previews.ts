@@ -27,7 +27,7 @@ type PreviewsDeps = {
 
 export const MAX_BATCH_PREVIEWS = 500;
 
-/** A file id names fixed content, so the browser may keep an asset. */
+/** The asset URL carries `?v=<hash prefix>`, so the browser may keep an asset. */
 const ASSET_CACHE_CONTROL = 'private, max-age=86400';
 
 /** Builds the `getSource` callback the preview service expects: a non-missing location in a
@@ -41,11 +41,11 @@ function sourceLookup(db: Db, libraryIds: readonly number[]): GetSource {
 }
 
 /** The wire form of a preview: the thumbnail inline, and a URL for each asset. */
-function previewEntry(fileId: number, record: PreviewRecord) {
+function previewEntry(fileId: number, hash: string, record: PreviewRecord) {
   const assets = Object.fromEntries(
     record.assets.map(({ name, mime, info }) => [
       name,
-      { url: `/api/previews/${fileId}/assets/${name}`, mime, info },
+      { url: `/api/previews/${fileId}/assets/${name}?v=${hash.slice(0, 12)}`, mime, info },
     ]),
   );
   return {
@@ -86,6 +86,32 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
     if (!file) return;
     try {
       const [record] = await previewService.getPreviews([file.hash], file.getSource);
+      if (!record?.thumbnail) return res.status(204).send();
+      res.setHeader('Content-Type', record.thumbnail.mime);
+      res.send(record.thumbnail.data);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  /** The thumbnail of one location's content. 404 when the caller cannot read the library. */
+  router.get('/previews/locations/:locationId', async (req, res) => {
+    const locationId = parseId(req.params.locationId);
+    if (locationId === null) {
+      return res.status(400).json({ error: 'Location id must be an integer' });
+    }
+    const libraryIds = accessibleLibraryIds(db, userIdOf(req));
+    const row = db
+      .prepare('SELECT content_hash, library_id FROM locations WHERE location_id = ?')
+      .get(locationId) as { content_hash: string; library_id: number } | undefined;
+    if (!row || !libraryIds.includes(row.library_id)) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+    try {
+      const [record] = await previewService.getPreviews(
+        [row.content_hash],
+        sourceLookup(db, libraryIds),
+      );
       if (!record?.thumbnail) return res.status(204).send();
       res.setHeader('Content-Type', record.thumbnail.mime);
       res.send(record.thumbnail.data);
@@ -147,7 +173,7 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
       //A failed generation and an empty record both mean no preview: the client uses its
       //placeholder.
       else if (lookup && lookup !== 'failed' && lookup.thumbnail) {
-        previews.push(previewEntry(fileId, lookup));
+        previews.push(previewEntry(fileId, hash, lookup));
       }
     }
     res.status(200).json({ previews, pending, notFound });

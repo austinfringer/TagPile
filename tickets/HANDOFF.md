@@ -9,7 +9,7 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 | A     | T02-01 to 04 | done        | 758bdcf |
 | B     | T02-05 to 09 | done        | (this)  |
 | C     | T02-10       | in progress |         |
-| D     | T02-11 to 15 | todo        |         |
+| D     | T02-11 to 15 | in progress |         |
 | E     | T02-16, 17   | todo        |         |
 
 ## Ticket log
@@ -23,6 +23,7 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 - T02-07 done (Sonnet). Group routes in `libraryMerges.ts` (detach there too), cover route in `libraryFiles.ts`. `MAX_MERGE_FILES` 50. `GET /files/:fileId` maps locations to camel case with `isCover`. The client breaks at runtime on `group` until T02-11.
 - T02-08 done (Sonnet). No primary resolution left. `DbSelectionEntry.locationId`; `getLocationById`; `FileEntry.variantCount` from the summaries. Remaining `file_merges` uses: `deleteFile` (until T02-09), migrations, merge_operations.
 - T02-09 done (Sonnet). Migration `0009_drop_legacy`; `merge_operations.ts` and `fingerprint_operations.ts` deleted; `createFile(db, libraryId)`, `seedOrphanFile(db, libraryId)`.
+- T02-10 done (Sonnet). `GET /api/locations/:id/content` (in `files.ts`), `GET /api/previews/locations/:id`; `serveContent(req, res, location)`; ETag = content hash, `no-cache`; asset URLs carry `?v=`.
 
 ## Notes and deviations
 

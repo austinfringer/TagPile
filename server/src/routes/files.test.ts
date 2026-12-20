@@ -6,6 +6,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
+import { setCover } from '../db/group_operations.ts';
 
 describe('GET /api/files/:id', () => {
   const { app, db } = createTestApp();
@@ -239,6 +240,53 @@ describe('GET /api/files/:id/content', () => {
     expect(((await getBinary(url)).body as Buffer).equals(bytesB)).toBe(true);
     db.prepare('UPDATE locations SET missing = 1 WHERE location_id = ?').run(cover);
     expect(((await getBinary(url)).body as Buffer).equals(bytesA)).toBe(true);
+  });
+
+  it('serves one location, not the cover, and sends an ETag that gives 304', async () => {
+    const libA = (
+      db.prepare('SELECT library_id FROM files WHERE file_id = ?').get(text) as {
+        library_id: number;
+      }
+    ).library_id;
+    writeFileSync(join(rootA, 'loc-a.mp4'), Buffer.from('bytes of a'));
+    writeFileSync(join(rootA, 'loc-b.mp4'), Buffer.from('bytes of b'));
+    const fileId = seedFile(db, { libraryId: libA, path: 'loc-a.mp4', hash: 'loc-a' });
+    const locB = seedLocation(db, fileId, { libraryId: libA, path: 'loc-b.mp4', hash: 'loc-b' });
+    const locA = (
+      db
+        .prepare('SELECT location_id FROM locations WHERE file_id = ? AND path = ?')
+        .get(fileId, 'loc-a.mp4') as { location_id: number }
+    ).location_id;
+    setCover(db, libA, fileId, locA);
+
+    const res = await getBinary(`/api/locations/${locB}/content`);
+    expect(res.status).toBe(200);
+    expect((res.body as Buffer).toString()).toBe('bytes of b');
+    expect(res.headers['etag']).toBe('"loc-b"');
+    expect(res.headers['cache-control']).toBe('private, no-cache');
+    await getBinary(`/api/locations/${locB}/content`).set('If-None-Match', '"loc-b"').expect(304);
+    await getBinary(`/api/locations/${locB}/content`).set('If-None-Match', '"other"').expect(200);
+
+    //A cover change gives the file content a new ETag.
+    const before = await getBinary(`/api/files/${fileId}/content`);
+    expect(before.headers['etag']).toBe('"loc-a"');
+    setCover(db, libA, fileId, locB);
+    const after = await getBinary(`/api/files/${fileId}/content`);
+    expect(after.headers['etag']).toBe('"loc-b"');
+    expect((after.body as Buffer).toString()).toBe('bytes of b');
+    await getBinary(`/api/files/${fileId}/content`).set('If-None-Match', '"loc-a"').expect(200);
+  });
+
+  it('answers 404 for a location in an unreadable library or an unknown id', async () => {
+    const hidden = (
+      db.prepare('SELECT location_id FROM locations WHERE file_id = ?').get(secret) as {
+        location_id: number;
+      }
+    ).location_id;
+    await request(app).get(`/api/locations/${hidden}/content`).set('Cookie', alice).expect(404);
+    await request(app).get('/api/locations/999999/content').set('Cookie', alice).expect(404);
+    await request(app).get('/api/locations/abc/content').set('Cookie', alice).expect(400);
+    await request(app).get(`/api/locations/${hidden}/content`).expect(401);
   });
 
   it('requires a session', async () => {
