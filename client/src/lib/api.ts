@@ -486,8 +486,10 @@ export interface FileSummary {
   size: number;
   missing: boolean;
   locationCount: number;
-  /** Members merged into this file as primary of a group. 0 when it is not a primary. */
-  memberCount: number;
+  /** Distinct content hashes among the locations. */
+  variantCount: number;
+  /** The shown location. */
+  coverLocationId: number;
 }
 
 export interface FileSearchResult {
@@ -539,33 +541,28 @@ export interface FileInstance {
   exemplar?: ExemplarPolarity | null;
 }
 
-export interface FileDetail {
-  /** The summary as seen from the library, with the content hash. */
-  file: FileSummary & { hash: string };
-  locations: FileLocation[];
-  instances: FileInstance[];
-  tags?: Record<number, TagSummary>;
-  /** The group of the file (member or primary), or null when it has no members. */
-  group: FileGroup | null;
-}
-
-export interface FileGroupMember {
-  fileId: number;
-  isPrimary: boolean;
+/** A location in the file detail reply. */
+export interface FileDetailLocation {
+  locationId: number;
+  path: string;
+  missing: boolean;
+  extension: string | null;
+  type: string | null;
+  createdAt: number | null;
+  modifiedAt: number | null;
+  contentHash: string;
+  size: number;
   width: number | null;
   height: number | null;
-  size: number;
-  extension: string | null;
-  /** From the merge; null for the primary. */
-  distance: number | null;
-  /** Locations in this library. */
-  locations: { locationId: number; path: string; missing: boolean }[];
+  isCover: boolean;
 }
 
-/** The primary comes first. */
-export interface FileGroup {
-  primaryFileId: number;
-  members: FileGroupMember[];
+export interface FileDetail {
+  /** The summary as seen from the library. */
+  file: FileSummary;
+  locations: FileDetailLocation[];
+  instances: FileInstance[];
+  tags?: Record<number, TagSummary>;
 }
 
 export interface SimilarCandidate {
@@ -806,8 +803,7 @@ export type FileEntry = {
   name: string;
   missing: boolean;
   file: FileSummary;
-  /** The primary of the file of this location, or null when the file is not a member. */
-  primaryFileId: number | null;
+  variantCount: number;
 };
 
 export type FolderEntry = DirectoryEntry | FileEntry;
@@ -1491,45 +1487,48 @@ export async function reorderExemplars(
 
 // ---- Merges and similar images ---------------------------------------------
 
-/** Merges files into one group. Without `primaryFileId` the server picks the primary. */
+/** Merges files into one. Without `coverLocationId` the server picks the cover. */
 export async function mergeFiles(
   libraryId: number,
   fileIds: number[],
-  primaryFileId?: number,
+  coverLocationId?: number,
   fetchFn: typeof fetch = fetch,
-): Promise<{ primaryFileId: number }> {
-  return apiRequest<{ primaryFileId: number }>(
+): Promise<{ fileId: number }> {
+  return apiRequest<{ fileId: number }>(
     fetchFn,
     'merge files',
     libraryPath(libraryId, 'merges'),
     'POST',
-    { fileIds, primaryFileId },
+    { fileIds, coverLocationId },
   );
 }
 
-export async function setGroupPrimary(
+export async function setCover(
   libraryId: number,
   fileId: number,
+  locationId: number,
   fetchFn: typeof fetch = fetch,
 ): Promise<void> {
   await apiRequest<void>(
     fetchFn,
-    'set group primary',
-    libraryPath(libraryId, 'merges', fileId, 'primary'),
+    'set cover',
+    libraryPath(libraryId, 'files', fileId, 'cover'),
     'PUT',
+    { locationId },
   );
 }
 
-export async function detachFile(
+/** Moves one location into a new file. Returns the new file. */
+export async function detachLocation(
   libraryId: number,
-  fileId: number,
+  locationId: number,
   fetchFn: typeof fetch = fetch,
-): Promise<void> {
-  await apiRequest<void>(
+): Promise<{ fileId: number }> {
+  return apiRequest<{ fileId: number }>(
     fetchFn,
-    'detach file',
-    libraryPath(libraryId, 'merges', fileId),
-    'DELETE',
+    'detach location',
+    libraryPath(libraryId, 'locations', locationId, 'detach'),
+    'POST',
   );
 }
 
@@ -1546,21 +1545,21 @@ export async function fetchSimilarCandidates(
   );
 }
 
-/** Merges a pending candidate. `primaryFileId` (fileA or fileB) chooses the primary of the
- *  merged group; without it the server chooses. */
+/** Merges a pending candidate. `coverLocationId` chooses the cover; without it the server
+ *  chooses. */
 export async function mergeCandidate(
   libraryId: number,
   fileA: number,
   fileB: number,
-  primaryFileId?: number,
+  coverLocationId?: number,
   fetchFn: typeof fetch = fetch,
-): Promise<{ primaryFileId: number }> {
-  return apiRequest<{ primaryFileId: number }>(
+): Promise<{ fileId: number }> {
+  return apiRequest<{ fileId: number }>(
     fetchFn,
     'merge candidate',
     libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'merge'),
     'POST',
-    primaryFileId === undefined ? undefined : { primaryFileId },
+    coverLocationId === undefined ? undefined : { coverLocationId },
   );
 }
 
@@ -1604,6 +1603,12 @@ export interface PreviewEntry {
  *  invisible file answers an error status, so callers only point this at image files.
  *  Used as an `img src` — the session cookie rides along, no store needed. */
 export const fileContentUrl = (fileId: number) => `/api/files/${fileId}/content`;
+
+/** Direct URL for the bytes of one location (same conversion rules as `fileContentUrl`). */
+export const locationContentUrl = (locationId: number) => `/api/locations/${locationId}/content`;
+
+/** Direct URL for the thumbnail of one location (204 when none). */
+export const locationPreviewUrl = (locationId: number) => `/api/previews/locations/${locationId}`;
 
 /** Fetches previews for many files in one request. The server does not wait for previews it
  *  must make: it queues them and lists their ids in `pending`, so ask again for those later.

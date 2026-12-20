@@ -13,7 +13,8 @@ const file = (fileId: number, name: string): FileSummary => ({
   size: 2048,
   missing: false,
   locationCount: 1,
-  memberCount: 0,
+  variantCount: 1,
+  coverLocationId: fileId + 100,
 });
 
 const pair = (a: number, b: number, distance: number) => ({
@@ -42,27 +43,60 @@ describe('RapidReview', () => {
       total: 3,
       candidates: [pair(1, 2, 3), pair(3, 4, 5), pair(5, 6, 6)],
     });
-    api.mergeCandidate.mockResolvedValue({ primaryFileId: 1 });
+    api.mergeCandidate.mockResolvedValue({ fileId: 1 });
     api.rejectCandidate.mockResolvedValue(undefined);
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it('shows the first pair side by side with the distance', async () => {
     render(RapidReview, { libraryId: 3, onClose: vi.fn() });
-    expect(await screen.findByAltText('a1.png')).toHaveAttribute('src', '/api/files/1/content');
-    expect(screen.getByAltText('b2.png')).toHaveAttribute('src', '/api/files/2/content');
+    expect(await screen.findByAltText('a1.png')).toHaveAttribute(
+      'src',
+      '/api/locations/101/content',
+    );
+    expect(screen.getByAltText('b2.png')).toHaveAttribute('src', '/api/locations/102/content');
     expect(screen.getByText('Distance 3')).toBeInTheDocument();
     expect(screen.getByText('3 left')).toBeInTheDocument();
   });
 
-  it('merges with the left or right file as primary', async () => {
+  it('preloads the cover locations of the next pair', async () => {
+    const loaded: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(value: string) {
+          loaded.push(value);
+        }
+      },
+    );
+    render(RapidReview, { libraryId: 3, onClose: vi.fn() });
+    await screen.findByAltText('a1.png');
+    expect(loaded).toEqual(['/api/locations/103/content', '/api/locations/104/content']);
+  });
+
+  it('shows the cover after a left or right merge moves to the next pair', async () => {
+    render(RapidReview, { libraryId: 3, onClose: vi.fn() });
+    await screen.findByAltText('a1.png');
+    await key('ArrowRight');
+    await waitFor(() => expect(api.mergeCandidate).toHaveBeenCalledWith(3, 1, 2, 102));
+    expect(await screen.findByAltText('a3.png')).toHaveAttribute(
+      'src',
+      '/api/locations/103/content',
+    );
+    expect(screen.getByAltText('b4.png')).toHaveAttribute('src', '/api/locations/104/content');
+  });
+
+  it('merges with the cover of the left or right file', async () => {
     render(RapidReview, { libraryId: 3, onClose: vi.fn() });
     await screen.findByAltText('a1.png');
     await key('ArrowLeft');
-    await waitFor(() => expect(api.mergeCandidate).toHaveBeenCalledWith(3, 1, 2, 1));
+    await waitFor(() => expect(api.mergeCandidate).toHaveBeenCalledWith(3, 1, 2, 101));
     await screen.findByAltText('a3.png');
     await key('ArrowRight');
-    await waitFor(() => expect(api.mergeCandidate).toHaveBeenLastCalledWith(3, 3, 4, 4));
+    await waitFor(() => expect(api.mergeCandidate).toHaveBeenLastCalledWith(3, 3, 4, 104));
     await screen.findByAltText('a5.png');
   });
 

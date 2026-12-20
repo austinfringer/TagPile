@@ -1,12 +1,13 @@
 <script lang="ts">
   import {
-    detachFile,
+    detachLocation,
     fetchFile,
+    fetchLibraries,
     fileContentUrl,
-    setGroupPrimary,
+    locationPreviewUrl,
+    setCover,
     type FileDetail,
-    type FileGroupMember,
-    type FileLocation,
+    type FileDetailLocation,
   } from '../lib/api';
   import { viewerKind } from '../lib/browse/viewers';
   import {
@@ -15,7 +16,8 @@
     resolveLibraryId,
   } from '../lib/contextmenu/contextmenu.svelte';
   import { parentPath } from '../lib/folders/path';
-  import { extensionLabel, formatBytes, formatDateTime } from '../lib/format';
+  import { clusterLocations, type LocationCluster } from '../lib/files/clusters';
+  import { extensionLabel, formatBytes } from '../lib/format';
   import { ensurePreviews, previewSource } from '../lib/previews.svelte';
   import { goBack, navigate } from '../lib/router.svelte';
   import FileTagList from '../lib/tag/FileTagList.svelte';
@@ -79,50 +81,73 @@
   });
   const preview = $derived(previewSource(fileId));
 
-  const group = $derived(detail?.group ?? null);
-  const memberIds = $derived(group ? group.members.map((m) => m.fileId) : []);
+  const clusters = $derived(detail ? clusterLocations(detail.locations) : []);
+
+  /** The user may change the cover and detach (needs `can_tag_files`). */
+  let canTag = $state(false);
+  let busy = $state(false);
+  /** Content hashes whose thumbnail failed to load. */
+  let brokenThumbs = $state<Record<string, boolean>>({});
+
   $effect(() => {
-    if (memberIds.length > 0) return ensurePreviews(memberIds);
+    const lib = loadedLibraryId;
+    if (lib === null) return;
+    let cancelled = false;
+    fetchLibraries()
+      .then((libs) => {
+        if (!cancelled) {
+          canTag = libs.find((l) => l.library_id === lib)?.permissions.canTagFiles ?? false;
+        }
+      })
+      .catch(() => {
+        if (!cancelled) canTag = false;
+      });
+    return () => {
+      cancelled = true;
+    };
   });
 
-  /** The file name of the first location of a member. */
-  function memberName(member: FileGroupMember): string {
-    const first = member.locations[0];
-    if (!first) return `File #${member.fileId}`;
-    return apiPath(first).split('/').pop() || `File #${member.fileId}`;
+  const firstPresent = (cluster: LocationCluster) => cluster.locations.find((l) => !l.missing);
+
+  async function reload() {
+    if (loadedLibraryId === null) return;
+    detail = await fetchFile(loadedLibraryId, fileId);
   }
 
-  let groupBusy = $state(false);
-
-  async function changeGroup(action: 'primary' | 'detach', member: FileGroupMember) {
-    if (loadedLibraryId === null || groupBusy) return;
-    if (
-      action === 'detach' &&
-      !confirm('Detach this file? It keeps a copy of the tags and is not proposed again.')
-    ) {
-      return;
-    }
-    groupBusy = true;
+  async function runChange(action: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
     try {
-      if (action === 'primary') {
-        await setGroupPrimary(loadedLibraryId, member.fileId);
-        showToast('The primary file changed', 'success');
-      } else {
-        await detachFile(loadedLibraryId, member.fileId);
-        showToast('The file is detached', 'success');
-      }
+      await action();
       notifyRelationshipChanged();
+      await reload();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
-      groupBusy = false;
+      busy = false;
     }
   }
+
+  const makeCover = (cluster: LocationCluster) => {
+    const target = firstPresent(cluster);
+    if (!target || loadedLibraryId === null) return;
+    const lib = loadedLibraryId;
+    return runChange(() => setCover(lib, fileId, target.locationId));
+  };
+
+  const detach = (cluster: LocationCluster) => {
+    const target = cluster.locations[0];
+    if (!target || loadedLibraryId === null) return;
+    const lib = loadedLibraryId;
+    return runChange(async () => {
+      await detachLocation(lib, target.locationId);
+    });
+  };
 
   /** The location path in the API form (`/` between segments). */
   const apiPath = (location: { path: string }) => location.path.replace(/\\/g, '/');
 
-  function openFolder(location: FileLocation) {
+  function openFolder(location: FileDetailLocation) {
     navigate(`/?path=${encodeURIComponent(parentPath(apiPath(location)))}`);
   }
 </script>
@@ -208,8 +233,6 @@
             <dd>{file.extension ?? '—'}</dd>
             <dt>Size</dt>
             <dd title="{file.size} bytes">{formatBytes(file.size)} ({file.size} bytes)</dd>
-            <dt>Hash</dt>
-            <dd class="mono">{file.hash}</dd>
             <dt>Locations</dt>
             <dd>{file.locationCount}</dd>
           </dl>
@@ -235,102 +258,69 @@
 
     <section class="panel" aria-label="Locations">
       <h2 class="section-title">Locations ({detail.locations.length})</h2>
-      {#each detail.locations as location (location.location_id)}
-        <article class="location">
-          <div class="location-head">
-            <button
-              type="button"
-              class="path"
-              title="Show the folder"
-              onclick={() => openFolder(location)}
-            >
-              {apiPath(location)}
-            </button>
-            <span class="status" class:missing={location.missing}>
-              {location.missing ? 'Missing' : 'Present'}
-            </span>
+      {#each clusters as cluster (cluster.contentHash)}
+        {@const present = firstPresent(cluster)}
+        <article class="cluster" class:cover={cluster.isCover} aria-label="Cluster">
+          <div class="cluster-thumb">
+            {#if present && !brokenThumbs[cluster.contentHash]}
+              <img
+                src={locationPreviewUrl(present.locationId)}
+                alt=""
+                onerror={() => (brokenThumbs[cluster.contentHash] = true)}
+              />
+            {:else}
+              <span class="extension small">{cluster.locations[0]?.extension ?? '—'}</span>
+            {/if}
           </div>
-          <dl class="fields columns">
-            <dt>Type</dt>
-            <dd>{location.type ?? '—'}</dd>
-            <dt>Extension</dt>
-            <dd>{location.extension ?? '—'}</dd>
-            <dt>Created</dt>
-            <dd>{formatDateTime(location.created_at)}</dd>
-            <dt>Modified</dt>
-            <dd>{formatDateTime(location.modified_at)}</dd>
-            <dt>Last seen</dt>
-            <dd>{formatDateTime(location.last_seen)}</dd>
-          </dl>
+          <div class="cluster-body">
+            <div class="cluster-head">
+              {#if cluster.isCover}
+                <span class="status">Cover</span>
+              {/if}
+              <span>{formatBytes(cluster.size)}</span>
+              {#if cluster.width !== null && cluster.height !== null}
+                <span>{cluster.width} × {cluster.height}</span>
+              {/if}
+            </div>
+            <ul class="cluster-paths">
+              {#each cluster.locations as location (location.locationId)}
+                <li>
+                  <button
+                    type="button"
+                    class="path"
+                    title="Show the folder"
+                    onclick={() => openFolder(location)}
+                  >
+                    {apiPath(location)}
+                  </button>
+                  {#if location.missing}
+                    <span class="status missing">Missing</span>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
+          {#if canTag && (!cluster.isCover || clusters.length > 1)}
+            <div class="cluster-actions">
+              {#if !cluster.isCover}
+                <button
+                  type="button"
+                  disabled={busy || !present}
+                  onclick={() => makeCover(cluster)}
+                >
+                  Make cover
+                </button>
+              {/if}
+              {#if clusters.length > 1}
+                <button type="button" disabled={busy} onclick={() => detach(cluster)}>
+                  Detach
+                </button>
+              {/if}
+            </div>
+          {/if}
         </article>
       {/each}
     </section>
-
-    {#if group}
-      <section class="panel" aria-label="Similar files">
-        <h2 class="section-title">Similar files ({group.members.length})</h2>
-        <p class="hint">These files are copies of one image. They share tags in this library.</p>
-        {#each group.members as member (member.fileId)}
-          {@const thumb = previewSource(member.fileId)}
-          {@const name = memberName(member)}
-          <article class="member" class:current={member.fileId === file.fileId}>
-            <button
-              type="button"
-              class="member-thumb"
-              title="Open this file"
-              data-context="file"
-              data-file-id={member.fileId}
-              data-file-name={name}
-              onclick={() => navigate(`/files/${member.fileId}`)}
-            >
-              {#if thumb}
-                <img src={thumb} alt={name} />
-              {:else}
-                <span class="extension small">{member.extension ?? '?'}</span>
-              {/if}
-            </button>
-            <div class="member-body">
-              <div class="member-head">
-                <strong>{name}</strong>
-                {#if member.isPrimary}
-                  <span class="status">Primary</span>
-                {:else}
-                  <span class="hint">distance {member.distance ?? '—'}</span>
-                {/if}
-              </div>
-              <div class="hint">
-                {member.width !== null && member.height !== null
-                  ? `${member.width} × ${member.height}`
-                  : '—'} · {member.extension ?? '—'} · {formatBytes(member.size)}
-              </div>
-              <ul class="member-locations">
-                {#each member.locations as location (location.locationId)}
-                  <li class:dim={location.missing} class="mono">{apiPath(location)}</li>
-                {/each}
-              </ul>
-            </div>
-            {#if !member.isPrimary}
-              <div class="member-actions">
-                <button
-                  type="button"
-                  disabled={groupBusy}
-                  onclick={() => changeGroup('primary', member)}
-                >
-                  Make primary
-                </button>
-                <button
-                  type="button"
-                  disabled={groupBusy}
-                  onclick={() => changeGroup('detach', member)}
-                >
-                  Detach
-                </button>
-              </div>
-            {/if}
-          </article>
-        {/each}
-      </section>
-    {/if}
   {/if}
 </div>
 
@@ -347,8 +337,7 @@
     color: $color-text-strong;
   }
 
-  .breadcrumb button,
-  .link {
+  .breadcrumb button {
     padding: 0;
     font-family: inherit;
     font-size: 13px;
@@ -360,13 +349,6 @@
     &:hover {
       color: $color-text-strong;
     }
-  }
-
-  .link {
-    font-size: inherit;
-    font-weight: inherit;
-    color: $color-jobs-accent;
-    text-decoration: underline;
   }
 
   .file-header {
@@ -386,12 +368,8 @@
     }
   }
 
-  .id-badge,
-  .mono {
-    font-family: $font-mono;
-  }
-
   .id-badge {
+    font-family: $font-mono;
     font-size: 12px;
     color: $color-text-dim;
   }
@@ -508,25 +486,6 @@
       margin: 0;
       overflow-wrap: anywhere;
     }
-
-    &.columns {
-      grid-template-columns: repeat(auto-fill, minmax(110px, auto) minmax(160px, 1fr));
-    }
-  }
-
-  .location {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px;
-    background: $color-panel-bg;
-    border-radius: 2px;
-  }
-
-  .location-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
   }
 
   .path {
@@ -546,7 +505,7 @@
     }
   }
 
-  .member {
+  .cluster {
     display: flex;
     gap: 12px;
     align-items: flex-start;
@@ -555,24 +514,20 @@
     border: 1px solid transparent;
     border-radius: 2px;
 
-    &.current {
+    &.cover {
       border-color: $color-jobs-accent;
     }
   }
 
-  .member-thumb {
+  .cluster-thumb {
     display: flex;
     flex: none;
     align-items: center;
     justify-content: center;
     width: 96px;
     height: 96px;
-    padding: 0;
     overflow: hidden;
-    color: inherit;
     background: #000;
-    border: 0;
-    cursor: pointer;
 
     img {
       max-width: 100%;
@@ -584,7 +539,7 @@
     font-size: 16px;
   }
 
-  .member-body {
+  .cluster-body {
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -593,25 +548,28 @@
     font-size: 12px;
   }
 
-  .member-head {
+  .cluster-head {
     display: flex;
     gap: 8px;
     align-items: center;
   }
 
-  .member-locations {
+  .cluster-paths {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     margin: 0;
     padding: 0;
-    font-size: 11px;
     list-style: none;
-    overflow-wrap: anywhere;
 
-    .dim {
-      opacity: 0.5;
+    li {
+      display: flex;
+      gap: 8px;
+      align-items: center;
     }
   }
 
-  .member-actions {
+  .cluster-actions {
     display: flex;
     flex: none;
     flex-direction: column;

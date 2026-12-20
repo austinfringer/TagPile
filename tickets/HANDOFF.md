@@ -10,7 +10,7 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 | B     | T02-05 to 09 | done        | (this)  |
 | C     | T02-10       | in progress |         |
 | D     | T02-11 to 15 | in progress |         |
-| E     | T02-16, 17   | todo        |         |
+| E     | T02-16, 17   | in progress |         |
 
 ## Ticket log
 
@@ -24,6 +24,11 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 - T02-08 done (Sonnet). No primary resolution left. `DbSelectionEntry.locationId`; `getLocationById`; `FileEntry.variantCount` from the summaries. Remaining `file_merges` uses: `deleteFile` (until T02-09), migrations, merge_operations.
 - T02-09 done (Sonnet). Migration `0009_drop_legacy`; `merge_operations.ts` and `fingerprint_operations.ts` deleted; `createFile(db, libraryId)`, `seedOrphanFile(db, libraryId)`.
 - T02-10 done (Sonnet). `GET /api/locations/:id/content` (in `files.ts`), `GET /api/previews/locations/:id`; `serveContent(req, res, location)`; ETag = content hash, `no-cache`; asset URLs carry `?v=`.
+- T02-11 done (Sonnet). `FileDetailLocation` (camel case) for the file detail; `FileLocation` stays for `QueriedFile`. `×N` badge and the rapid review cover already done. The file page lost the Hash row and "Last seen" (the server no longer sends them).
+- T02-12 done (Haiku). `FileTile` `mode`; `≈` in the folder view.
+- T02-13 done (Sonnet). `lib/files/clusters.ts`; Locations by cluster with Make cover and Detach. The page now reads `canTagFiles` from `fetchLibraries()`. Rows no longer show type, extension, created, and modified dates (open question for the user).
+- T02-14 done (Sonnet). Viewer prop `startLocationId`; strip "Versions of this file" from `fetchFile` + `clusterLocations`; `[` and `]` step clusters. The viewer still takes `fileIds`, so only the opened slide uses its location; other folder slides show the cover.
+- T02-15 done (Haiku). Rapid review shows and preloads cover location content; help text says "cover". Review list unchanged (no keep-this-one choice).
 
 ## Notes and deviations
 

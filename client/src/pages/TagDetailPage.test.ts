@@ -372,7 +372,8 @@ describe('TagDetailPage', () => {
       size: 10,
       missing: false,
       locationCount: 1,
-      memberCount: 0,
+      variantCount: 1,
+      coverLocationId: 1,
     });
     const exemplar = (fileId: number, name: string, polarity: 'positive' | 'negative') => ({
       fileId,

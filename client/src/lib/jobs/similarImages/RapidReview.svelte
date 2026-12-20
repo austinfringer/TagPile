@@ -1,12 +1,12 @@
 <script lang="ts">
   //Rapid review: one candidate pair at a time, decided with the arrow keys.
-  //Left or Right merges the pair and makes that side's file the primary. Down marks the pair
+  //Left or Right merges the pair and keeps that side's cover picture. Down marks the pair
   //as not similar. Up skips the pair; it stays pending for later.
   import { onMount } from 'svelte';
   import {
     ApiError,
     fetchSimilarCandidates,
-    fileContentUrl,
+    locationContentUrl,
     mergeCandidate,
     rejectCandidate,
     type SimilarCandidate,
@@ -55,12 +55,12 @@
     void load();
   });
 
-  //Load the images of the next pair early, so the next decision shows at once.
+  //Load the cover images of the next pair early, so the next decision shows at once.
   $effect(() => {
     const next = queue[1];
     if (!next) return;
-    new Image().src = fileContentUrl(next.fileA.fileId);
-    new Image().src = fileContentUrl(next.fileB.fileId);
+    new Image().src = locationContentUrl(next.fileA.coverLocationId);
+    new Image().src = locationContentUrl(next.fileB.coverLocationId);
   });
 
   async function advance() {
@@ -81,7 +81,11 @@
     const b = pair.fileB.fileId;
     try {
       if (action === 'reject') await rejectCandidate(libraryId, a, b);
-      else await mergeCandidate(libraryId, a, b, action === 'left' ? a : b);
+      else {
+        //The chosen side's cover becomes the cover of the merged file.
+        const cover = (action === 'left' ? pair.fileA : pair.fileB).coverLocationId;
+        await mergeCandidate(libraryId, a, b, cover);
+      }
       changed = true;
       decided++;
       total = Math.max(0, total - 1);
@@ -124,10 +128,10 @@
   }
 
   const KEYS: { action: Action; icon: IconName; label: string }[] = [
-    { action: 'left', icon: 'arrow-left', label: 'Left is primary' },
+    { action: 'left', icon: 'arrow-left', label: 'Left is cover' },
     { action: 'skip', icon: 'arrow-up', label: 'Skip' },
     { action: 'reject', icon: 'arrow-down', label: 'Not a match' },
-    { action: 'right', icon: 'arrow-right', label: 'Right is primary' },
+    { action: 'right', icon: 'arrow-right', label: 'Right is cover' },
   ];
 </script>
 
@@ -166,7 +170,7 @@
         <figure class="side">
           <div class="frame">
             <img
-              src={fileContentUrl(file.fileId)}
+              src={locationContentUrl(file.coverLocationId)}
               alt={file.name}
               onload={(event) => onImageLoad(file.fileId, event)}
             />
@@ -178,8 +182,8 @@
               {#if sizes[file.fileId]}
                 {sizes[file.fileId]!.width} × {sizes[file.fileId]!.height} ·
               {/if}
-              {file.extension ?? '?'} · {formatBytes(file.size)}{file.memberCount > 0
-                ? ` · ${file.memberCount + 1} copies`
+              {file.extension ?? '?'} · {formatBytes(file.size)}{file.variantCount > 1
+                ? ` · ${file.variantCount} versions`
                 : ''}
             </span>
             <span class="path" title={file.path}>{file.path}</span>

@@ -30,9 +30,10 @@ const fileEntry = (fileId: number, name: string, missing = false): FileEntry => 
     size: 1,
     missing,
     locationCount: 1,
-    memberCount: 0,
+    variantCount: 1,
+    coverLocationId: 1,
   },
-  primaryFileId: null,
+  variantCount: 1,
 });
 
 const ENTRIES: FolderEntry[] = [dir('a'), dir('b'), fileEntry(10, 'x.jpg'), fileEntry(11, 'y.jpg')];
@@ -79,7 +80,7 @@ describe('FolderView', () => {
     await fireEvent.dblClick(screen.getByRole('button', { name: /^a/ }));
     await fireEvent.dblClick(screen.getByRole('button', { name: /x\.jpg/ }));
     expect(onNavigate).toHaveBeenCalledWith('a');
-    expect(onOpenFile).toHaveBeenCalledWith(10);
+    expect(onOpenFile).toHaveBeenCalledWith(10, 10);
   });
 
   it('dims a missing file and shows an empty state', () => {
@@ -93,15 +94,30 @@ describe('FolderView', () => {
     expect(screen.getByText('No files match.')).toBeInTheDocument();
   });
 
-  it('puts the primary id in the selection for a member tile and opens its own file', async () => {
-    const member: FileEntry = { ...fileEntry(20, 'm.jpg'), primaryFileId: 10 };
+  it('puts the file id in the selection and opens the file on a double-click', async () => {
+    const entry: FileEntry = fileEntry(20, 'm.jpg');
     const onOpenFile = vi.fn();
-    render(FolderView, { entries: [member], onNavigate: vi.fn(), onOpenFile });
+    render(FolderView, { entries: [entry], onNavigate: vi.fn(), onOpenFile });
     const tile = screen.getByRole('button', { name: /m\.jpg/ });
     await fireEvent.click(tile);
-    expect(selectionIds()).toEqual([10]);
+    expect(selectionIds()).toEqual([20]);
     expect(tile.getAttribute('aria-pressed')).toBe('true');
     await fireEvent.dblClick(tile);
-    expect(onOpenFile).toHaveBeenCalledWith(20);
+    expect(onOpenFile).toHaveBeenCalledWith(20, 20);
+  });
+
+  it('shows ≈ on a location whose file has near matches and selects the file id', async () => {
+    const entry: FileEntry = {
+      ...fileEntry(30, 'n.jpg'),
+      locationId: 500,
+      variantCount: 2,
+      file: { ...fileEntry(30, 'n.jpg').file, variantCount: 2 },
+    };
+    render(FolderView, { entries: [entry], onNavigate: vi.fn() });
+    const tile = screen.getByRole('button', { name: /n\.jpg/ });
+    expect(screen.getByText('≈')).toBeInTheDocument();
+    expect(tile.getAttribute('data-file-id')).toBe('30');
+    await fireEvent.click(tile);
+    expect(selectionIds()).toEqual([30]);
   });
 });

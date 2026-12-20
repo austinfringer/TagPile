@@ -11,7 +11,7 @@ const fileEntry = (fileId: number): FolderEntry => ({
   name: `f${fileId}.png`,
   missing: false,
   file: file(fileId),
-  primaryFileId: null,
+  variantCount: 1,
 });
 const dirEntry = (name: string, previewFileIds: number[]): FolderEntry => ({
   kind: 'directory',

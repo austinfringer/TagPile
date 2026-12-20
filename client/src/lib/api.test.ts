@@ -50,8 +50,10 @@ import {
   resolveSelection,
   batchUpdateSelection,
   mergeFiles,
-  setGroupPrimary,
-  detachFile,
+  setCover,
+  detachLocation,
+  locationContentUrl,
+  locationPreviewUrl,
   fetchSimilarCandidates,
   mergeCandidate,
   rejectCandidate,
@@ -845,18 +847,18 @@ describe('exemplar calls', () => {
 });
 
 describe('merge and similar image calls', () => {
-  it('mergeFiles POSTs the ids and the optional primary', async () => {
-    const fetchFn = mockFetch(200, { primaryFileId: 5 });
+  it('mergeFiles POSTs the ids and the optional cover', async () => {
+    const fetchFn = mockFetch(200, { fileId: 5 });
 
-    await expect(mergeFiles(2, [5, 6], 6, fetchFn)).resolves.toEqual({ primaryFileId: 5 });
+    await expect(mergeFiles(2, [5, 6], 60, fetchFn)).resolves.toEqual({ fileId: 5 });
     expect(fetchFn).toHaveBeenCalledWith(
       '/api/libraries/2/merges',
-      jsonInit('POST', { fileIds: [5, 6], primaryFileId: 6 }),
+      jsonInit('POST', { fileIds: [5, 6], coverLocationId: 60 }),
     );
   });
 
-  it('mergeFiles omits primaryFileId when it is not given', async () => {
-    const fetchFn = mockFetch(200, { primaryFileId: 5 });
+  it('mergeFiles omits coverLocationId when it is not given', async () => {
+    const fetchFn = mockFetch(200, { fileId: 5 });
 
     await mergeFiles(2, [5, 6], undefined, fetchFn);
     expect(fetchFn).toHaveBeenCalledWith(
@@ -871,18 +873,28 @@ describe('merge and similar image calls', () => {
     ).rejects.toThrow('File not found');
   });
 
-  it('setGroupPrimary PUTs to the primary path and resolves on 204', async () => {
+  it('setCover PUTs the location and resolves on 204', async () => {
     const fetchFn = noContent();
 
-    await expect(setGroupPrimary(2, 6, fetchFn)).resolves.toBeUndefined();
-    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/merges/6/primary', { method: 'PUT' });
+    await expect(setCover(2, 6, 61, fetchFn)).resolves.toBeUndefined();
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/2/files/6/cover',
+      jsonInit('PUT', { locationId: 61 }),
+    );
   });
 
-  it('detachFile DELETEs the member and resolves on 204', async () => {
-    const fetchFn = noContent();
+  it('detachLocation POSTs to the detach path and returns the new file', async () => {
+    const fetchFn = mockFetch(200, { fileId: 12 });
 
-    await expect(detachFile(2, 6, fetchFn)).resolves.toBeUndefined();
-    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/merges/6', { method: 'DELETE' });
+    await expect(detachLocation(2, 61, fetchFn)).resolves.toEqual({ fileId: 12 });
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/locations/61/detach', {
+      method: 'POST',
+    });
+  });
+
+  it('builds the content and preview URLs of a location', () => {
+    expect(locationContentUrl(61)).toBe('/api/locations/61/content');
+    expect(locationPreviewUrl(61)).toBe('/api/previews/locations/61');
   });
 
   it('fetchSimilarCandidates GETs the candidates with limit and offset', async () => {
@@ -900,15 +912,23 @@ describe('merge and similar image calls', () => {
     expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates');
   });
 
-  it('mergeCandidate POSTs to the pair merge path and returns the primary', async () => {
-    const fetchFn = mockFetch(200, { primaryFileId: 3 });
+  it('mergeCandidate POSTs to the pair merge path without a body when no cover is given', async () => {
+    const fetchFn = mockFetch(200, { fileId: 3 });
 
-    await expect(mergeCandidate(2, 3, 9, undefined, fetchFn)).resolves.toEqual({
-      primaryFileId: 3,
-    });
+    await expect(mergeCandidate(2, 3, 9, undefined, fetchFn)).resolves.toEqual({ fileId: 3 });
     expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates/3/9/merge', {
       method: 'POST',
     });
+  });
+
+  it('mergeCandidate sends the cover when it is given', async () => {
+    const fetchFn = mockFetch(200, { fileId: 3 });
+
+    await mergeCandidate(2, 3, 9, 90, fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/2/similar-candidates/3/9/merge',
+      jsonInit('POST', { coverLocationId: 90 }),
+    );
   });
 
   it('rejectCandidate POSTs to the pair reject path and resolves on 204', async () => {

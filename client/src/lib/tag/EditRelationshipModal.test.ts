@@ -50,7 +50,8 @@ const FILE_WITH_VALUES: QueriedFile = {
   size: 1024,
   missing: false,
   locationCount: 1,
-  memberCount: 0,
+  variantCount: 1,
+  coverLocationId: 1,
   instances: [
     {
       tagId: 6,

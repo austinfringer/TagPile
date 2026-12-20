@@ -4,26 +4,28 @@
 
   let {
     file,
+    mode = 'file',
     selected = false,
     missing = false,
     size = 'medium',
-    primaryFileId = null,
     onclick,
     ondblclick,
   }: {
     file: FileSummary;
+    /** `file`: a grid of files, shows `×N` for the file's versions. `location`: a folder view
+     *  entry, shows `≈` when the file has near matches. */
+    mode?: 'file' | 'location';
     selected?: boolean;
     /** Dims the tile: the file is gone from the disk. */
     missing?: boolean;
     /** Tile size: scales the tile width and preview height. */
     size?: 'small' | 'medium' | 'large';
-    /** Set when the file is a member of a group: tags and selection use the primary. */
-    primaryFileId?: number | null;
     onclick?: (event: MouseEvent) => void;
     ondblclick?: (event: MouseEvent) => void;
   } = $props();
 
-  const copies = $derived(file.memberCount + 1);
+  /** Number of content hashes the file has (1 when it has none to compare). */
+  const versions = $derived(file.variantCount);
 
   /** The preview image from the shared store, or null when the file has none; the tile then
    *  falls back to the extension placeholder. */
@@ -89,8 +91,7 @@
   aria-pressed={selected}
   title={file.path}
   data-context="file"
-  data-file-id={primaryFileId ?? file.fileId}
-  data-location-file-id={primaryFileId != null ? file.fileId : undefined}
+  data-file-id={file.fileId}
   data-file-name={file.name}
   onmouseenter={onenter}
   onmouseleave={stop}
@@ -111,10 +112,10 @@
     {:else if extension}
       <span class="extension">{extension}</span>
     {/if}
-    {#if file.memberCount > 0}
-      <span class="badge" title="{copies} copies of this image">×{copies}</span>
-    {:else if primaryFileId != null}
-      <span class="badge" title="A copy of another file. Tags are shared with its group.">≈</span>
+    {#if versions > 1 && mode === 'file'}
+      <span class="badge" title="{versions} versions of this picture">×{versions}</span>
+    {:else if versions > 1 && mode === 'location'}
+      <span class="badge" title="This picture has near matches">≈</span>
     {/if}
   </span>
   <span class="name">{file.name}</span>

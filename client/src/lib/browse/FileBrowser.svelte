@@ -190,7 +190,7 @@
   // ---- Selection and the viewer ----
 
   /** The files that the full-screen viewer shows, or null when it is closed. */
-  let viewer = $state<{ fileIds: number[]; startIndex: number } | null>(null);
+  let viewer = $state<{ fileIds: number[]; startIndex: number; locationId?: number } | null>(null);
 
   function onTileClick(file: FileSummary, event: MouseEvent) {
     // The second click of a double-click opens the viewer; it does not change the selection.
@@ -213,12 +213,13 @@
   }
 
   /** Opens the viewer on the files of the current page. */
-  function viewPage(fileId?: number) {
+  function viewPage(fileId?: number, locationId?: number) {
     const fileIds = pageFiles.map((f) => f.fileId).filter((id, i, all) => all.indexOf(id) === i);
     if (fileIds.length === 0) return;
     viewer = {
       fileIds,
       startIndex: Math.max(0, fileId === undefined ? 0 : fileIds.indexOf(fileId)),
+      locationId,
     };
   }
 
@@ -385,6 +386,7 @@
     fileIds={viewer.fileIds}
     filesById={knownFiles}
     startIndex={viewer.startIndex}
+    startLocationId={viewer.locationId}
     onClose={() => (viewer = null)}
     onTagClick={searchForTag}
     {tagIndex}

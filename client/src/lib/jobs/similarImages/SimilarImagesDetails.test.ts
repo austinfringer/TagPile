@@ -13,7 +13,8 @@ const file = (fileId: number, name: string): FileSummary => ({
   size: 1,
   missing: false,
   locationCount: 1,
-  memberCount: 0,
+  variantCount: 1,
+  coverLocationId: 1,
 });
 
 const api = vi.hoisted(() => ({
@@ -64,7 +65,7 @@ describe('SimilarImagesDetails', () => {
   });
 
   it('merges a candidate and removes the row', async () => {
-    api.mergeCandidate.mockResolvedValue({ primaryFileId: 1 });
+    api.mergeCandidate.mockResolvedValue({ fileId: 1 });
     render(SimilarImagesDetails, { job, libraries: [] });
     const row = await screen.findByLabelText('Candidate a1.png and b2.png');
     await fireEvent.click(within(row).getByRole('button', { name: 'Merge' }));

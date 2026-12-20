@@ -3,12 +3,14 @@
   import {
     fetchFile,
     fileContentUrl,
+    locationContentUrl,
+    locationPreviewUrl,
     queryFiles,
-    type FileGroup,
-    type FileGroupMember,
+    type FileDetailLocation,
     type FileSummary,
     type QueriedFile,
   } from '../api';
+  import { clusterLocations, type LocationCluster } from '../files/clusters';
   import { extensionLabel, formatBytes, formatDate } from '../format';
   import Icon from '../Icon.svelte';
   import { ensurePreviews, previewSource } from '../previews.svelte';
@@ -23,6 +25,7 @@
     fileIds,
     filesById,
     startIndex = 0,
+    startLocationId,
     autoplay = false,
     onClose,
     onTagClick,
@@ -34,6 +37,8 @@
     filesById: ReadonlyMap<number, FileSummary>;
     /** Index in `fileIds` to open on. */
     startIndex?: number;
+    /** The location of the first slide, when the viewer opens from the folder view. */
+    startLocationId?: number;
     /** Starts the slideshow when the viewer opens. */
     autoplay?: boolean;
     onClose: () => void;
@@ -65,62 +70,78 @@
 
   // ---- Zoom and pan (images) ----
 
-  // ---- Group copies ----
+  // ---- Versions of a file (one thumbnail for each content hash) ----
 
-  /** The group of the slide, loaded only when the slide has members. */
-  let loadedGroup = $state<{ fileId: number; group: FileGroup | null } | null>(null);
-  const hasGroup = $derived((file?.memberCount ?? 0) > 0);
-  const group = $derived(
-    loadedGroup !== null && loadedGroup.fileId === fileId ? loadedGroup.group : null,
+  /** The location the user picked on a slide. It applies to that file only. */
+  let pick = $state<{ fileId: number; locationId: number } | null>(
+    untrack(() => {
+      const id = fileIds[Math.min(Math.max(startIndex, 0), fileIds.length - 1)];
+      return startLocationId !== undefined && id !== undefined
+        ? { fileId: id, locationId: startLocationId }
+        : null;
+    }),
   );
-  /** The copy the user picked on the current slide, or null for the slide's own file. */
-  let copyPick = $state<number | null>(null);
-  const shownId = $derived(copyPick ?? fileId);
-  const members = $derived(group?.members ?? []);
-  const copyIndex = $derived(members.findIndex((member) => member.fileId === shownId));
-  const shownName = $derived(
-    shownId === fileId ? (file?.name ?? '') : memberName(members[copyIndex]),
+  const locationId = $derived(
+    pick !== null && pick.fileId === fileId ? pick.locationId : undefined,
+  );
+  const shownName = $derived(file?.name ?? '');
+  const imageSource = $derived(
+    locationId !== undefined ? locationContentUrl(locationId) : fileContentUrl(fileId ?? 0),
   );
 
-  function memberName(member: FileGroupMember | undefined): string {
-    const path = member?.locations[0]?.path ?? '';
-    return path.split(/[\\/]/).pop() ?? path;
-  }
-
-  $effect(() => {
-    // A new slide starts on its own file.
-    void fileId;
-    copyPick = null;
-  });
+  /** The locations of the current file, loaded when it has more than one content hash. */
+  let versionList = $state<{ fileId: number; locations: FileDetailLocation[] } | null>(null);
 
   $effect(() => {
     const id = fileId;
-    if (id === undefined || !hasGroup) return;
-    let cancelled = false;
+    if (id === undefined || kind !== 'image' || (file?.variantCount ?? 0) <= 1) return;
+    let stale = false;
     fetchFile(libraryId, id)
-      .then((res) => {
-        if (!cancelled) loadedGroup = { fileId: id, group: res.group };
+      .then((result) => {
+        if (!stale) versionList = { fileId: id, locations: result.locations };
       })
       .catch(() => {
-        // The slide shows no copies.
+        if (!stale) versionList = null;
       });
     return () => {
-      cancelled = true;
+      stale = true;
     };
   });
 
-  /** Shows the next or previous copy in the group, wrapping at the ends. */
+  const clusters = $derived(
+    versionList !== null &&
+      versionList.fileId === fileId &&
+      kind === 'image' &&
+      (file?.variantCount ?? 0) > 1
+      ? clusterLocations(versionList.locations)
+      : [],
+  );
+  const currentCluster = $derived.by(() => {
+    const own =
+      locationId === undefined
+        ? undefined
+        : clusters.findIndex((c) => c.locations.some((l) => l.locationId === locationId));
+    if (own !== undefined && own >= 0) return own;
+    return Math.max(
+      0,
+      clusters.findIndex((c) => c.isCover),
+    );
+  });
+
+  /** The location that represents a cluster: its first present location. */
+  const representative = (cluster: LocationCluster) =>
+    cluster.locations.find((l) => !l.missing) ?? cluster.locations[0]!;
+
+  function pickCluster(cluster: LocationCluster) {
+    if (fileId === undefined) return;
+    pick = { fileId, locationId: representative(cluster).locationId };
+  }
+
+  /** Shows the next or previous version, wrapping at the ends. */
   function stepCopy(delta: number) {
-    if (members.length === 0) return;
-    const next = (copyIndex + delta + members.length) % members.length;
-    pickCopy(members[next]?.fileId ?? fileId ?? 0);
+    const next = clusters[(currentCluster + delta + clusters.length) % clusters.length];
+    if (next) pickCluster(next);
   }
-
-  function pickCopy(id: number) {
-    copyPick = id === fileId ? null : id;
-  }
-
-  $effect(() => ensurePreviews(members.map((member) => member.fileId)));
 
   let zoom = $state<ZoomState>(FIT);
   let stage = $state<HTMLElement | null>(null);
@@ -294,7 +315,7 @@
         break;
       case '[':
       case ']':
-        if (members.length === 0) return;
+        if (clusters.length === 0) return;
         stepCopy(event.key === ']' ? 1 : -1);
         break;
       case 'i':
@@ -430,7 +451,7 @@
         {:else if kind === 'image'}
           <img
             class="media"
-            src={fileContentUrl(shownId ?? fileId)}
+            src={imageSource}
             alt={shownName}
             draggable="false"
             style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})"
@@ -524,25 +545,21 @@
     {/if}
   </div>
 
-  {#if kind === 'image' && members.length > 0}
-    <nav class="copies" aria-label="Copies of this file">
-      <span class="copy-count">Copy {copyIndex + 1} of {members.length}</span>
-      {#each members as member, position (member.fileId)}
-        {@const source = previewSource(member.fileId)}
+  {#if clusters.length > 1}
+    <nav class="copies" aria-label="Versions of this file">
+      <span class="copy-count">Version {currentCluster + 1} of {clusters.length}</span>
+      {#each clusters as cluster, position (cluster.contentHash)}
+        {@const rep = representative(cluster)}
         <button
           type="button"
           class="copy"
-          class:current={member.fileId === shownId}
-          aria-label="Show copy {position + 1}"
-          aria-current={member.fileId === shownId ? 'true' : undefined}
-          title={memberName(member)}
-          onclick={() => pickCopy(member.fileId)}
+          class:current={position === currentCluster}
+          aria-label="Show version {position + 1}"
+          aria-current={position === currentCluster ? 'true' : undefined}
+          title={rep.path}
+          onclick={() => pickCluster(cluster)}
         >
-          {#if source}
-            <img src={source} alt="" />
-          {:else}
-            <span>{member.extension ?? ''}</span>
-          {/if}
+          <img src={locationPreviewUrl(rep.locationId)} alt="" />
         </button>
       {/each}
     </nav>

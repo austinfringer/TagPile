@@ -24,13 +24,13 @@
     /** A double-click on a folder tile. */
     onNavigate: (path: string) => void;
     /** A double-click on a file tile. */
-    onOpenFile?: (fileId: number) => void;
+    onOpenFile?: (fileId: number, locationId: number) => void;
     /** Called after a shift-click added a range of entries. */
     onRangeSelect?: (entries: FolderEntry[]) => void;
   } = $props();
 
-  /** The id that goes into the selection: a member of a group stands for its primary. */
-  const selectionId = (entry: FileEntry) => entry.primaryFileId ?? entry.file.fileId;
+  /** The id that goes into the selection. */
+  const selectionId = (entry: FileEntry) => entry.file.fileId;
 
   const keyOf = (entry: FolderEntry) => `${entry.kind}:${entry.path}`;
 
@@ -84,13 +84,13 @@
       />
     {:else}
       <FileTile
-        file={entry.file}
+        file={{ ...entry.file, variantCount: entry.variantCount }}
+        mode="location"
         size={tileSize}
         missing={entry.missing}
-        primaryFileId={entry.primaryFileId}
         selected={isSelected(selectionId(entry))}
         onclick={(event) => onEntryClick(entry, event as MouseEvent)}
-        ondblclick={() => onOpenFile?.(entry.file.fileId)}
+        ondblclick={() => onOpenFile?.(entry.file.fileId, entry.locationId)}
       />
     {/if}
   {:else}
