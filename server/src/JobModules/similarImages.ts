@@ -318,7 +318,8 @@ class SimilarImagesJob implements Job {
     const own = (fileOf.get(locationId, libraryId) as { file_id: number } | undefined)?.file_id;
     if (own === undefined) return;
     const tried = new Set<number>();
-    let best: { file: number; distance: number; pending: boolean } | null = null;
+    //One entry for each other file within reviewDistance, nearest location first.
+    const hits: { file: number; distance: number }[] = [];
 
     for (const hit of this.index.query(hash, reviewDistance, locationId)) {
       //The in-memory aspect check comes first: it skips the database reads below.
@@ -327,23 +328,37 @@ class SimilarImagesJob implements Job {
         ?.file_id;
       if (hitFile === undefined || hitFile === own || tried.has(hitFile)) continue;
       tried.add(hitFile);
-      const known = candidateStatus(this.db, libraryId, own, hitFile);
-      if (known === 'rejected') continue;
-      //query returns only hits within reviewDistance, nearest first.
-      const distance = hit.distance;
-      if (!best || distance < best.distance) {
-        best = { file: hitFile, distance, pending: known === 'pending' };
-      }
+      if (candidateStatus(this.db, libraryId, own, hitFile) === 'rejected') continue;
+      hits.push({ file: hitFile, distance: hit.distance });
     }
 
-    if (best && autoMerge && best.distance <= autoMergeDistance) {
-      mergeFiles(this.db, libraryId, [best.file, own], {
-        distance: best.distance,
+    //Every file within autoMergeDistance joins this file, not only the nearest one. A file
+    //that would join two files the user rejected as a pair stays out.
+    const merged: { file: number; distance: number }[] = [];
+    if (autoMerge) {
+      for (const hit of hits) {
+        if (hit.distance > autoMergeDistance) continue;
+        if (
+          merged.some((m) => candidateStatus(this.db, libraryId, m.file, hit.file) === 'rejected')
+        )
+          continue;
+        merged.push(hit);
+      }
+    }
+    let survivor = own;
+    if (merged.length > 0) {
+      survivor = mergeFiles(this.db, libraryId, [own, ...merged.map((m) => m.file)], {
+        distance: Math.min(...merged.map((m) => m.distance)),
         userId: null,
       });
-      this.counters.merged++;
-    } else if (best && !best.pending) {
-      if (addCandidate(this.db, libraryId, own, best.file, best.distance)) {
+      this.counters.merged += merged.length;
+    }
+
+    //Every other match is a candidate against the group. addCandidate keeps a pair that exists.
+    const joined = new Set(merged.map((m) => m.file));
+    for (const hit of hits) {
+      if (joined.has(hit.file)) continue;
+      if (addCandidate(this.db, libraryId, survivor, hit.file, hit.distance)) {
         this.counters.candidatesAdded++;
       }
     }

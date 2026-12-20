@@ -46,6 +46,14 @@ function pictureRaw(): Buffer {
   return out;
 }
 
+function patchOf(raw: Buffer, x0: number, y0: number, w: number, h: number): Buffer {
+  const out = Buffer.from(raw);
+  for (let y = y0; y < y0 + h; y++) {
+    for (let x = x0; x < x0 + w; x++) out.fill(0, (y * WIDTH + x) * 3, (y * WIDTH + x) * 3 + 3);
+  }
+  return out;
+}
+
 const toSharp = (raw: Buffer) => sharp(raw, { raw: { width: WIDTH, height: HEIGHT, channels: 3 } });
 
 describe('SimilarImagesModule', () => {
@@ -59,6 +67,8 @@ describe('SimilarImagesModule', () => {
   let jpeg: Buffer;
   let changed: Buffer;
   let other: Buffer;
+  let left: Buffer;
+  let middle: Buffer;
 
   afterAll(() => {
     rmSync(rootA, { recursive: true, force: true });
@@ -127,6 +137,13 @@ describe('SimilarImagesModule', () => {
       for (let x = 200; x < 216; x++) patched.fill(0, (y * WIDTH + x) * 3, (y * WIDTH + x) * 3 + 3);
     }
     changed = await toSharp(patched).png().toBuffer();
+    //Left and middle each cover a small patch. The distances are in the tests below.
+    left = await toSharp(patchOf(raw, 200, 20, 16, 12))
+      .png()
+      .toBuffer();
+    middle = await toSharp(patchOf(raw, 40, 30, 30, 20))
+      .png()
+      .toBuffer();
     other = await sharp({
       create: { width: WIDTH, height: HEIGHT, channels: 3, background: { r: 10, g: 200, b: 30 } },
     })
@@ -283,6 +300,44 @@ describe('SimilarImagesModule', () => {
     expect(status).toMatchObject({ merged: 0, candidatesAdded: 0 });
     expect(filesOf(libA)).toHaveLength(2);
     expect(listPendingCandidates(db, libA, 10, 0).total).toBe(0);
+  });
+
+  describe('a file that matches several files', () => {
+    //base to left: 4 bits. middle to base: 2 bits. middle to left: 2 bits.
+    it('merges every file within the merge distance, not only the nearest', async () => {
+      addFile(libA, rootA, 'a.png', png);
+      addFile(libA, rootA, 'b.png', left);
+      addFile(libA, rootA, 'c.png', middle);
+      const status = await runDone(options(libA));
+      expect(hammingDistance(phashOf(libA, sha(png)), phashOf(libA, sha(left)))).toBe(4);
+      expect(status).toMatchObject({ merged: 2 });
+      expect(filesOf(libA)).toHaveLength(1);
+      expect(listPendingCandidates(db, libA, 10, 0).total).toBe(0);
+    });
+
+    it('proposes every match as a candidate, not only the nearest', async () => {
+      addFile(libA, rootA, 'a.png', png);
+      addFile(libA, rootA, 'b.png', left);
+      addFile(libA, rootA, 'c.png', middle);
+      const status = await runDone(options(libA, { autoMerge: false }));
+      expect(status).toMatchObject({ merged: 0, candidatesAdded: 3 });
+      expect(listPendingCandidates(db, libA, 10, 0).total).toBe(3);
+    });
+
+    it('does not join two files the user rejected as a pair', async () => {
+      const a = addFile(libA, rootA, 'a.png', png);
+      const b = addFile(libA, rootA, 'b.png', left);
+      const c = addFile(libA, rootA, 'c.png', middle);
+      await runDone(options(libA, { autoMerge: false }));
+      rejectCandidate(db, libA, a, b);
+      const status = await runDone(
+        options(libA, {
+          selection: { directories: [], fileIds: [c], ignorePaths: [] },
+        }),
+      );
+      expect(status).toMatchObject({ merged: 1 });
+      expect(filesOf(libA)).toHaveLength(2);
+    });
   });
 
   it('counts a non-image and an unreadable image', async () => {
