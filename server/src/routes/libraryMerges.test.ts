@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as libOps from '../db/library_operations.ts';
-import { addCandidate, getGroup, isRejected, mergeFiles } from '../db/merge_operations.ts';
+import { addCandidate, mergeFiles } from '../db/group_operations.ts';
 import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
 
 describe('library merge routes', () => {
@@ -36,7 +36,7 @@ describe('library merge routes', () => {
   afterAll(() => db.close());
 
   beforeEach(() => {
-    db.exec('DELETE FROM similar_candidates; DELETE FROM file_merges;');
+    db.exec('DELETE FROM similar_candidates;');
     db.exec('DELETE FROM locations; DELETE FROM files;');
     f = [];
     for (let i = 0; i < 4; i++) {
@@ -59,13 +59,36 @@ describe('library merge routes', () => {
     });
   });
 
+  const fileOf = (locationId: number) =>
+    (
+      db.prepare('SELECT file_id FROM locations WHERE location_id = ?').get(locationId) as {
+        file_id: number;
+      }
+    ).file_id;
+  const locationsOf = (fileId: number) =>
+    (
+      db
+        .prepare('SELECT location_id FROM locations WHERE file_id = ? ORDER BY path')
+        .all(fileId) as {
+        location_id: number;
+      }[]
+    ).map((r) => r.location_id);
+
   describe('POST /merges', () => {
-    it('merges files and gives the primary', async () => {
-      const res = await send('post', '/merges', { fileIds: [f[0], f[1]], primaryFileId: f[1] });
+    it('merges files into one and gives its id', async () => {
+      const res = await send('post', '/merges', { fileIds: [f[0], f[1], f[2]] });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ primaryFileId: f[1] });
-      expect(getGroup(db, libA, f[0]!)?.primaryFileId).toBe(f[1]);
-      expect(getGroup(db, libA, f[0]!)?.members).toHaveLength(2);
+      const survivor = res.body.fileId as number;
+      expect([f[0], f[1], f[2]]).toContain(survivor);
+      expect(locationsOf(survivor)).toHaveLength(3);
+    });
+
+    it('uses the cover location from the body', async () => {
+      const cover = locationsOf(f[1]!)[0]!;
+      const res = await send('post', '/merges', { fileIds: [f[0], f[1]], coverLocationId: cover });
+      expect(res.status).toBe(200);
+      const detail = await get(`/files/${res.body.fileId}`);
+      expect(detail.body.file.coverLocationId).toBe(cover);
     });
 
     it('rejects bad bodies with 400', async () => {
@@ -74,19 +97,21 @@ describe('library merge routes', () => {
         { fileIds: [f[0]] },
         { fileIds: [f[0], 'x'] },
         { fileIds: [f[0], 0] },
-        { fileIds: Array.from({ length: 101 }, (_, i) => i + 1) },
-        { fileIds: [f[0], f[1]], primaryFileId: 'x' },
+        { fileIds: [f[0], f[0]] },
+        { fileIds: Array.from({ length: 51 }, (_, i) => i + 1) },
+        { fileIds: [f[0], f[1]], coverLocationId: 'x' },
       ]) {
         expect((await send('post', '/merges', body)).status).toBe(400);
       }
     });
 
-    it('gives 400 when the primary is not in the files', async () => {
-      const res = await send('post', '/merges', { fileIds: [f[0], f[1]], primaryFileId: f[2] });
+    it('gives 400 for a cover that is not a location of the files', async () => {
+      const other = locationsOf(f[2]!)[0];
+      const res = await send('post', '/merges', { fileIds: [f[0], f[1]], coverLocationId: other });
       expect(res.status).toBe(400);
     });
 
-    it('gives 404 for a file with no location in the library', async () => {
+    it('gives 404 for a file of another library or an unknown file', async () => {
       const res = await send('post', '/merges', { fileIds: [f[0], fileB] });
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ error: 'File not found' });
@@ -100,38 +125,44 @@ describe('library merge routes', () => {
     });
   });
 
-  describe('PUT and DELETE /merges/:fileId', () => {
-    beforeEach(async () => {
-      await send('post', '/merges', { fileIds: [f[0], f[1]], primaryFileId: f[0] });
+  describe('removed routes', () => {
+    it('answers 404', async () => {
+      expect((await send('put', `/merges/${f[0]}/primary`)).status).toBe(404);
+      expect((await send('delete', `/merges/${f[0]}`)).status).toBe(404);
+    });
+  });
+
+  describe('POST /locations/:locationId/detach', () => {
+    it('moves the cluster of the location to a new file', async () => {
+      const survivor = mergeFiles(db, libA, [f[0]!, f[1]!]);
+      const [l0, l1] = locationsOf(survivor) as [number, number];
+      const res = await send('post', `/locations/${l1}/detach`);
+      expect(res.status).toBe(200);
+      expect(res.body.fileId).not.toBe(survivor);
+      expect(fileOf(l1)).toBe(res.body.fileId);
+      expect(fileOf(l0)).toBe(survivor);
     });
 
-    it('changes the primary', async () => {
-      const res = await send('put', `/merges/${f[1]}/primary`);
-      expect(res.status).toBe(204);
-      expect(getGroup(db, libA, f[0]!)?.primaryFileId).toBe(f[1]);
+    it('gives 400 for the only version of a file', async () => {
+      const res = await send('post', `/locations/${locationsOf(f[0]!)[0]}/detach`);
+      expect(res.status).toBe(400);
     });
 
-    it('detaches a member and rejects the pair', async () => {
-      const res = await send('delete', `/merges/${f[1]}`);
-      expect(res.status).toBe(204);
-      expect(getGroup(db, libA, f[1]!)).toBeNull();
-      expect(isRejected(db, libA, f[0]!, f[1]!)).toBe(true);
-    });
-
-    it('gives 400 for a file that is not a member', async () => {
-      expect((await send('put', `/merges/${f[2]}/primary`)).status).toBe(400);
-      expect((await send('delete', `/merges/${f[2]}`)).status).toBe(400);
-    });
-
-    it('gives 404 for an unknown file', async () => {
-      expect((await send('put', `/merges/${fileB}/primary`)).status).toBe(404);
-      expect((await send('delete', '/merges/99999')).status).toBe(404);
-      expect((await send('delete', '/merges/abc')).status).toBe(404);
+    it('gives 404 for an unknown location and for a location of another library', async () => {
+      expect((await send('post', '/locations/99999/detach')).status).toBe(404);
+      expect((await send('post', '/locations/abc/detach')).status).toBe(404);
+      const other = locationsOf(fileB)[0];
+      expect((await send('post', `/locations/${other}/detach`)).status).toBe(404);
     });
 
     it('gives 403 for a viewer', async () => {
-      expect((await send('delete', `/merges/${f[1]}`, undefined, carol)).status).toBe(403);
-      expect((await send('put', `/merges/${f[1]}/primary`, undefined, carol)).status).toBe(403);
+      const res = await send(
+        'post',
+        `/locations/${locationsOf(f[0]!)[0]}/detach`,
+        undefined,
+        carol,
+      );
+      expect(res.status).toBe(403);
     });
   });
 
@@ -169,42 +200,28 @@ describe('library merge routes', () => {
   });
 
   describe('candidate merge and reject', () => {
-    it('merges a pending pair with the stored distance, in any order', async () => {
+    it('merges a pending pair, in any order', async () => {
       addCandidate(db, libA, f[0]!, f[1]!, 3);
       const res = await send('post', `/similar-candidates/${f[1]}/${f[0]}/merge`);
       expect(res.status).toBe(200);
-      const group = getGroup(db, libA, f[0]!)!;
-      expect(res.body.primaryFileId).toBe(group.primaryFileId);
-      expect(group.members.find((m) => !m.isPrimary)?.distance).toBe(3);
+      expect(locationsOf(res.body.fileId)).toHaveLength(2);
       expect((await get('/similar-candidates')).body.total).toBe(0);
     });
 
-    it('makes the chosen file of the pair the primary', async () => {
+    it('uses the chosen cover location', async () => {
       addCandidate(db, libA, f[0]!, f[1]!, 3);
+      const cover = locationsOf(f[1]!)[0];
       const res = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
-        primaryFileId: f[1],
+        coverLocationId: cover,
       });
       expect(res.status).toBe(200);
-      expect(res.body.primaryFileId).toBe(f[1]);
-      expect(getGroup(db, libA, f[0]!)!.primaryFileId).toBe(f[1]);
+      expect((await get(`/files/${res.body.fileId}`)).body.file.coverLocationId).toBe(cover);
     });
 
-    it('makes the chosen file the primary when it is a member of a group', async () => {
-      mergeFiles(db, libA, [f[0]!, f[2]!], { primaryFileId: f[2]! });
+    it('gives 400 when the cover is not a location of the pair', async () => {
       addCandidate(db, libA, f[0]!, f[1]!, 3);
       const res = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
-        primaryFileId: f[0],
-      });
-      expect(res.body.primaryFileId).toBe(f[0]);
-      const group = getGroup(db, libA, f[1]!)!;
-      expect(group.primaryFileId).toBe(f[0]);
-      expect(group.members).toHaveLength(3);
-    });
-
-    it('gives 400 when the chosen primary is not one of the pair', async () => {
-      addCandidate(db, libA, f[0]!, f[1]!, 3);
-      const res = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
-        primaryFileId: f[2],
+        coverLocationId: locationsOf(f[2]!)[0],
       });
       expect(res.status).toBe(400);
     });

@@ -73,7 +73,7 @@ describe('GET /api/files/:id', () => {
   it('returns a visible file with its locations and tags', async () => {
     const res = await request(app).get(`/api/files/${mine}`).set('Cookie', alice);
     expect(res.status).toBe(200);
-    expect(res.body.file).toMatchObject({ file_id: mine, file_hash: 'mine', size: 1, tags: [] });
+    expect(res.body.file).toMatchObject({ file_id: mine, tags: [] });
     expect(res.body.file.locations).toEqual([
       expect.objectContaining({ path: 'mine.jpg', library_name: 'A' }),
     ]);

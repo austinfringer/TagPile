@@ -336,12 +336,7 @@ describe('tagging_operations', () => {
 
     it('throws when the file has no location in the library', () => {
       const tagId = tag('mario');
-      const otherFileId = seedOrphanFile(
-        db,
-        libOps.createLibrary(db, 'other-lib', '/data/other'),
-        'hash2',
-        200,
-      );
+      const otherFileId = seedOrphanFile(db, libOps.createLibrary(db, 'other-lib', '/data/other'));
       expect(() => tagOps.tagFile(db, otherFileId, tagId, libraryId)).toThrow(/no location/);
       expect(() => tagOps.tagFile(db, otherFileId, tagId, libraryId)).toThrow(NotFoundError);
       expect(instancesOf(otherFileId)).toEqual([]);
@@ -527,11 +522,7 @@ describe('tagging_operations', () => {
       expect(() => tagOps.createTextFileValue(db, fileId, dog, 'x', libraryId)).toThrow(
         NotFoundError,
       );
-      const loose = seedOrphanFile(
-        db,
-        libOps.createLibrary(db, 'loose-lib', '/data/loose'),
-        'hash2',
-      );
+      const loose = seedOrphanFile(db, libOps.createLibrary(db, 'loose-lib', '/data/loose'));
       expect(() => tagOps.createTextFileValue(db, loose, cat, 'x', libraryId)).toThrow(
         NotFoundError,
       );

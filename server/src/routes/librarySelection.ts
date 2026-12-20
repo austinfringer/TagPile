@@ -19,7 +19,7 @@ import {
   type BatchOp,
 } from './libraryFiles.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
-import { primaryIds, sendError } from './util.ts';
+import { sendError } from './util.ts';
 
 export const MAX_RESOLVE_FILES = 5000;
 /** The most files that `/tag-counts` walks for a selection. Past it, the counts cover the first files only. */
@@ -93,7 +93,7 @@ export function librarySelectionRouter({ db }: { db: Db }) {
       const { fileIds, total } = walk(selection, libraryId, limit);
       res.status(200).json({
         total,
-        files: getFileSummaries(db, primaryIds(db, libraryId, fileIds), libraryId),
+        files: getFileSummaries(db, fileIds, libraryId),
       });
     } catch (err) {
       sendError(res, err);
@@ -126,7 +126,7 @@ export function librarySelectionRouter({ db }: { db: Db }) {
       }
     }
     try {
-      const fileIds = primaryIds(db, libraryId, walk(selection, libraryId, Infinity).fileIds);
+      const fileIds = walk(selection, libraryId, Infinity).fileIds;
       db.transaction(() => {
         for (const op of ops) {
           for (const fileId of fileIds) {

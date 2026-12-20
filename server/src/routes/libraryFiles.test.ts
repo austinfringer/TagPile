@@ -1,10 +1,10 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
+import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import { setExemplar } from '../db/exemplar_operations.ts';
-import { mergeFiles } from '../db/merge_operations.ts';
+import { mergeFiles } from '../db/group_operations.ts';
 
 describe('library file routes', () => {
   const { app, db } = createTestApp();
@@ -162,10 +162,16 @@ describe('library file routes', () => {
         locationCount: 1,
         variantCount: 1,
       });
-      expect(res.body.file.coverLocationId).toBe(res.body.locations[0].location_id);
+      expect(res.body.file.coverLocationId).toBe(res.body.locations[0].locationId);
       expect(res.body.file).not.toHaveProperty('hash');
+      expect(res.body).not.toHaveProperty('group');
       expect(res.body.locations).toEqual([
-        expect.objectContaining({ path: 'c.txt', content_hash: 'hash-c.txt' }),
+        expect.objectContaining({
+          path: 'c.txt',
+          missing: false,
+          contentHash: 'hash-c.txt',
+          isCover: true,
+        }),
       ]);
       expect(res.body.instances).toContainEqual({
         tagId: t,
@@ -185,31 +191,42 @@ describe('library file routes', () => {
   });
 
   describe('groups', () => {
-    it('gives the group and the tags of the primary to a member', async () => {
-      const mk = (name: string) => {
-        return seedFile(db, { libraryId: libA, path: name, hash: `hash-g-${name}`, size: 3 });
-      };
-      const [p, m1, m2] = [mk('g1.png'), mk('g2.png'), mk('g3.png')] as [number, number, number];
-      const t = tag();
-      tagOps.tagFile(db, p, t, libA);
-      mergeFiles(db, libA, [p, m1, m2], { primaryFileId: p });
+    const mk = (name: string) =>
+      seedFile(db, { libraryId: libA, path: name, hash: `hash-g-${name}`, size: 3 });
 
-      const plain = await get(`/files/${files[0]}`);
-      expect(plain.body.group).toBeNull();
-      expect(plain.body.file.memberCount).toBe(0);
-
-      const res = await get(`/files/${m1}`);
+    it('lists every location of a file with one cover', async () => {
+      const grouped = mergeFiles(db, libA, [mk('g1.png'), mk('g2.png'), mk('g3.png')]);
+      const res = await get(`/files/${grouped}`);
       expect(res.status).toBe(200);
-      expect(res.body.file).toMatchObject({ fileId: m1, memberCount: 0 });
-      expect(res.body.group.primaryFileId).toBe(p);
-      expect(res.body.group.members.map((x: { fileId: number }) => x.fileId)[0]).toBe(p);
-      expect(res.body.group.members).toHaveLength(3);
-      expect(res.body.instances.map((i: { tagId: number }) => i.tagId)).toEqual([t]);
-      expect(res.body.tags[t]).toBeDefined();
+      expect(res.body.locations).toHaveLength(3);
+      for (const l of res.body.locations) expect(l.contentHash).toMatch(/^hash-g-/);
+      expect(res.body.locations.filter((l: { isCover: boolean }) => l.isCover)).toHaveLength(1);
+      expect(res.body.file.locationCount).toBe(3);
+    });
 
-      const primary = await get(`/files/${p}`);
-      expect(primary.body.file.memberCount).toBe(2);
-      expect(primary.body.group.primaryFileId).toBe(p);
+    it('sets the cover with PUT /files/:fileId/cover', async () => {
+      const grouped = mergeFiles(db, libA, [mk('h1.png'), mk('h2.png')]);
+      const before = (await get(`/files/${grouped}`)).body.locations as {
+        locationId: number;
+        isCover: boolean;
+      }[];
+      const target = before.find((l) => !l.isCover)!;
+      await send('put', `/files/${grouped}/cover`, { locationId: target.locationId }).expect(204);
+      const after = (await get(`/files/${grouped}`)).body;
+      expect(after.file.coverLocationId).toBe(target.locationId);
+      expect(after.locations.find((l: { isCover: boolean }) => l.isCover).locationId).toBe(
+        target.locationId,
+      );
+    });
+
+    it('gives 400 for a bad cover and 403 for a viewer', async () => {
+      const grouped = mergeFiles(db, libA, [mk('i1.png'), mk('i2.png')]);
+      await send('put', `/files/${grouped}/cover`, { locationId: 'x' }).expect(400);
+      await send('put', `/files/${grouped}/cover`, { locationId: 999999 }).expect(400);
+      const other = (await get(`/files/${files[0]}`)).body.locations[0].locationId;
+      await send('put', `/files/${grouped}/cover`, { locationId: other }).expect(400);
+      await send('put', `/files/${grouped}/cover`, { locationId: other }, carol).expect(403);
+      await send('put', `/files/${fileB}/cover`, { locationId: other }).expect(404);
     });
   });
 
@@ -582,65 +599,69 @@ describe('library file routes', () => {
     });
   });
 
-  describe('merged groups', () => {
-    let primary: number;
-    let member: number;
+  describe('files with several locations', () => {
+    let multi: number;
+    let other: number;
     const hasTagOn = (fileId: number, tagId: number) =>
       instances([fileId])
         .get(fileId)
         ?.some((i) => i.tagId === tagId) ?? false;
 
     beforeAll(() => {
-      primary = seedFile(db, {
+      multi = seedFile(db, {
         libraryId: libA,
-        path: 'g/primary.jpg',
+        path: 'g/one.jpg',
         hash: 'hash-gp',
         size: 10,
         metadata: null,
       });
-      member = seedFile(db, {
+      seedLocation(db, multi, {
         libraryId: libA,
-        path: 'g/member.jpg',
+        path: 'g/two.jpg',
         hash: 'hash-gm',
         size: 10,
         metadata: null,
       });
-      db.prepare(
-        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
-         VALUES (?, ?, ?, 2, NULL, ?)`,
-      ).run(libA, member, primary, new Date().toISOString());
+      other = seedFile(db, {
+        libraryId: libA,
+        path: 'g/other.jpg',
+        hash: 'hash-go',
+        size: 10,
+        metadata: null,
+      });
     });
 
-    it('writes a tag, a value, and an untag to the primary', async () => {
+    it('writes a tag, a value, and an untag to the sent file only', async () => {
       const t = tag();
-      await send('put', `/files/${member}/tags/${t}`).expect(204);
-      expect(hasTagOn(primary, t)).toBe(true);
-      expect(hasTagOn(member, t)).toBe(false);
-      const created = await send('post', `/files/${member}/tags/${t}/values`, {
+      await send('put', `/files/${multi}/tags/${t}`).expect(204);
+      expect(hasTagOn(multi, t)).toBe(true);
+      expect(hasTagOn(other, t)).toBe(false);
+      const created = await send('post', `/files/${multi}/tags/${t}/values`, {
         kind: 'text',
         text: 'hi',
       }).expect(201);
       const valueId = created.body.value.valueId as number;
-      await send('patch', `/files/${member}/values/${valueId}`, {
+      await send('patch', `/files/${multi}/values/${valueId}`, {
         kind: 'text',
         text: 'yo',
       }).expect(200);
-      await send('delete', `/files/${member}/values/${valueId}`).expect(204);
-      await send('delete', `/files/${member}/tags/${t}`).expect(204);
-      expect(hasTagOn(primary, t)).toBe(false);
+      await send('delete', `/files/${multi}/values/${valueId}`).expect(204);
+      await send('delete', `/files/${multi}/tags/${t}`).expect(204);
+      expect(hasTagOn(multi, t)).toBe(false);
     });
 
-    it('batch tags a primary and its member one time', async () => {
+    it('batch tags each sent file one time, and a repeated id once', async () => {
       const t = tag();
       await send('post', '/files/batch', {
-        fileIds: [primary, member],
+        fileIds: [multi, other, multi],
         ops: [{ op: 'tag', tagId: t }],
       }).expect(200);
-      expect(hasTagOn(primary, t)).toBe(true);
-      expect(fileCount(t)).toBe(1);
+      expect(hasTagOn(multi, t)).toBe(true);
+      expect(hasTagOn(other, t)).toBe(true);
+      expect(fileCount(t)).toBe(2);
     });
 
-    it('checks the sent id before it resolves', async () => {
+    it('checks the sent id', async () => {
       await send('put', `/files/${fileB}/tags/${tag()}`).expect(404);
     });
   });

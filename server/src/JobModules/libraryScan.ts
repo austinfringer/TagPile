@@ -265,7 +265,7 @@ class LibraryScanJob implements Job {
           const oldFileId = oldFileRecord.file_id;
           const targetId =
             fileOps.findFileByContent(this.db, this.options.libraryId, fileHash) ??
-            fileOps.createFile(this.db, this.options.libraryId, fileHash, size);
+            fileOps.createFile(this.db, this.options.libraryId);
           //2. Point the location at it
           fileOps.moveLocation(this.db, result.location_id, targetId, { hash: fileHash, size });
           if (targetId !== oldFileId) {
@@ -286,7 +286,7 @@ class LibraryScanJob implements Job {
         let fileId = fileOps.findFileByContent(this.db, this.options.libraryId, fileHash);
         //if the file does not exist, we have to make it
         if (fileId === null) {
-          fileId = fileOps.createFile(this.db, this.options.libraryId, fileHash, size);
+          fileId = fileOps.createFile(this.db, this.options.libraryId);
           this.scanStatus.filesCreated++;
         } else {
           this.scanStatus.duplicateFiles++;

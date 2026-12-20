@@ -6,7 +6,6 @@ import * as Path from 'node:path';
 import type Database from 'better-sqlite3';
 import { childRange } from '../db/folder_paths.ts';
 import type { Db } from '../db/index.ts';
-import { libraryHasMerges, resolvePrimaries } from '../db/merge_operations.ts';
 import { compileSearch, type Compiled, type SqlValue } from '../db/search_operations.ts';
 import {
   makeIgnoreMatcher,
@@ -20,19 +19,18 @@ import {
 export const DB_SELECTION_PAGE = 500;
 
 /**
- * One file that the walker found, at one of its present locations. `fileId` is the primary of
- * the file's group (or the file itself when it has no group). `locationFileId` is the file at
- * `path`, which can be a member of the group. The image at `path` describes the group.
+ * One file that the walker found, at one of its present locations. `path` and `locationId` name
+ * the location. `fileId` is the file that holds it.
  */
 export type DbSelectionEntry = {
   source: 'file';
   path: string;
   fileId: number;
-  locationFileId: number;
+  locationId: number;
 };
 
 type Statement = Database.Statement<SqlValue[]>;
-type LocationRow = { path: string; file_id: number; missing: number };
+type LocationRow = { location_id: number; path: string; file_id: number; missing: number };
 
 /** A selection directory ('.' is the library root) in the stored form ('' is the root). */
 const storedDirectory = (dir: string) => (dir === '.' ? '' : dir);
@@ -41,10 +39,9 @@ const storedDirectory = (dir: string) => (dir === '.' ? '' : dir);
  * Walks the selected directories in path order, then the selected file IDs. It reads the
  * directories in pages of `pageSize` locations with a keyset on `locations.path`, so it has no
  * size limit. Each step does one database call or gives at most one entry. It skips ignored
- * paths and missing locations, and gives each file one time only. With `eachLocation`, the
- * directory phase gives every present location, so a file with 2 locations comes 2 times.
- * With `resolvePrimaries` (the default), each file ID is its group's primary, so a group comes
- * one time through any of its members.
+ * paths and missing locations. Without `eachLocation` it gives each file one time, at its
+ * first present location. With `eachLocation`, it gives every present location, so a file with
+ * 2 locations comes 2 times.
  */
 export class DbSelectionWalker {
   readonly counters = { ignored: 0, skipped: 0, notInLibrary: 0, missing: 0 };
@@ -60,12 +57,7 @@ export class DbSelectionWalker {
   private isIgnored: (path: string) => boolean;
   private hasIgnores: boolean;
   private eachLocation: boolean;
-  private resolve: boolean;
-  /** True when the library has merge groups. Without them, no lookup runs. */
-  private hasMerges: boolean;
-  /** Maps the file IDs of the current page (or of the file queue) to their primaries. */
-  private primaries = new Map<number, number>();
-  /** The primary IDs that the walk has given. */
+  /** The file IDs that the walk has given. */
   private seen = new Set<number>();
   private statements = new Map<boolean, Statement>();
 
@@ -86,8 +78,6 @@ export class DbSelectionWalker {
     sep?: string;
     /** Give every location in the directories, not only the first location of each file. */
     eachLocation?: boolean;
-    /** Give each group through its primary. When false, `fileId` is `locationFileId`. */
-    resolvePrimaries?: boolean;
   }) {
     this.db = args.db;
     this.libraryId = args.libraryId;
@@ -103,8 +93,6 @@ export class DbSelectionWalker {
     this.isIgnored = makeIgnoreMatcher(args.selection.ignorePaths);
     this.hasIgnores = args.selection.ignorePaths.length > 0;
     this.eachLocation = args.eachLocation ?? false;
-    this.resolve = args.resolvePrimaries ?? true;
-    this.hasMerges = this.resolve && libraryHasMerges(args.db, args.libraryId);
   }
 
   step(): { entry?: DbSelectionEntry; done: boolean } {
@@ -147,7 +135,6 @@ export class DbSelectionWalker {
     if (this.where !== null) params.push(...this.where.params);
     params.push(this.pageSize);
     this.page = this.statement(range.hi !== null).all(...params) as LocationRow[];
-    this.primaries = this.lookupPrimaries(this.page.map((row) => row.file_id));
     this.pageIndex = 0;
     this.morePages = this.page.length === this.pageSize;
     const last = this.page[this.page.length - 1];
@@ -164,21 +151,11 @@ export class DbSelectionWalker {
     if (this.where !== null) parts.push(this.where.sql);
     const join = this.where !== null ? 'JOIN files ON files.file_id = l.file_id' : '';
     statement = this.db.prepare<SqlValue[]>(
-      `SELECT l.path, l.file_id, l.missing FROM locations l ${join}
+      `SELECT l.location_id, l.path, l.file_id, l.missing FROM locations l ${join}
        WHERE ${parts.join(' AND ')} ORDER BY l.path LIMIT ?`,
     );
     this.statements.set(bounded, statement);
     return statement;
-  }
-
-  /** The primaries of the given file IDs. Without merges in the library, it does no lookup. */
-  private lookupPrimaries(fileIds: number[]): Map<number, number> {
-    if (!this.hasMerges) return new Map();
-    return resolvePrimaries(this.db, this.libraryId, fileIds);
-  }
-
-  private primaryOf(fileId: number): number {
-    return this.primaries.get(fileId) ?? fileId;
   }
 
   private take(root: string, row: LocationRow): DbSelectionEntry | undefined {
@@ -190,10 +167,9 @@ export class DbSelectionWalker {
       this.counters.missing++;
       return undefined;
     }
-    const fileId = this.primaryOf(row.file_id);
-    if (this.seen.has(fileId) && !this.eachLocation) return undefined;
-    this.seen.add(fileId);
-    return { source: 'file', path: row.path, fileId, locationFileId: row.file_id };
+    if (this.seen.has(row.file_id) && !this.eachLocation) return undefined;
+    this.seen.add(row.file_id);
+    return { source: 'file', path: row.path, fileId: row.file_id, locationId: row.location_id };
   }
 
   /** True when the path, or a directory between the root and the path, is on the ignore
@@ -217,20 +193,18 @@ export class DbSelectionWalker {
         this.libraryId,
         this.counters,
       );
-      this.primaries = this.lookupPrimaries(this.fileQueue.map((file) => file.fileId));
       return { done: false };
     }
     const next = this.fileQueue.shift();
     if (!next) return { done: true };
-    const fileId = this.primaryOf(next.fileId);
-    if (this.seen.has(fileId)) return { done: false };
+    if (this.seen.has(next.fileId)) return { done: false };
     if (this.isIgnored(next.path)) {
       this.counters.ignored++;
       return { done: false };
     }
-    this.seen.add(fileId);
+    this.seen.add(next.fileId);
     return {
-      entry: { source: 'file', path: next.path, fileId, locationFileId: next.fileId },
+      entry: { source: 'file', path: next.path, fileId: next.fileId, locationId: next.locationId },
       done: false,
     };
   }

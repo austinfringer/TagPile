@@ -5,17 +5,16 @@ import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { filesInLibrary, getFileSummaries } from '../db/file_operations.ts';
 import {
-  detachFile,
+  detachLocation,
   listPendingCandidates,
   mergeFiles,
   rejectCandidate,
-  setPrimary,
-} from '../db/merge_operations.ts';
+} from '../db/group_operations.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import { isPositiveInt, parseId, parseQueryInt, sendError, userIdOf } from './util.ts';
 
 export const MIN_MERGE_FILES = 2;
-export const MAX_MERGE_FILES = 100;
+export const MAX_MERGE_FILES = 50;
 export const DEFAULT_CANDIDATE_LIMIT = 50;
 export const MAX_CANDIDATE_LIMIT = 200;
 
@@ -48,55 +47,41 @@ export function libraryMergesRouter({ db }: { db: Db }) {
   };
 
   router.post('/merges', canTag, (req, res) => {
-    const { fileIds, primaryFileId } = (req.body ?? {}) as {
+    const { fileIds, coverLocationId } = (req.body ?? {}) as {
       fileIds?: unknown;
-      primaryFileId?: unknown;
+      coverLocationId?: unknown;
     };
     if (
       !Array.isArray(fileIds) ||
       fileIds.length < MIN_MERGE_FILES ||
       fileIds.length > MAX_MERGE_FILES ||
-      !fileIds.every(isPositiveInt)
+      !fileIds.every(isPositiveInt) ||
+      new Set(fileIds).size !== fileIds.length
     ) {
       return res.status(400).json({
-        error: `fileIds must be an array of ${MIN_MERGE_FILES} to ${MAX_MERGE_FILES} positive integers`,
+        error: `fileIds must be an array of ${MIN_MERGE_FILES} to ${MAX_MERGE_FILES} distinct positive integers`,
       });
     }
-    if (primaryFileId !== undefined && !isPositiveInt(primaryFileId)) {
-      return res.status(400).json({ error: 'primaryFileId must be a positive integer' });
+    if (coverLocationId !== undefined && !isPositiveInt(coverLocationId)) {
+      return res.status(400).json({ error: 'coverLocationId must be a positive integer' });
     }
-    const ids = [...new Set(fileIds as number[])];
-    if (!allVisible(primaryFileId === undefined ? ids : [...ids, primaryFileId], res)) return;
+    if (!allVisible(fileIds as number[], res)) return;
     try {
-      const primary = mergeFiles(db, libraryIdOf(res), ids, {
-        primaryFileId,
+      const fileId = mergeFiles(db, libraryIdOf(res), fileIds as number[], {
+        coverLocationId,
         userId: userIdOf(req),
       });
-      res.json({ primaryFileId: primary });
+      res.json({ fileId });
     } catch (err) {
       sendError(res, err);
     }
   });
 
-  router.put('/merges/:fileId/primary', canTag, (req, res) => {
-    const fileId = parseId(req.params.fileId);
-    if (fileId === null) return res.status(404).json({ error: 'File not found' });
-    if (!allVisible([fileId], res)) return;
+  router.post('/locations/:locationId/detach', canTag, (req, res) => {
+    const locationId = parseId(req.params.locationId);
+    if (locationId === null) return res.status(404).json({ error: 'Location not found' });
     try {
-      setPrimary(db, libraryIdOf(res), fileId);
-      res.status(204).end();
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-
-  router.delete('/merges/:fileId', canTag, (req, res) => {
-    const fileId = parseId(req.params.fileId);
-    if (fileId === null) return res.status(404).json({ error: 'File not found' });
-    if (!allVisible([fileId], res)) return;
-    try {
-      detachFile(db, libraryIdOf(res), fileId, userIdOf(req));
-      res.status(204).end();
+      res.json({ fileId: detachLocation(db, libraryIdOf(res), locationId) });
     } catch (err) {
       sendError(res, err);
     }
@@ -134,24 +119,17 @@ export function libraryMergesRouter({ db }: { db: Db }) {
       )
       .get(libraryId, pair[0], pair[1]) as { distance: number } | undefined;
     if (!row) return res.status(404).json({ error: 'Candidate not found' });
-    //Optional: the file of the pair that becomes the primary of the merged group.
-    const chosen: unknown = req.body?.primaryFileId;
-    if (chosen !== undefined && chosen !== pair[0] && chosen !== pair[1]) {
-      return res.status(400).json({ error: 'primaryFileId must be one of the two files' });
+    const { coverLocationId } = (req.body ?? {}) as { coverLocationId?: unknown };
+    if (coverLocationId !== undefined && !isPositiveInt(coverLocationId)) {
+      return res.status(400).json({ error: 'coverLocationId must be a positive integer' });
     }
     try {
-      const primary = db.transaction(() => {
-        const merged = mergeFiles(db, libraryId, pair, {
-          distance: row.distance,
-          userId: userIdOf(req),
-        });
-        //A file of the pair can be a member of a group already; then mergeFiles keeps the
-        //primary of that group. Make the chosen file the primary after the merge.
-        if (typeof chosen !== 'number' || merged === chosen) return merged;
-        setPrimary(db, libraryId, chosen);
-        return chosen;
-      })();
-      res.json({ primaryFileId: primary });
+      const fileId = mergeFiles(db, libraryId, pair, {
+        coverLocationId,
+        distance: row.distance,
+        userId: userIdOf(req),
+      });
+      res.json({ fileId });
     } catch (err) {
       sendError(res, err);
     }

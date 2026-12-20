@@ -15,17 +15,9 @@ import {
   setExemplar,
 } from '../db/exemplar_operations.ts';
 import { filesInLibrary } from '../db/file_operations.ts';
-import { resolvePrimary } from '../db/merge_operations.ts';
 import { exportTags, importTags } from '../db/tag_transfer.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
-import {
-  isPositiveInt,
-  parseId,
-  parseQueryInt,
-  parseQueryString,
-  primaryIds,
-  sendError,
-} from './util.ts';
+import { isPositiveInt, parseId, parseQueryInt, parseQueryString, sendError } from './util.ts';
 
 export const MAX_TAG_PAGE = 500;
 export const MAX_EXEMPLAR_ORDER = 500;
@@ -469,11 +461,10 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     }
     const tagId = ids[0]!;
     const libraryId = libraryIdOf(res);
-    //The check runs on the id the client sent. The exemplar goes on the primary.
     if (!filesInLibrary(db, [sentId], libraryId).has(sentId)) {
       return res.status(404).json({ error: 'File not found' });
     }
-    const fileId = resolvePrimary(db, libraryId, sentId);
+    const fileId = sentId;
     let created = false;
     const ok = attempt(res, () => {
       created = setExemplar(
@@ -495,7 +486,7 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     const sentId = parseId(req.params.fileId);
     if (sentId === null) return res.status(404).json({ error: 'Exemplar not found' });
     const libraryId = libraryIdOf(res);
-    const fileId = resolvePrimary(db, libraryId, sentId);
+    const fileId = sentId;
     if (attempt(res, () => removeExemplar(db, ids[0]!, fileId, libraryId))) {
       res.status(204).send();
     }
@@ -519,7 +510,7 @@ export function libraryTagsRouter({ db }: { db: Db }) {
         error: `fileIds must be an array of at most ${MAX_EXEMPLAR_ORDER} positive integers`,
       });
     }
-    const ordered = primaryIds(db, libraryIdOf(res), fileIds);
+    const ordered = [...new Set(fileIds as number[])];
     if (attempt(res, () => reorderExemplars(db, ids[0]!, libraryIdOf(res), polarity, ordered))) {
       res.status(204).send();
     }

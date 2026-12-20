@@ -563,4 +563,64 @@ export const migrations: Migration[] = [
       CREATE INDEX idx_similar_candidates_b ON similar_candidates (library_id, file_b);
     `,
   },
+  {
+    name: '0009_drop_legacy',
+    disableForeignKeys: true,
+    sql: `
+      -- Remove the legacy columns (files.file_hash, files.size, locations.previous_file_id)
+      -- and the tables of the old groups. SQLite cannot drop a column that has a foreign
+      -- key, so both tables are rebuilt. Foreign keys are off, so no cascade runs.
+      DROP TABLE IF EXISTS file_merges;
+      DROP TABLE IF EXISTS image_fingerprints;
+
+      CREATE TABLE files_new (
+        file_id INTEGER PRIMARY KEY,
+        library_id INTEGER NOT NULL REFERENCES libraries (library_id) ON DELETE CASCADE,
+        cover_location_id INTEGER REFERENCES locations (location_id) ON DELETE SET NULL
+      );
+      INSERT INTO files_new (file_id, library_id, cover_location_id)
+        SELECT file_id, library_id, cover_location_id FROM files;
+
+      CREATE TABLE locations_new (
+        location_id INTEGER PRIMARY KEY,
+        file_id INTEGER NOT NULL,
+        library_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        missing BOOLEAN NOT NULL DEFAULT 0,
+        extension TEXT,
+        type TEXT,
+        created_at INTEGER,
+        modified_at INTEGER,
+        phash_algo INTEGER,
+        phash_hi INTEGER,
+        phash_lo INTEGER,
+        width INTEGER,
+        height INTEGER,
+        UNIQUE (library_id, path),
+        FOREIGN KEY (file_id) REFERENCES files (file_id) ON DELETE CASCADE,
+        FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE
+      );
+      INSERT INTO locations_new
+        (location_id, file_id, library_id, path, content_hash, size, last_seen, missing,
+         extension, type, created_at, modified_at, phash_algo, phash_hi, phash_lo, width, height)
+        SELECT location_id, file_id, library_id, path, content_hash, size, last_seen, missing,
+               extension, type, created_at, modified_at, phash_algo, phash_hi, phash_lo,
+               width, height
+        FROM locations;
+
+      DROP TABLE locations;
+      DROP TABLE files;
+      ALTER TABLE files_new RENAME TO files;
+      ALTER TABLE locations_new RENAME TO locations;
+
+      CREATE INDEX idx_files_library ON files (library_id);
+      CREATE INDEX idx_locations_file_id ON locations (file_id);
+      CREATE INDEX idx_locations_folder ON locations (library_id, path, missing, extension);
+      CREATE INDEX idx_locations_library_file ON locations (library_id, file_id);
+      CREATE INDEX idx_locations_content ON locations (library_id, content_hash);
+    `,
+  },
 ];

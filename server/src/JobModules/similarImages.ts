@@ -2,14 +2,9 @@ import type { Job, JobCallbacks, JobModule, JobStatus } from '../services/jobMan
 import type { Db } from '../db/index.ts';
 import * as fileOps from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
-import { inClause } from '../db/library_operations.ts';
 import { ValidationError } from '../db/errors.ts';
-import {
-  getFingerprint,
-  getLibraryFingerprints,
-  upsertFingerprint,
-} from '../db/fingerprint_operations.ts';
-import { addCandidate, mergeFiles, resolvePrimary } from '../db/merge_operations.ts';
+import { addCandidate, candidateStatus, mergeFiles } from '../db/group_operations.ts';
+import { findPhashByContent, getLibraryPhashes, storePhash } from '../db/location_phash.ts';
 import { BandIndex, MAX_INDEX_DISTANCE } from '../services/fingerprint/bandIndex.ts';
 import {
   FINGERPRINT_ALGO,
@@ -116,17 +111,6 @@ type Counters = {
   entriesIgnored: number;
 };
 
-/** A function that gives a primary and the members of its group. */
-function groupMembers(db: Db, libraryId: number) {
-  const statement = db.prepare(
-    'SELECT file_id FROM file_merges WHERE library_id = ? AND primary_file_id = ?',
-  );
-  return (primary: number): number[] => [
-    primary,
-    ...(statement.all(libraryId, primary) as { file_id: number }[]).map((row) => row.file_id),
-  ];
-}
-
 type Size = { width: number; height: number };
 
 class SimilarImagesJob implements Job {
@@ -137,7 +121,7 @@ class SimilarImagesJob implements Job {
   private walker: DbSelectionWalker;
   private index = new BandIndex();
   private sizes = new Map<number, Size>();
-  private seen = new Set<number>();
+  private seen = new Set<string>();
   private finished = false;
   private walkerDone = false;
   private inFlight = 0;
@@ -169,15 +153,15 @@ class SimilarImagesJob implements Job {
     this.previews = previews;
 
     if (!libOps.getLibraryById(db, options.libraryId)) throw new Error('Library not found');
-    for (const fp of getLibraryFingerprints(db, options.libraryId)) {
-      this.index.add(fp.fileId, fp.hash);
-      this.sizes.set(fp.fileId, { width: fp.width, height: fp.height });
+    for (const row of getLibraryPhashes(db, options.libraryId)) {
+      this.index.add(row.locationId, row.hash);
+      this.sizes.set(row.locationId, { width: row.width, height: row.height });
     }
     this.walker = new DbSelectionWalker({
       db,
       libraryId: options.libraryId,
       selection: options.selection,
-      resolvePrimaries: false,
+      eachLocation: true,
     });
   }
 
@@ -192,7 +176,7 @@ class SimilarImagesJob implements Job {
         return;
       }
       if (step.done) this.walkerDone = true;
-      else if (step.entry) this.start(step.entry.path, step.entry.locationFileId);
+      else if (step.entry) this.start(step.entry.locationId);
     }
     this.advance();
   }
@@ -202,9 +186,9 @@ class SimilarImagesJob implements Job {
     this.counters.state = 'halted';
   }
 
-  private start(path: string, fileId: number) {
+  private start(locationId: number) {
     this.inFlight++;
-    this.processFile(path, fileId)
+    this.processLocation(locationId)
       .catch((error) => this.fail(error))
       .finally(() => {
         this.inFlight--;
@@ -245,29 +229,37 @@ class SimilarImagesJob implements Job {
     this.callbacks.jobFailed(error);
   }
 
-  private async processFile(path: string, fileId: number) {
-    if (this.seen.has(fileId)) return;
-    this.seen.add(fileId);
-    this.counters.filesSeen++;
+  private async processLocation(locationId: number) {
     const { libraryId } = this.options;
+    const location = fileOps.getLocationById(this.db, locationId, libraryId);
+    if (!location || location.missing) return;
+    this.counters.filesSeen++;
+    //Byte-identical locations share one pHash: handle the content hash one time.
+    if (this.seen.has(location.content_hash)) return;
+    this.seen.add(location.content_hash);
 
     let hash: PHash;
     let size: Size;
-    const stored = getFingerprint(this.db, fileId);
-    if (stored && stored.algo === FINGERPRINT_ALGO) {
+    const stored = this.storedOf(location);
+    const copy = stored ? null : findPhashByContent(this.db, libraryId, location.content_hash);
+    if (stored || copy) {
+      const found = stored ?? copy!;
+      hash = found.hash;
+      size = { width: found.width, height: found.height };
+      if (!stored)
+        storePhash(this.db, libraryId, location.content_hash, hash, size.width, size.height);
       this.counters.alreadyFingerprinted++;
-      hash = stored.hash;
-      size = { width: stored.width, height: stored.height };
     } else {
-      const location = fileOps.checkPathExists(this.db, path, libraryId);
-      const extension = location?.extension ?? fileOps.extensionFromPath(path);
+      const extension = location.extension ?? fileOps.extensionFromPath(location.path);
       if (!this.previews.canFingerprint(extension)) {
         this.counters.skippedNoFingerprint++;
         return;
       }
       let computed: { hash: PHash; size: Size } | null = null;
       try {
-        const content = await findContent(this.db, { fileId }, [libraryId]);
+        const content = await findContent(this.db, { locationId: location.location_id }, [
+          libraryId,
+        ]);
         const pixels = content
           ? await this.previews.fingerprintPixels({
               path: content.fullPath,
@@ -291,76 +283,69 @@ class SimilarImagesJob implements Job {
       }
       hash = computed.hash;
       size = computed.size;
-      upsertFingerprint(this.db, {
-        fileId,
-        algo: FINGERPRINT_ALGO,
-        hash,
-        width: size.width,
-        height: size.height,
-      });
+      storePhash(this.db, libraryId, location.content_hash, hash, size.width, size.height);
       this.counters.fingerprinted++;
     }
 
-    //No await from here: two files never match at the same time.
-    this.match(fileId, hash, size);
+    //No await from here: two locations never match at the same time.
+    this.match(location.location_id, hash, size);
   }
 
-  /**
-   * The state of a review pair between two groups. A candidate or a rejection may name any
-   * member of a group, and the primary of a group changes, so the check covers every member.
-   */
-  private candidateStatus(primaryA: number, primaryB: number): 'rejected' | 'pending' | null {
-    const { libraryId } = this.options;
-    const members = groupMembers(this.db, libraryId);
-    const a = inClause(members(primaryA));
-    const b = inClause(members(primaryB));
-    const rows = this.db
-      .prepare(
-        `SELECT status FROM similar_candidates
-         WHERE library_id = ?
-           AND ((file_a IN (${a.sql}) AND file_b IN (${b.sql}))
-             OR (file_a IN (${b.sql}) AND file_b IN (${a.sql})))`,
-      )
-      .all(libraryId, ...a.params, ...b.params, ...b.params, ...a.params) as { status: string }[];
-    if (rows.some((row) => row.status === 'rejected')) return 'rejected';
-    return rows.length > 0 ? 'pending' : null;
+  private storedOf(location: fileOps.LocationRecord) {
+    if (
+      location.phash_algo !== FINGERPRINT_ALGO ||
+      location.phash_hi === null ||
+      location.phash_lo === null
+    ) {
+      return null;
+    }
+    return {
+      hash: { hi: location.phash_hi >>> 0, lo: location.phash_lo >>> 0 },
+      width: location.width ?? 0,
+      height: location.height ?? 0,
+    };
   }
 
-  private match(fileId: number, hash: PHash, size: Size) {
+  private match(locationId: number, hash: PHash, size: Size) {
     const { libraryId, autoMerge, autoMergeDistance, reviewDistance } = this.options;
-    const own = resolvePrimary(this.db, libraryId, fileId);
+    const fileOf = this.db.prepare(
+      'SELECT file_id FROM locations WHERE location_id = ? AND library_id = ?',
+    );
+    //Read the file now: a merge in this run changes it.
+    const own = (fileOf.get(locationId, libraryId) as { file_id: number } | undefined)?.file_id;
+    if (own === undefined) return;
     const tried = new Set<number>();
-    let best: { primary: number; distance: number; pending: boolean } | null = null;
+    let best: { file: number; distance: number; pending: boolean } | null = null;
 
-    for (const match of this.index.query(hash, reviewDistance, fileId)) {
-      const primary = resolvePrimary(this.db, libraryId, match.fileId);
-      if (primary === own || tried.has(primary)) continue;
-      tried.add(primary);
-      const known = this.candidateStatus(own, primary);
+    for (const hit of this.index.query(hash, reviewDistance, locationId)) {
+      const hitFile = (fileOf.get(hit.fileId, libraryId) as { file_id: number } | undefined)
+        ?.file_id;
+      if (hitFile === undefined || hitFile === own || tried.has(hitFile)) continue;
+      tried.add(hitFile);
+      const known = candidateStatus(this.db, libraryId, own, hitFile);
       if (known === 'rejected') continue;
-      //A primary without a fingerprint stands in as its match.
-      const primaryHash = this.index.get(primary) ?? this.index.get(match.fileId)!;
-      const primarySize = this.sizes.get(primary) ?? this.sizes.get(match.fileId)!;
-      if (!sameAspect(size, primarySize)) continue;
-      const distance = hammingDistance(hash, primaryHash);
+      const hitSize = this.sizes.get(hit.fileId)!;
+      if (!sameAspect(size, hitSize)) continue;
+      const distance = hammingDistance(hash, this.index.get(hit.fileId)!);
       if (distance > reviewDistance) continue;
-      if (!best || distance < best.distance)
-        best = { primary, distance, pending: known === 'pending' };
+      if (!best || distance < best.distance) {
+        best = { file: hitFile, distance, pending: known === 'pending' };
+      }
     }
 
     if (best && autoMerge && best.distance <= autoMergeDistance) {
-      mergeFiles(this.db, libraryId, [best.primary, fileId], {
+      mergeFiles(this.db, libraryId, [best.file, own], {
         distance: best.distance,
         userId: null,
       });
       this.counters.merged++;
     } else if (best && !best.pending) {
-      if (addCandidate(this.db, libraryId, own, best.primary, best.distance)) {
+      if (addCandidate(this.db, libraryId, own, best.file, best.distance)) {
         this.counters.candidatesAdded++;
       }
     }
-    this.index.add(fileId, hash);
-    this.sizes.set(fileId, size);
+    this.index.add(locationId, hash);
+    this.sizes.set(locationId, size);
   }
 
   status() {

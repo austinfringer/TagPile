@@ -1,13 +1,18 @@
 import Path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mergeFiles } from '../db/merge_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import { openDatabase } from '../db/index.ts';
 import { createServices } from '../services/index.ts';
 import { PreviewService, type PreviewGenerator } from '../services/previewService.ts';
-import { createTestApp, createTestDb, loginTestUser, seedFile } from '../test/helpers.ts';
+import {
+  createTestApp,
+  createTestDb,
+  loginTestUser,
+  seedFile,
+  seedLocation,
+} from '../test/helpers.ts';
 
 describe('library folder routes', () => {
   const { app, db } = createTestApp();
@@ -142,25 +147,31 @@ describe('library folder routes', () => {
     });
   });
 
-  describe('primaryFileId of file entries', () => {
-    it('is null with no merges and set for a member', async () => {
-      const before = await get('/folders?path=photos');
-      for (const e of before.body.entries.filter((x: { kind: string }) => x.kind === 'file')) {
-        expect(e.primaryFileId).toBeNull();
-      }
-      const a = ids['photos/a.png']!;
-      const b = ids['photos/b.jpg']!;
-      mergeFiles(db, libA, [a, b], { primaryFileId: a });
-      const res = await get('/folders?path=photos');
-      const byPath = new Map(
-        res.body.entries
-          .filter((x: { kind: string }) => x.kind === 'file')
-          .map((e: { path: string }) => [e.path, e]),
-      );
-      expect(byPath.get('photos/a.png')).toMatchObject({ primaryFileId: null });
-      expect(byPath.get('photos/a.png')).toMatchObject({ file: { memberCount: 1 } });
-      expect(byPath.get('photos/b.jpg')).toMatchObject({ primaryFileId: a });
-      db.prepare('DELETE FROM file_merges WHERE library_id = ?').run(libA);
+  describe('locationId and variantCount of file entries', () => {
+    it('gives each location its id and the variant count of its file', async () => {
+      type Entry = { kind: string; path: string; locationId: number; variantCount: number };
+      const files = async (path: string) =>
+        ((await get(`/folders?path=${path}`)).body.entries as Entry[]).filter(
+          (x) => x.kind === 'file',
+        );
+      const plain = await files('photos');
+      for (const e of plain) expect(e).toMatchObject({ variantCount: 1 });
+      expect(new Set(plain.map((e) => e.locationId)).size).toBe(plain.length);
+
+      const id = seedFile(db, {
+        libraryId: libA,
+        path: 'multi/x.png',
+        hash: 'mv-1',
+        metadata: null,
+      });
+      seedLocation(db, id, { libraryId: libA, path: 'multi/y.png', hash: 'mv-2', metadata: null });
+      const multi = await files('multi');
+      expect(multi.map((e) => [e.path, e.variantCount])).toEqual([
+        ['multi/x.png', 2],
+        ['multi/y.png', 2],
+      ]);
+      expect(new Set(multi.map((e) => e.locationId)).size).toBe(2);
+      db.prepare('DELETE FROM files WHERE file_id = ?').run(id);
     });
   });
 

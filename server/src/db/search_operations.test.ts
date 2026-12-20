@@ -55,16 +55,17 @@ describe('search_operations', () => {
 
   const run = (query: string, lib: number = libraryId) => search(db, query, lib).fileIds.sort();
 
-  describe('merged groups', () => {
-    it('shows the primary only, and matches location terms of any member', () => {
+  describe('files with several locations', () => {
+    it('returns the file one time and matches a location term at any location', () => {
       const meta = (path: string) => fileOps.locationMetadata(path, 1000, 2000);
       const a = makeFile('a.jpg', 1, meta('a.jpg'));
-      const b = makeFile('b.png', 1, meta('b.png'));
+      seedLocation(db, a, {
+        libraryId,
+        path: 'b.png',
+        hash: 'other-bytes',
+        metadata: meta('b.png'),
+      });
       const other = makeFile('c.gif', 1, meta('c.gif'));
-      db.prepare(
-        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
-         VALUES (?, ?, ?, 3, NULL, '2026-01-01T00:00:00.000Z')`,
-      ).run(libraryId, b, a);
       const cat = tag('cat');
       tagFile(a, cat);
 
@@ -74,7 +75,7 @@ describe('search_operations', () => {
       expect(run('extension:jpg')).toEqual([a]);
       expect(run('extension:gif')).toEqual([other]);
       expect(tagCountsForQuery(db, '', libraryId)).toEqual({ [cat]: 1 });
-      expect(tagCountsForFiles(db, [a, b], libraryId)).toEqual({ [cat]: 1 });
+      expect(tagCountsForFiles(db, [a, a], libraryId)).toEqual({ [cat]: 1 });
     });
   });
 
@@ -810,11 +811,10 @@ describe('compileSearch', () => {
       orderBy: [],
       orderParams: [],
       sorts: [],
-      merged: false,
     });
   });
 
-  it('keeps the SQL of a location term when the library has no merges', () => {
+  it('compiles a location term to an EXISTS over the locations', () => {
     const compiled = compileSearch(db, 'extension:png', libraryId);
     expect(compiled.where).toEqual({
       sql: `EXISTS (SELECT 1 FROM locations l

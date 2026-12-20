@@ -4,13 +4,13 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 
 ## Phases
 
-| Phase | Tickets      | Status      | Commit |
-| ----- | ------------ | ----------- | ------ |
-| A     | T02-01 to 04 | done        | (this) |
-| B     | T02-05 to 09 | in progress |        |
-| C     | T02-10       | todo        |        |
-| D     | T02-11 to 15 | todo        |        |
-| E     | T02-16, 17   | todo        |        |
+| Phase | Tickets      | Status      | Commit  |
+| ----- | ------------ | ----------- | ------- |
+| A     | T02-01 to 04 | done        | 758bdcf |
+| B     | T02-05 to 09 | done        | (this)  |
+| C     | T02-10       | in progress |         |
+| D     | T02-11 to 15 | todo        |         |
+| E     | T02-16, 17   | todo        |         |
 
 ## Ticket log
 
@@ -18,7 +18,13 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 - T02-02 done (Sonnet). Migration `0008_file_groups` with `disableForeignKeys`; upgrade tests from 0007 and from the old 0008. `seedOrphanFile(db, libraryId, hash, size)`. Content that reverts to an old hash makes a new file (no location holds the old hash). I added the direct `findFileByContent` test.
 - T02-03 done (Sonnet). `getShownLocations`; `FileSummary.variantCount`, `coverLocationId`. `GET /files/:fileId` locations keep the row shape (`content_hash`, `size`). Also changed `llm.ts`, `decision.ts`, `merge_operations.ts` to read location sizes. I fixed a flaky scan test: `SeedFile.lastSeen` (a seeded location had `last_seen = now`, the same millisecond as the scan start).
 - T02-04 done (Sonnet). `deleteFile`, `deleteFileIfEmpty`, `copyFileData`, `moveLocation`; `relinkLocation` and `migrateFileData` gone. The scan skips copy and delete when the target is the old file. The client lost the "Previous content" row on the file page.
+- T02-05 done (Sonnet). `db/group_operations.ts` (12 tests). `deleteFile` first deletes `file_merges` rows of the file (removes the Phase A risk; T02-09 drops it with the table).
+- T02-06 done (Sonnet). `db/location_phash.ts`; the job works on locations through `group_operations.ts`. `filesSeen` counts present locations; `filesNotInLibrary` = walker missing count. The job finds the location by path (no `locationId` on the entry until T02-08).
+- T02-07 done (Sonnet). Group routes in `libraryMerges.ts` (detach there too), cover route in `libraryFiles.ts`. `MAX_MERGE_FILES` 50. `GET /files/:fileId` maps locations to camel case with `isCover`. The client breaks at runtime on `group` until T02-11.
+- T02-08 done (Sonnet). No primary resolution left. `DbSelectionEntry.locationId`; `getLocationById`; `FileEntry.variantCount` from the summaries. Remaining `file_merges` uses: `deleteFile` (until T02-09), migrations, merge_operations.
+- T02-09 done (Sonnet). Migration `0009_drop_legacy`; `merge_operations.ts` and `fingerprint_operations.ts` deleted; `createFile(db, libraryId)`, `seedOrphanFile(db, libraryId)`.
 
 ## Notes and deviations
 
-- Risk until T02-09 drops `file_merges`: `file_merges.primary_file_id` has no cascade, so a save over that empties a primary that still has members fails with a foreign key error. Old group data is gone after the migration, so only groups made after it can hit this.
+- (Fixed in T02-05) Risk until T02-09 drops `file_merges`: `file_merges.primary_file_id` has no cascade, so a save over that empties a primary that still has members fails with a foreign key error. Old group data is gone after the migration, so only groups made after it can hit this.
+- Between Phase B and Phase D the client does not match the API (`group`, `memberCount`, `primaryFileId`). Unit tests mock the API, so `npm run ci` passes; the app breaks at runtime until T02-11 to T02-15.

@@ -182,7 +182,7 @@ export function parseSelection(
 }
 
 type PendingStat = { path: string; stat: ScanStats };
-export type QueuedFile = { fileId: number; path: string };
+export type QueuedFile = { fileId: number; path: string; locationId: number };
 
 /** The normalized directories without the ones inside another directory of the list. */
 export function selectionRoots(directories: readonly string[]): string[] {
@@ -214,7 +214,7 @@ export function selectedFileLocations(
       counters.missing++;
       continue;
     }
-    queue.push({ fileId, path: location.path });
+    queue.push({ fileId, path: location.path, locationId: location.location_id });
   }
   return queue;
 }

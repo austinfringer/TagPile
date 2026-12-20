@@ -49,7 +49,7 @@ type LocationRow = {
   created_at: number | null;
   modified_at: number | null;
 };
-type FileRow = { file_id: number; library_id: number; file_hash: string; size: number };
+type FileRow = { file_id: number; library_id: number; content_hash: string; size: number };
 
 const locations = (db: Db, libraryId?: number) =>
   libraryId === undefined
@@ -59,7 +59,15 @@ const locations = (db: Db, libraryId?: number) =>
           'SELECT * FROM locations WHERE library_id = ? ORDER BY path',
         )
         .all(libraryId);
-const files = (db: Db) => db.prepare<[], FileRow>('SELECT * FROM files ORDER BY file_id').all();
+const files = (db: Db) =>
+  db
+    .prepare<[], FileRow>(
+      `SELECT f.file_id, f.library_id,
+         (SELECT content_hash FROM locations WHERE file_id = f.file_id ORDER BY location_id LIMIT 1) AS content_hash,
+         (SELECT size FROM locations WHERE file_id = f.file_id ORDER BY location_id LIMIT 1) AS size
+       FROM files f ORDER BY f.file_id`,
+    )
+    .all();
 
 function createTag(db: Db, libraryId: number, name: string): number {
   const now = new Date().toISOString();
@@ -206,7 +214,7 @@ describe('LibraryScanJob', () => {
     ]);
     expect(
       files(db)
-        .map((f) => [f.file_hash, f.size])
+        .map((f) => [f.content_hash, f.size])
         .sort(),
     ).toEqual(
       [
@@ -255,7 +263,7 @@ describe('LibraryScanJob', () => {
     });
     const { status } = runScan(module, db, { libraryId });
     expect(locations(db).map((l) => l.path)).toEqual(['a.jpg']);
-    expect(files(db).map((f) => f.file_hash)).toEqual([sha256('aaa')]);
+    expect(files(db).map((f) => f.content_hash)).toEqual([sha256('aaa')]);
     expect(status).toMatchObject({ state: 'complete', entriesSkipped: 2, filesScanned: 1 });
   });
 
@@ -266,7 +274,7 @@ describe('LibraryScanJob', () => {
     const { status, steps } = runScan(module, db, { libraryId });
     expect(
       files(db)
-        .map((f) => [f.file_hash, f.size])
+        .map((f) => [f.content_hash, f.size])
         .sort(),
     ).toEqual(
       [

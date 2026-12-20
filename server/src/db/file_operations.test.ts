@@ -14,7 +14,6 @@ import {
   deleteFileIfEmpty,
   updateLocationMissing,
 } from './file_operations.ts';
-import { mergeFiles } from './merge_operations.ts';
 
 describe('file_operations', () => {
   let db: Db;
@@ -27,9 +26,7 @@ describe('file_operations', () => {
   });
   afterEach(() => db.close());
 
-  let nextHash = 0;
-  const makeFile = (size = 1, lib: number = libraryId) =>
-    seedOrphanFile(db, lib, `hash${nextHash++}`, size);
+  const makeFile = (lib: number = libraryId) => seedOrphanFile(db, lib);
   const locate = (fileId: number, path: string, lib: number = libraryId, size = 1, hash?: string) =>
     seedLocation(db, fileId, {
       libraryId: lib,
@@ -48,7 +45,7 @@ describe('file_operations', () => {
     });
 
     it('does not find a file that has no location', () => {
-      seedOrphanFile(db, libraryId, 'lonely');
+      seedOrphanFile(db, libraryId);
       expect(findFileByContent(db, libraryId, 'lonely')).toBeNull();
     });
   });
@@ -181,9 +178,9 @@ describe('file_operations', () => {
       locate(here, 'a.png');
       const missing = makeFile();
       updateLocationMissing(db, locate(missing, 'b.png'));
-      const elsewhere = makeFile(1, otherLib);
+      const elsewhere = makeFile(otherLib);
       locate(elsewhere, 'c.png', otherLib);
-      const nowhere = makeFile(1, otherLib);
+      const nowhere = makeFile(otherLib);
 
       expect(filesInLibrary(db, [here, missing, elsewhere, nowhere, 9999], libraryId)).toEqual(
         new Set([here, missing]),
@@ -264,14 +261,14 @@ describe('file_operations', () => {
 
   describe('getFileSummaries', () => {
     it('summarizes files in the given order and skips files outside the library', () => {
-      const big = makeFile(2048);
+      const big = makeFile();
       locate(big, 'photos/b.png', libraryId, 2048);
       updateLocationMissing(db, locate(big, 'photos/a.jpg', libraryId, 2048));
-      const gone = makeFile(10);
+      const gone = makeFile();
       updateLocationMissing(db, locate(gone, 'old/z.mp4', libraryId, 10, 'same'));
       const shownGone = locate(gone, 'old/y.mp4', libraryId, 10, 'same');
       updateLocationMissing(db, shownGone);
-      const foreign = makeFile(1, otherLib);
+      const foreign = makeFile(otherLib);
       locate(foreign, 'f.png', otherLib);
 
       const summaries = getFileSummaries(db, [gone, foreign, big], libraryId);
@@ -287,7 +284,6 @@ describe('file_operations', () => {
           locationCount: 2,
           variantCount: 1,
           coverLocationId: shownGone,
-          memberCount: 0,
         },
         {
           fileId: big,
@@ -300,7 +296,6 @@ describe('file_operations', () => {
           locationCount: 2,
           variantCount: 2,
           coverLocationId: summaries[1]!.coverLocationId,
-          memberCount: 0,
         },
       ]);
       expect(getLocationsInLibrary(db, [big], libraryId).get(big)![1]!.location_id).toBe(
@@ -320,24 +315,6 @@ describe('file_operations', () => {
         coverLocationId: cover,
         variantCount: 2,
       });
-    });
-
-    it('counts the members of a primary', () => {
-      const a = makeFile();
-      const b = makeFile();
-      const c = makeFile();
-      for (const [id, path] of [
-        [a, 'a.png'],
-        [b, 'b.png'],
-        [c, 'c.png'],
-      ] as const) {
-        locate(id, path);
-      }
-      expect(getFileSummaries(db, [a, b], libraryId).map((s) => s.memberCount)).toEqual([0, 0]);
-      mergeFiles(db, libraryId, [a, b, c], { primaryFileId: a });
-      expect(getFileSummaries(db, [a, b, c], libraryId).map((s) => s.memberCount)).toEqual([
-        2, 0, 0,
-      ]);
     });
   });
 

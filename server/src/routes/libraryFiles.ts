@@ -7,6 +7,7 @@ import {
   filesInLibrary,
   getFileSummaries,
   getLocationsInLibrary,
+  getShownLocations,
   type FileSummary,
   type LocationRecord,
 } from '../db/file_operations.ts';
@@ -14,16 +15,9 @@ import { getExemplarStates, type ExemplarPolarity } from '../db/exemplar_operati
 import { autocomplete, search } from '../db/search_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import type { AnchorInput, FileInstance, FileValue } from '../db/tagging_operations.ts';
-import { getGroup, resolvePrimary } from '../db/merge_operations.ts';
+import { setCover } from '../db/group_operations.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
-import {
-  isPositiveInt,
-  parseId,
-  primaryIds,
-  parseQueryInt,
-  parseQueryString,
-  sendError,
-} from './util.ts';
+import { isPositiveInt, parseId, parseQueryInt, parseQueryString, sendError } from './util.ts';
 
 export const MAX_PAGE = 500;
 export const MAX_BATCH_FILES = 500;
@@ -313,8 +307,7 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     if (outsider !== undefined) {
       return res.status(404).json({ error: 'File not found', fileId: outsider });
     }
-    //Members write to their primary, one time for each group.
-    const fileIds = primaryIds(db, libraryId, sentIds);
+    const fileIds = [...new Set(sentIds)];
 
     //Runs the ops in order; each op runs for every file before the next op starts. Any
     //error rolls back the whole batch, and `failed` names the op and file that threw.
@@ -354,24 +347,47 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     const fileId = resolveFile(req.params.fileId, res);
     if (fileId === null) return;
     const libraryId = libraryIdOf(res);
-    //A member shows the tags of the primary of its group.
-    const tagFileId = resolvePrimary(db, libraryId, fileId);
-    const instances = tagOps.getFileInstances(db, [tagFileId], libraryId).get(tagFileId) ?? [];
+    const instances = tagOps.getFileInstances(db, [fileId], libraryId).get(fileId) ?? [];
+    const coverId = getShownLocations(db, [fileId]).get(fileId)?.location_id;
     res.status(200).json({
       file: getFileSummaries(db, [fileId], libraryId)[0],
-      //Location rows keep the database shape, so each has `content_hash` and `size`.
-      locations: getLocationsInLibrary(db, [fileId], libraryId).get(fileId) ?? [],
-      instances: withExemplarState(db, new Map([[tagFileId, instances]]), libraryId).get(tagFileId),
+      locations: (getLocationsInLibrary(db, [fileId], libraryId).get(fileId) ?? []).map((l) => ({
+        locationId: l.location_id,
+        path: l.path,
+        missing: l.missing === 1,
+        extension: l.extension,
+        type: l.type,
+        createdAt: l.created_at,
+        modifiedAt: l.modified_at,
+        contentHash: l.content_hash,
+        size: l.size,
+        width: l.width,
+        height: l.height,
+        isCover: l.location_id === coverId,
+      })),
+      instances: withExemplarState(db, new Map([[fileId, instances]]), libraryId).get(fileId),
       tags: tagOps.getFileInstanceTags(db, [instances], libraryId),
-      group: getGroup(db, libraryId, fileId),
     });
   });
 
+  router.put('/files/:fileId/cover', canTag, (req, res) => {
+    const fileId = resolveFile(req.params.fileId, res);
+    if (fileId === null) return;
+    const { locationId } = (req.body ?? {}) as { locationId?: unknown };
+    if (!isPositiveInt(locationId)) {
+      return res.status(400).json({ error: 'locationId must be a positive integer' });
+    }
+    try {
+      setCover(db, libraryIdOf(res), fileId, locationId);
+    } catch (err) {
+      return sendError(res, err);
+    }
+    res.status(204).send();
+  });
+
   router.put('/files/:fileId/tags/:tagId', canTag, (req, res) => {
-    const sentId = resolveFile(req.params.fileId, res);
-    if (sentId === null) return;
-    //A member writes to the primary of its group.
-    const fileId = resolvePrimary(db, libraryIdOf(res), sentId);
+    const fileId = resolveFile(req.params.fileId, res);
+    if (fileId === null) return;
     const tagId = resolveTag(req.params.tagId, res);
     if (tagId === null) return;
     try {
@@ -383,10 +399,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
   });
 
   router.delete('/files/:fileId/tags/:tagId', canTag, (req, res) => {
-    const sentId = resolveFile(req.params.fileId, res);
-    if (sentId === null) return;
-    //A member writes to the primary of its group.
-    const fileId = resolvePrimary(db, libraryIdOf(res), sentId);
+    const fileId = resolveFile(req.params.fileId, res);
+    if (fileId === null) return;
     const tagId = resolveTag(req.params.tagId, res);
     if (tagId === null) return;
     try {
@@ -398,10 +412,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
   });
 
   router.post('/files/:fileId/tags/:tagId/values', canTag, (req, res) => {
-    const sentId = resolveFile(req.params.fileId, res);
-    if (sentId === null) return;
-    //A member writes to the primary of its group.
-    const fileId = resolvePrimary(db, libraryIdOf(res), sentId);
+    const fileId = resolveFile(req.params.fileId, res);
+    if (fileId === null) return;
     const tagId = resolveTag(req.params.tagId, res);
     if (tagId === null) return;
     const value = parseFileValue(req.body);
@@ -426,10 +438,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
   });
 
   router.patch('/files/:fileId/values/:valueId', canTag, (req, res) => {
-    const sentId = resolveFile(req.params.fileId, res);
-    if (sentId === null) return;
-    //A member writes to the primary of its group.
-    const fileId = resolvePrimary(db, libraryIdOf(res), sentId);
+    const fileId = resolveFile(req.params.fileId, res);
+    if (fileId === null) return;
     const valueId = parseId(req.params.valueId);
     if (valueId === null) return res.status(404).json({ error: 'Value not found' });
     const value = parseFileValue(req.body);
@@ -452,10 +462,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
   });
 
   router.delete('/files/:fileId/values/:valueId', canTag, (req, res) => {
-    const sentId = resolveFile(req.params.fileId, res);
-    if (sentId === null) return;
-    //A member writes to the primary of its group.
-    const fileId = resolvePrimary(db, libraryIdOf(res), sentId);
+    const fileId = resolveFile(req.params.fileId, res);
+    if (fileId === null) return;
     const valueId = parseId(req.params.valueId);
     if (valueId === null) return res.status(404).json({ error: 'Value not found' });
     try {

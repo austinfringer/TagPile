@@ -1,7 +1,6 @@
 import type { Db } from './index.ts';
 import { inClause } from './library_operations.ts';
 import { resolveTagColors } from './tag_colors.ts';
-import { libraryHasMerges, resolvePrimaries } from './merge_operations.ts';
 
 /** Thrown when a query string does not parse (see docs/tags.md for the query language). */
 export class SearchSyntaxError extends Error {
@@ -397,7 +396,7 @@ export function parseQuery(query: string): ParsedQuery {
 
 export type SqlValue = string | number;
 export type Compiled = { sql: string; params: SqlValue[] };
-type Ctx = { db: Db; libraryId: number; merged?: boolean };
+type Ctx = { db: Db; libraryId: number };
 
 function aliasTagIds(ctx: Ctx, name: string): number[] {
   return (
@@ -595,15 +594,6 @@ function metadataCompare(
 }
 
 function locationCondition(ctx: Ctx, condSql: string, condParams: SqlValue[]): Compiled {
-  if (ctx.merged) {
-    //A group matches when any of its files matches. Uncorrelated, so it runs one time.
-    return {
-      sql: `files.file_id IN (SELECT COALESCE(m.primary_file_id, l.file_id) FROM locations l
-          LEFT JOIN file_merges m ON m.library_id = l.library_id AND m.file_id = l.file_id
-          WHERE l.library_id = ? AND ${condSql})`,
-      params: [ctx.libraryId, ...condParams],
-    };
-  }
   return {
     sql: `EXISTS (SELECT 1 FROM locations l
           WHERE l.file_id = files.file_id AND l.library_id = ? AND ${condSql})`,
@@ -679,8 +669,6 @@ export type CompiledSearch = {
   orderParams: SqlValue[];
   /** The `sort:` commands, in order. The folder view also sorts directories by them. */
   sorts: SortCommand[];
-  /** True when the library has merged groups. The folder view then tests the primary. */
-  merged: boolean;
 };
 
 /** Compiles `query` to SQL parts over the `files` row. The caller adds the library visibility
@@ -693,8 +681,7 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
     );
   }
 
-  const merged = libraryHasMerges(db, libraryId);
-  const ctx: Ctx = { db, libraryId, merged };
+  const ctx: Ctx = { db, libraryId };
   const where = parsed.expr === null ? null : compileExpr(ctx, parsed.expr);
 
   const orderBy: string[] = [];
@@ -707,13 +694,12 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
       );
       continue;
     }
-    //The key reads the locations of `files.file_id` only: for a group, that is the primary.
     const key = `(SELECT MIN(sl.${sort.field}) FROM locations sl
       WHERE sl.file_id = files.file_id AND sl.library_id = ?)`;
     orderBy.push(`${key} IS NULL, ${key} ${dir}`); //locations without a recorded time sort last
     orderParams.push(libraryId, libraryId);
   }
-  return { where, orderBy, orderParams, sorts: parsed.sorts, merged };
+  return { where, orderBy, orderParams, sorts: parsed.sorts };
 }
 
 /** Runs `query` (the docs/tags.md search language) and returns the ids of the files that match
@@ -728,11 +714,6 @@ export function search(
   const compiled = compileSearch(db, query, libraryId);
   const whereParts = ['files.library_id = ?'];
   const params: SqlValue[] = [libraryId];
-  if (compiled.merged) {
-    //A member shows only through its primary.
-    whereParts.push('files.file_id NOT IN (SELECT file_id FROM file_merges WHERE library_id = ?)');
-    params.push(libraryId);
-  }
   if (compiled.where !== null) {
     whereParts.push(compiled.where.sql);
     params.push(...compiled.where.params);
@@ -744,7 +725,7 @@ export function search(
   const where = whereParts.join(' AND ');
   //With no set terms, every file of the library matches. The (library_id) index counts them.
   const countSql =
-    compiled.where === null && !compiled.merged
+    compiled.where === null
       ? 'SELECT COUNT(*) AS total FROM files WHERE library_id = ?'
       : `SELECT COUNT(*) AS total FROM files WHERE ${where}`;
   const total = count ? (db.prepare(countSql).get(...params) as { total: number }).total : null;
@@ -771,7 +752,6 @@ export type TagCounts = Record<number, number>;
 export function tagCountsForQuery(db: Db, query: string, libraryId: number): TagCounts {
   const compiled = compileSearch(db, query, libraryId);
   //The subquery compiles to an uncorrelated IN list: it runs one time, not once per row.
-  //Members hold no tags, so they cannot change a count. With merges the query still skips them.
   const files =
     compiled.where === null
       ? { sql: 'SELECT file_id FROM files WHERE library_id = ?', params: [libraryId] }
@@ -805,10 +785,7 @@ export function tagCountsForFiles(
        WHERE r.file_id IN (SELECT value FROM json_each(?))
        GROUP BY r.tag_id`,
     )
-    .all(
-      libraryId,
-      JSON.stringify([...new Set(resolvePrimaries(db, libraryId, fileIds).values())]),
-    ) as { tagId: number; count: number }[];
+    .all(libraryId, JSON.stringify([...new Set(fileIds)])) as { tagId: number; count: number }[];
   return Object.fromEntries(rows.map((row) => [row.tagId, row.count]));
 }
 

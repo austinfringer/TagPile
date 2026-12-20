@@ -9,7 +9,6 @@
 
 import Path from 'node:path';
 import { getFileSummaries, type FileSummary } from './file_operations.ts';
-import { libraryHasMerges, resolvePrimaries } from './merge_operations.ts';
 import { baseName, childRange, toApiPath } from './folder_paths.ts';
 import type { Db } from './index.ts';
 import {
@@ -50,8 +49,8 @@ export type FileEntry = {
   missing: boolean;
   /** The file summary, with `path`, `name` and `missing` of this location. */
   file: FileSummary;
-  /** The primary of the file of this location, or null when the file is not a member. */
-  primaryFileId: number | null;
+  /** The number of distinct content hashes of the file of this location. */
+  variantCount: number;
 };
 
 export type FolderEntry = DirectoryEntry | FileEntry;
@@ -123,17 +122,8 @@ function scopeOf(
   }
   const plainFrom = `locations l WHERE ${parts.join(' AND ')}`;
   const plainParams = [...params];
-  let fileJoin = 'JOIN files ON files.file_id = l.file_id';
-  if (compiled.where !== null && compiled.merged) {
-    //In a library with merges, a member location passes when its primary matches (members
-    //hold no tags). `files` stays the file at the location, so sizes and sort keys are its own.
-    //The subquery on `files` is uncorrelated, so it runs one time.
-    fileJoin += ` LEFT JOIN file_merges m ON m.library_id = l.library_id AND m.file_id = l.file_id`;
-    parts.push(
-      `COALESCE(m.primary_file_id, l.file_id) IN (SELECT files.file_id FROM files WHERE ${compiled.where.sql})`,
-    );
-    params.push(...compiled.where.params);
-  } else if (compiled.where !== null) {
+  const fileJoin = 'JOIN files ON files.file_id = l.file_id';
+  if (compiled.where !== null) {
     parts.push(compiled.where.sql);
     params.push(...compiled.where.params);
   }
@@ -447,13 +437,6 @@ export function listFolder(
         libraryId,
       ).map((s) => [s.fileId, s]),
     );
-    const primaries = libraryHasMerges(db, libraryId)
-      ? resolvePrimaries(
-          db,
-          libraryId,
-          rows.map((r) => r.file_id),
-        )
-      : new Map<number, number>();
     for (const row of rows) {
       const summary = summaries.get(row.file_id);
       if (!summary) continue;
@@ -467,17 +450,12 @@ export function listFolder(
         name,
         missing,
         file: { ...summary, path, name, missing },
-        primaryFileId: primaryOf(primaries, row.file_id),
+        variantCount: summary.variantCount,
       });
     }
   }
 
   return { total: names.length + directFiles, entries };
-}
-
-function primaryOf(primaries: Map<number, number>, fileId: number): number | null {
-  const primary = primaries.get(fileId);
-  return primary === undefined || primary === fileId ? null : primary;
 }
 
 /** True for the root, and for a stored directory with at least one location below it. */

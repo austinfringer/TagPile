@@ -3,7 +3,6 @@ import type { JWTVerifyResult } from 'jose';
 import { getUserById } from '../db/auth_operations.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../db/errors.ts';
 import type { Db } from '../db/index.ts';
-import { resolvePrimaries } from '../db/merge_operations.ts';
 import { SearchSyntaxError } from '../db/search_operations.ts';
 
 export const userIdOf = (req: Request): string => {
@@ -48,7 +47,7 @@ export const isUniqueViolation = (error: unknown) =>
   error instanceof Error && /UNIQUE constraint failed/.test(error.message);
 
 /** Maps a db-layer error to its HTTP status and replies. Anything unknown is rethrown so the
- *  app's error handler answers 500. `extra` is merged into the JSON body. */
+ *  app's error handler answers 500. `extra` goes into the JSON body. */
 export function sendError(res: Response, err: unknown, extra: object = {}): void {
   const status =
     err instanceof NotFoundError
@@ -60,10 +59,4 @@ export function sendError(res: Response, err: unknown, extra: object = {}): void
           : null;
   if (status === null) throw err;
   res.status(status).json({ error: (err as Error).message, ...extra });
-}
-
-/** The primary of each id, in input order, without duplicates. */
-export function primaryIds(db: Db, libraryId: number, fileIds: readonly number[]): number[] {
-  const map = resolvePrimaries(db, libraryId, fileIds);
-  return [...new Set(fileIds.map((id) => map.get(id) ?? id))];
 }

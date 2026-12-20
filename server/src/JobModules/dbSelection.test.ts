@@ -27,16 +27,22 @@ describe('DbSelectionWalker', () => {
     ids[path] = id;
     return id;
   };
-  const run = (selection: JobSelection, pageSize?: number) => {
-    const walker = new DbSelectionWalker({ db, libraryId: lib, selection, pageSize });
-    const entries: { path: string; fileId: number; locationFileId: number }[] = [];
+  const run = (selection: JobSelection, pageSize?: number, eachLocation?: boolean) => {
+    const walker = new DbSelectionWalker({
+      db,
+      libraryId: lib,
+      selection,
+      pageSize,
+      eachLocation,
+    });
+    const entries: { path: string; fileId: number; locationId: number }[] = [];
     for (;;) {
       const { entry, done } = walker.step();
       if (entry)
         entries.push({
           path: entry.path,
           fileId: entry.fileId,
-          locationFileId: entry.locationFileId,
+          locationId: entry.locationId,
         });
       if (done) return { entries, counters: walker.counters, walker };
     }
@@ -98,70 +104,42 @@ describe('DbSelectionWalker', () => {
     expect(counters.missing).toBe(1);
   });
 
-  /** Puts `member` in the primary's group by hand. The group is stored in `file_merges`. */
-  const group = (primary: number, member: number) => {
-    db.prepare(
-      `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
-       VALUES (?, ?, ?, ?, NULL, ?)`,
-    ).run(lib, member, primary, 0, new Date().toISOString());
-  };
+  /** A second location with other bytes, on the same file. */
+  const addVariant = (fileId: number, path: string) =>
+    seedLocation(db, fileId, {
+      libraryId: lib,
+      path: Path.join(...path.split('/')),
+      hash: `v-${path}`,
+      metadata: null,
+    });
 
-  it('gives a group one entry through its primary when the directory has both', () => {
-    const primary = add('a/primary.png', false, 'p');
-    const member = add('a/zmember.png', false, 'm');
-    group(primary, member);
+  it('gives a file with two locations one time, at its first location', () => {
+    const file = add('a/one.png');
+    const second = addVariant(file, 'a/two.png');
     const { entries } = run(sel({ directories: ['a'] }));
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toEqual({
-      path: Path.join('a', 'primary.png'),
-      fileId: primary,
-      locationFileId: primary,
-    });
+    expect(entries[0]).toMatchObject({ path: Path.join('a', 'one.png'), fileId: file });
+    expect(entries[0]!.locationId).not.toBe(second);
   });
 
-  it('gives a member-only directory the primary as fileId and the member as locationFileId', () => {
-    const primary = add('a/primary.png', false, 'p');
-    const member = add('b/member.png', false, 'm');
-    group(primary, member);
-    const { entries } = run(sel({ directories: ['b'] }));
-    expect(entries).toEqual([
-      { path: Path.join('b', 'member.png'), fileId: primary, locationFileId: member },
+  it('gives each present location with eachLocation', () => {
+    const file = add('a/one.png');
+    const second = addVariant(file, 'b/two.png');
+    const { entries } = run(sel({ directories: ['a', 'b'] }), undefined, true);
+    expect(entries.map((e) => [e.path, e.fileId, e.locationId])).toEqual([
+      [Path.join('a', 'one.png'), file, expect.any(Number)],
+      [Path.join('b', 'two.png'), file, second],
     ]);
   });
 
-  it('resolves selected file IDs to the primary and dedupes them against directories', () => {
-    const primary = add('a/primary.png', false, 'p');
-    const member = add('b/member.png', false, 'm');
-    group(primary, member);
-    const { entries } = run(sel({ directories: ['a'], fileIds: [member] }));
-    expect(entries).toEqual([
-      { path: Path.join('a', 'primary.png'), fileId: primary, locationFileId: primary },
-    ]);
-    const onlyMember = run(sel({ fileIds: [member] }));
-    expect(onlyMember.entries).toEqual([
-      { path: Path.join('b', 'member.png'), fileId: primary, locationFileId: member },
-    ]);
-  });
-
-  it('gives the member as fileId when resolvePrimaries is false', () => {
-    const primary = add('a/primary.png', false, 'p');
-    const member = add('a/member.png', false, 'm');
-    group(primary, member);
-    const walker = new DbSelectionWalker({
-      db,
-      libraryId: lib,
-      selection: sel({ directories: ['a'] }),
-      resolvePrimaries: false,
-    });
-    const found: { fileId: number; locationFileId: number }[] = [];
-    for (;;) {
-      const { entry, done } = walker.step();
-      if (entry) found.push({ fileId: entry.fileId, locationFileId: entry.locationFileId });
-      if (done) break;
-    }
-    expect(found).toHaveLength(2);
-    for (const f of found) expect(f.fileId).toBe(f.locationFileId);
-    expect(found.map((f) => f.fileId).sort()).toEqual([primary, member].sort());
+  it('dedupes selected file IDs against directories', () => {
+    const file = add('a/one.png');
+    addVariant(file, 'b/two.png');
+    const { entries } = run(sel({ directories: ['a'], fileIds: [file, file] }));
+    expect(entries).toHaveLength(1);
+    const onlyIds = run(sel({ fileIds: [file] }));
+    expect(onlyIds.entries).toMatchObject([{ fileId: file, path: Path.join('a', 'one.png') }]);
+    expect(onlyIds.entries[0]!.locationId).toBeGreaterThan(0);
   });
 
   it('counts explicit files that are missing or outside the library', () => {

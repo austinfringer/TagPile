@@ -121,14 +121,12 @@ export function seedLocation(db: Db, fileId: number, seed: SeedFile): number {
 /** Creates a file and its first location. Returns the file id. */
 export function seedFile(db: Db, seed: SeedFile): number {
   const hash = seed.hash ?? `hash-${seed.libraryId}-${seed.path}`;
-  const fileId =
-    findFileByContent(db, seed.libraryId, hash) ??
-    createFile(db, seed.libraryId, hash, seed.size ?? 1);
+  const fileId = findFileByContent(db, seed.libraryId, hash) ?? createFile(db, seed.libraryId);
   seedLocation(db, fileId, seed);
   return fileId;
 }
 
 /** Creates a file with no location (an orphan). Returns the file id. */
-export function seedOrphanFile(db: Db, libraryId: number, hash: string, size = 1): number {
-  return createFile(db, libraryId, hash, size);
+export function seedOrphanFile(db: Db, libraryId: number): number {
+  return createFile(db, libraryId);
 }

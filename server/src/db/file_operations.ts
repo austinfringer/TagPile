@@ -1,6 +1,5 @@
 import type { Db } from './index.ts';
 import { inClause, visibleFilesClause } from './library_operations.ts';
-import { getMemberCounts, libraryHasMerges } from './merge_operations.ts';
 import { ValidationError } from './errors.ts';
 import { resolveTagColors } from './tag_colors.ts';
 
@@ -28,10 +27,6 @@ export type fileRecord = {
   file_id: number;
   library_id: number;
   cover_location_id: number | null;
-  /** Legacy: the hash of the first content. Locations hold the real hash (removed in 0009). */
-  file_hash: string;
-  /** Legacy: see `file_hash`. */
-  size: number;
 };
 
 export type VisibleLocation = LocationRecord & { library_name: string };
@@ -56,14 +51,26 @@ export function getFileById(db: Db, fileId: number): fileRecord | null {
   return (result ?? null) as fileRecord | null;
 }
 
+/** The location with this id in the library, or null. */
+export function getLocationById(
+  db: Db,
+  locationId: number,
+  libraryId: number,
+): LocationRecord | null {
+  const row = db
+    .prepare('SELECT * FROM locations WHERE location_id = ? AND library_id = ?')
+    .get(locationId, libraryId);
+  return (row ?? null) as LocationRecord | null;
+}
+
 export function updateLocationLastSeen(db: Db, locationId: number): void {
   const statement = db.prepare('UPDATE locations SET last_seen = ? WHERE location_id = ?');
   statement.run(Date.now(), locationId);
 }
 
-export function createFile(db: Db, libraryId: number, fileHash: string, size: number): number {
-  const statement = db.prepare('INSERT INTO files (library_id, file_hash, size) VALUES (?, ?, ?)');
-  const result = statement.run(libraryId, fileHash, size);
+export function createFile(db: Db, libraryId: number): number {
+  const statement = db.prepare('INSERT INTO files (library_id) VALUES (?)');
+  const result = statement.run(libraryId);
   return result.lastInsertRowid as number;
 }
 
@@ -494,8 +501,6 @@ export type FileSummary = {
   variantCount: number;
   /** The id of the shown location. */
   coverLocationId: number;
-  /** Members merged into this file as primary of a group. 0 when it is not a primary. */
-  memberCount: number;
 };
 
 /** The location that shows each file (PLAN 3.4): the cover if it is not missing, else the first
@@ -531,9 +536,6 @@ export function getFileSummaries(
   const locations = getLocationsInLibrary(db, fileIds, libraryId);
   const shownLocations = getShownLocations(db, [...locations.keys()]);
 
-  const counts = libraryHasMerges(db, libraryId)
-    ? getMemberCounts(db, libraryId, [...locations.keys()])
-    : new Map<number, number>();
   const summaries: FileSummary[] = [];
   for (const fileId of fileIds) {
     const list = locations.get(fileId);
@@ -550,7 +552,6 @@ export function getFileSummaries(
       locationCount: list.length,
       variantCount: new Set(list.map((l) => l.content_hash)).size,
       coverLocationId: shown.location_id,
-      memberCount: counts.get(fileId) ?? 0,
     });
   }
   return summaries;

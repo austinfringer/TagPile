@@ -102,7 +102,7 @@ describe('runMigrations', () => {
   });
 });
 
-describe('migration 0008_file_groups', () => {
+describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
   let db: Db;
   afterEach(() => db?.close());
 
@@ -114,12 +114,8 @@ describe('migration 0008_file_groups', () => {
         )
         .run().lastInsertRowid,
     );
-    const insertFile = d.prepare(
-      'INSERT INTO files (library_id, file_hash, size) VALUES (?, ?, 100)',
-    );
-    const fileIds = ['a', 'b', 'c'].map((h) =>
-      Number(insertFile.run(libraryId, h).lastInsertRowid),
-    );
+    const insertFile = d.prepare('INSERT INTO files (library_id) VALUES (?)');
+    const fileIds = [1, 2, 3].map(() => Number(insertFile.run(libraryId).lastInsertRowid));
     return { libraryId, fileIds };
   }
 
@@ -135,41 +131,58 @@ describe('migration 0008_file_groups', () => {
     ).map((r) => r.name);
   }
 
-  it('creates the three tables and the two indexes on a new database', () => {
+  it('creates similar_candidates and drops the legacy tables on a new database', () => {
     db = openDatabase(':memory:');
     runMigrations(db);
     const tables = tableNames(db);
-    expect(tables).toEqual(
-      expect.arrayContaining(['image_fingerprints', 'file_merges', 'similar_candidates']),
-    );
-    const indexes = indexNames(db);
-    expect(indexes).toEqual(
-      expect.arrayContaining(['idx_file_merges_primary', 'idx_similar_candidates_b']),
-    );
+    expect(tables).toContain('similar_candidates');
+    expect(tables).not.toContain('image_fingerprints');
+    expect(tables).not.toContain('file_merges');
+    expect(indexNames(db)).toContain('idx_similar_candidates_b');
+    expect(indexNames(db)).not.toContain('idx_file_merges_primary');
   });
 
-  it('has the new columns, and file_hash is not unique, on a new database', () => {
+  it('has the final columns and indexes on a new database', () => {
     db = openDatabase(':memory:');
     runMigrations(db);
-    const columns = (table: string) =>
-      (db.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
-    expect(columns('files')).toEqual(
-      expect.arrayContaining(['library_id', 'cover_location_id', 'file_hash', 'size']),
-    );
-    expect(columns('locations')).toEqual(
-      expect.arrayContaining(['content_hash', 'size', 'phash_algo', 'phash_hi', 'phash_lo']),
-    );
-    expect(columns('locations')).toEqual(expect.arrayContaining(['width', 'height']));
-    expect(indexNames(db)).toEqual(
-      expect.arrayContaining(['idx_files_library', 'idx_locations_content']),
-    );
-    const { fileIds } = seedLibraryAndFiles(db);
-    db.prepare(`UPDATE files SET file_hash = 'a' WHERE file_id = ?`).run(fileIds[1]);
-    expect(
-      (db.prepare('SELECT COUNT(*) AS n FROM files WHERE file_hash = ?').get('a') as { n: number })
-        .n,
-    ).toBe(2);
+    expectFinalSchema(db);
   });
+
+  function expectFinalSchema(d: Db) {
+    const columns = (table: string) =>
+      (d.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
+    expect(columns('files')).toEqual(['file_id', 'library_id', 'cover_location_id']);
+    expect(columns('locations')).toEqual([
+      'location_id',
+      'file_id',
+      'library_id',
+      'path',
+      'content_hash',
+      'size',
+      'last_seen',
+      'missing',
+      'extension',
+      'type',
+      'created_at',
+      'modified_at',
+      'phash_algo',
+      'phash_hi',
+      'phash_lo',
+      'width',
+      'height',
+    ]);
+    expect(indexNames(d)).toEqual(
+      expect.arrayContaining([
+        'idx_files_library',
+        'idx_locations_file_id',
+        'idx_locations_folder',
+        'idx_locations_library_file',
+        'idx_locations_content',
+      ]),
+    );
+    expect(tableNames(d)).not.toContain('file_merges');
+    expect(tableNames(d)).not.toContain('image_fingerprints');
+  }
 
   function seedOldSchema(d: Db) {
     const run = (sql: string, ...args: unknown[]) => d.prepare(sql).run(...args);
@@ -223,15 +236,15 @@ describe('migration 0008_file_groups', () => {
     const all = (sql: string) => d.prepare(sql).all();
     expect(d.pragma('foreign_key_check')).toEqual([]);
     expect(d.pragma('foreign_keys', { simple: true })).toBe(1);
-    expect(all('SELECT file_id, library_id, file_hash, size FROM files ORDER BY file_id')).toEqual([
-      { file_id: 1, library_id: 1, file_hash: 'shared', size: 10 },
-      { file_id: 2, library_id: 1, file_hash: 'only-one', size: 20 },
-      { file_id: 3, library_id: 2, file_hash: 'only-two', size: 30 },
-      { file_id: 5, library_id: 2, file_hash: 'shared', size: 10 },
+    expect(all('SELECT file_id, library_id FROM files ORDER BY file_id')).toEqual([
+      { file_id: 1, library_id: 1 },
+      { file_id: 2, library_id: 1 },
+      { file_id: 3, library_id: 2 },
+      { file_id: 5, library_id: 2 },
     ]);
     expect(
       all(
-        'SELECT location_id, file_id, library_id, content_hash, size, previous_file_id FROM locations ORDER BY location_id',
+        'SELECT location_id, file_id, library_id, content_hash, size FROM locations ORDER BY location_id',
       ),
     ).toEqual([
       {
@@ -240,7 +253,6 @@ describe('migration 0008_file_groups', () => {
         library_id: 1,
         content_hash: 'shared',
         size: 10,
-        previous_file_id: null,
       },
       {
         location_id: 2,
@@ -248,7 +260,6 @@ describe('migration 0008_file_groups', () => {
         library_id: 2,
         content_hash: 'shared',
         size: 10,
-        previous_file_id: null,
       },
       {
         location_id: 3,
@@ -256,7 +267,6 @@ describe('migration 0008_file_groups', () => {
         library_id: 1,
         content_hash: 'only-one',
         size: 20,
-        previous_file_id: null,
       },
       {
         location_id: 4,
@@ -264,7 +274,6 @@ describe('migration 0008_file_groups', () => {
         library_id: 2,
         content_hash: 'only-two',
         size: 30,
-        previous_file_id: null,
       },
     ]);
     expect(
@@ -306,9 +315,24 @@ describe('migration 0008_file_groups', () => {
     expect(runMigrations(db)).toEqual(namesFrom('0008_file_groups'));
 
     expectUpgraded(db);
-    expect(tableNames(db)).toEqual(
-      expect.arrayContaining(['image_fingerprints', 'file_merges', 'similar_candidates']),
-    );
+    expectFinalSchema(db);
+    expect(tableNames(db)).toContain('similar_candidates');
+  });
+
+  it('keeps the data through 0008 and then 0009', () => {
+    db = openDatabase(':memory:');
+    runMigrations(db, migrations.slice(0, 7));
+    seedOldSchema(db);
+
+    expect(runMigrations(db, migrations.slice(0, 8))).toEqual(['0008_file_groups']);
+    expectUpgraded(db);
+    expect(tableNames(db)).toEqual(expect.arrayContaining(['image_fingerprints', 'file_merges']));
+    const legacy = (db.pragma('table_info(files)') as { name: string }[]).map((c) => c.name);
+    expect(legacy).toEqual(expect.arrayContaining(['file_hash', 'size']));
+
+    expect(runMigrations(db)).toEqual(['0009_drop_legacy']);
+    expectUpgraded(db);
+    expectFinalSchema(db);
   });
 
   it('migrates a database that has the old 0008_similar_images', () => {
@@ -343,24 +367,17 @@ describe('migration 0008_file_groups', () => {
       `INSERT INTO file_merges (library_id, file_id, primary_file_id, merged_at) VALUES (1, 2, 1, 'n')`,
     ).run();
 
-    expect(runMigrations(db)).toEqual(['0008_file_groups']);
+    expect(runMigrations(db)).toEqual(namesFrom('0008_file_groups'));
 
     expectUpgraded(db);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM file_merges').get()).toEqual({ n: 0 });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM image_fingerprints').get()).toEqual({ n: 0 });
+    expectFinalSchema(db);
   });
 
-  it('removes the fingerprint, member merge, and candidate rows when a file is deleted', () => {
+  it('removes the candidate rows when a file is deleted', () => {
     db = openDatabase(':memory:');
     runMigrations(db);
     const { libraryId, fileIds } = seedLibraryAndFiles(db);
     const [primary, member, other] = fileIds as [number, number, number];
-    db.prepare(
-      `INSERT INTO image_fingerprints (file_id, algo, phash_hi, phash_lo, width, height) VALUES (?, 1, 1, 2, 300, 200)`,
-    ).run(member);
-    db.prepare(
-      `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_at) VALUES (?, ?, ?, 3, 'now')`,
-    ).run(libraryId, member, primary);
     db.prepare(
       `INSERT INTO similar_candidates (library_id, file_a, file_b, distance, status, created_at) VALUES (?, ?, ?, 4, 'pending', 'now')`,
     ).run(libraryId, primary, member);
@@ -371,8 +388,6 @@ describe('migration 0008_file_groups', () => {
     db.prepare('DELETE FROM files WHERE file_id = ?').run(member);
 
     const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
-    expect(count('SELECT COUNT(*) AS n FROM image_fingerprints')).toBe(0);
-    expect(count('SELECT COUNT(*) AS n FROM file_merges')).toBe(0);
     expect(count('SELECT COUNT(*) AS n FROM similar_candidates')).toBe(0);
   });
 

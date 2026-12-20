@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
-import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
+import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/helpers.ts';
 
 describe('library selection routes', () => {
   const { app, db } = createTestApp();
@@ -180,47 +180,51 @@ describe('library selection routes', () => {
     });
   });
 
-  describe('merged groups', () => {
-    let primary: number;
-    let member: number;
+  describe('files with several locations', () => {
+    let multi: number;
+    let other: number;
 
     beforeAll(() => {
-      primary = seedFile(db, {
+      multi = seedFile(db, {
         libraryId: libA,
         path: Path.join('g', 'p.png'),
         hash: 'h-gp',
         metadata: null,
       });
-      member = seedFile(db, {
+      seedLocation(db, multi, {
         libraryId: libA,
         path: Path.join('g', 'm.png'),
         hash: 'h-gm',
         metadata: null,
       });
-      db.prepare(
-        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
-         VALUES (?, ?, ?, 2, NULL, ?)`,
-      ).run(libA, member, primary, new Date().toISOString());
+      other = seedFile(db, {
+        libraryId: libA,
+        path: Path.join('g', 'o.png'),
+        hash: 'h-go',
+        metadata: null,
+      });
     });
 
-    it('tags a primary and its member one time', async () => {
+    it('tags each file one time, not each location', async () => {
       const t = tagOps.createTag(db, { alias: 'grouped', libraryId: libA });
       const res = await post('/selection/batch', {
-        selection: { fileIds: [primary, member] },
+        selection: { directories: ['g'], fileIds: [multi] },
         ops: [{ op: 'tag', tagId: t }],
       });
-      expect(res.body).toEqual({ fileCount: 1 });
-      expect(hasTag(primary, t)).toBe(true);
-      expect(hasTag(member, t)).toBe(false);
-      expect(tagOps.getTag(db, t)!.file_count).toBe(1);
+      expect(res.body).toEqual({ fileCount: 2 });
+      expect(hasTag(multi, t)).toBe(true);
+      expect(hasTag(other, t)).toBe(true);
+      expect(tagOps.getTag(db, t)!.file_count).toBe(2);
     });
 
-    it('resolves to primary ids without duplicates', async () => {
+    it('resolves to file ids without duplicates', async () => {
       const res = await post('/selection/resolve', {
         selection: { directories: ['g'] },
         limit: 10,
       });
-      expect((res.body.files as { fileId: number }[]).map((f) => f.fileId)).toEqual([primary]);
+      expect(
+        (res.body.files as { fileId: number }[]).map((f) => f.fileId).sort((x, y) => x - y),
+      ).toEqual([multi, other].sort((x, y) => x - y));
     });
   });
 });

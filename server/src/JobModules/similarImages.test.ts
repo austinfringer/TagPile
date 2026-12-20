@@ -8,9 +8,10 @@ import type { Db } from '../db/index.ts';
 import type { JobCallbacks } from '../services/jobManager.ts';
 import { createTestDb, seedFile } from '../test/helpers.ts';
 import { createLibrary } from '../db/library_operations.ts';
-import { getFingerprint } from '../db/fingerprint_operations.ts';
 import { hammingDistance } from '../services/fingerprint/phash.ts';
-import { listPendingCandidates, rejectCandidate } from '../db/merge_operations.ts';
+import { listPendingCandidates, rejectCandidate } from '../db/group_operations.ts';
+import { findPhashByContent } from '../db/location_phash.ts';
+import { createTag, tagFile } from '../db/tagging_operations.ts';
 import { PreviewService } from '../services/previewService.ts';
 import { ImagePreviews } from '../services/previews/image.ts';
 import { LIBRARY_JOBS } from '../routes/jobPermissions.ts';
@@ -104,10 +105,13 @@ describe('SimilarImagesModule', () => {
     return result.job.status() as Record<string, unknown>;
   }
 
-  const merges = (libraryId: number) =>
-    db
-      .prepare('SELECT file_id, primary_file_id FROM file_merges WHERE library_id = ?')
-      .all(libraryId) as { file_id: number; primary_file_id: number }[];
+  const filesOf = (libraryId: number) =>
+    db.prepare('SELECT file_id FROM files WHERE library_id = ?').all(libraryId) as {
+      file_id: number;
+    }[];
+  const phashOf = (libraryId: number, hash: string) =>
+    findPhashByContent(db, libraryId, hash)!.hash;
+  const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
   beforeEach(async () => {
     db = createTestDb();
@@ -171,38 +175,57 @@ describe('SimilarImagesModule', () => {
     expect(LIBRARY_JOBS['similar-images']!({})).toEqual(['can_tag_files']);
   });
 
-  it('merges a PNG and its JPEG re-encode into one group', async () => {
+  it('merges a PNG and its JPEG re-encode into one file with both locations and the tags', async () => {
     const a = addFile(libA, rootA, 'a.png', png);
     const b = addFile(libA, rootA, 'b.jpg', jpeg);
+    const t1 = createTag(db, { alias: 'one', libraryId: libA });
+    const t2 = createTag(db, { alias: 'two', libraryId: libA });
+    tagFile(db, a, t1, libA);
+    tagFile(db, b, t2, libA);
     const status = await runDone(options(libA));
     expect(status).toMatchObject({ filesSeen: 2, fingerprinted: 2, merged: 1, candidatesAdded: 0 });
-    const rows = merges(libA);
-    expect(rows).toHaveLength(1);
-    expect(new Set([rows[0]!.file_id, rows[0]!.primary_file_id])).toEqual(new Set([a, b]));
+    const files = filesOf(libA);
+    expect(files).toHaveLength(1);
+    const survivor = files[0]!.file_id;
+    expect(
+      db.prepare('SELECT COUNT(*) AS n FROM locations WHERE file_id = ?').get(survivor),
+    ).toEqual({ n: 2 });
+    const tags = db
+      .prepare('SELECT tag_id FROM file_tag_relationships WHERE file_id = ?')
+      .all(survivor) as { tag_id: number }[];
+    expect(new Set(tags.map((row) => row.tag_id))).toEqual(new Set([t1, t2]));
+    expect([a, b]).toContain(survivor);
+  });
+
+  it('decodes byte-identical locations one time and stores the pHash on both', async () => {
+    addFile(libA, rootA, 'a.png', png);
+    addFile(libA, rootA, 'copy.png', png);
+    const spy = vi.spyOn(previews, 'fingerprintPixels');
+    const status = await runDone(options(libA));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(status).toMatchObject({ filesSeen: 2, fingerprinted: 1, merged: 0 });
+    const rows = db.prepare('SELECT phash_algo, phash_hi FROM locations').all() as {
+      phash_algo: number | null;
+      phash_hi: number | null;
+    }[];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.phash_algo).not.toBeNull();
+      expect(row.phash_hi).not.toBeNull();
+    }
   });
 
   it('proposes a heavily changed copy as a candidate and does not merge it', async () => {
-    const a = addFile(libA, rootA, 'a.png', png);
-    const b = addFile(libA, rootA, 'b.png', changed);
+    addFile(libA, rootA, 'a.png', png);
+    addFile(libA, rootA, 'b.png', changed);
     const status = await runDone(options(libA));
-    const distance = hammingDistance(getFingerprint(db, a)!.hash, getFingerprint(db, b)!.hash);
+    const distance = hammingDistance(phashOf(libA, sha(png)), phashOf(libA, sha(changed)));
     expect(distance).toBe(4);
-    expect(distance).toBeGreaterThan(2);
-    expect(distance).toBeLessThanOrEqual(6);
     expect(status).toMatchObject({ merged: 0, candidatesAdded: 1 });
-    expect(merges(libA)).toHaveLength(0);
+    expect(filesOf(libA)).toHaveLength(2);
     const pending = listPendingCandidates(db, libA, 10, 0);
     expect(pending.total).toBe(1);
     expect(pending.rows[0]!.distance).toBe(distance);
-    expect(
-      (
-        db
-          .prepare("SELECT COUNT(*) AS n FROM similar_candidates WHERE status = 'pending'")
-          .get() as {
-          n: number;
-        }
-      ).n,
-    ).toBe(1);
   });
 
   it('merges a changed copy when the distances allow it', async () => {
@@ -210,6 +233,7 @@ describe('SimilarImagesModule', () => {
     addFile(libA, rootA, 'b.png', changed);
     const status = await runDone(options(libA, { autoMergeDistance: 6, reviewDistance: 6 }));
     expect(status).toMatchObject({ merged: 1, candidatesAdded: 0 });
+    expect(filesOf(libA)).toHaveLength(1);
   });
 
   it('merges nothing with autoMerge false and proposes every match', async () => {
@@ -217,68 +241,48 @@ describe('SimilarImagesModule', () => {
     addFile(libA, rootA, 'b.jpg', jpeg);
     const status = await runDone(options(libA, { autoMerge: false }));
     expect(status).toMatchObject({ merged: 0, candidatesAdded: 1 });
-    expect(merges(libA)).toHaveLength(0);
-    expect(listPendingCandidates(db, libA, 10, 0).rows[0]!.distance).toBe(0);
+    expect(filesOf(libA)).toHaveLength(2);
+    expect(listPendingCandidates(db, libA, 10, 0).total).toBe(1);
   });
 
-  it('does nothing in a second run', async () => {
+  it('decodes nothing in a second run', async () => {
     addFile(libA, rootA, 'a.png', png);
     addFile(libA, rootA, 'b.jpg', jpeg);
     addFile(libA, rootA, 'c.png', changed);
     addFile(libA, rootA, 'd.png', other);
     await runDone(options(libA));
     const before = db.prepare('SELECT COUNT(*) AS n FROM similar_candidates').get();
+    const spy = vi.spyOn(previews, 'fingerprintPixels');
     const status = await runDone(options(libA));
-    expect(status).toMatchObject({
-      fingerprinted: 0,
-      alreadyFingerprinted: 4,
-      merged: 0,
-      candidatesAdded: 0,
-    });
+    expect(spy).not.toHaveBeenCalled();
+    expect(status).toMatchObject({ fingerprinted: 0, merged: 0, candidatesAdded: 0 });
+    expect(status.alreadyFingerprinted).toBeGreaterThan(0);
     expect(db.prepare('SELECT COUNT(*) AS n FROM similar_candidates').get()).toEqual(before);
   });
 
-  it('merges in library B without using a fingerprint of library A', async () => {
+  it('never matches locations of another library', async () => {
     addFile(libA, rootA, 'a.png', png);
-    const inB = addFile(libB, rootB, 'a.png', png);
     addFile(libB, rootB, 'b.jpg', jpeg);
-    const first = await runDone(options(libA));
-    expect(first).toMatchObject({ fingerprinted: 1, merged: 0 });
-    expect(merges(libB)).toHaveLength(0);
+    const status = await runDone(options(libA));
+    expect(status).toMatchObject({ fingerprinted: 1, merged: 0, candidatesAdded: 0 });
     const second = await runDone(options(libB));
-    //Library B has its own file for the same bytes, so the run hashes both of its files.
-    expect(second).toMatchObject({ alreadyFingerprinted: 0, fingerprinted: 2, merged: 1 });
-    expect(merges(libB)).toHaveLength(1);
-    expect(merges(libA)).toHaveLength(0);
-    expect([merges(libB)[0]!.file_id, merges(libB)[0]!.primary_file_id]).toContain(inB);
+    expect(second).toMatchObject({ fingerprinted: 1, merged: 0, candidatesAdded: 0 });
+    expect(filesOf(libA)).toHaveLength(1);
+    expect(filesOf(libB)).toHaveLength(1);
   });
 
   it('does not merge or propose a rejected pair again', async () => {
-    const a = addFile(libA, rootA, 'a.png', png);
-    const b = addFile(libA, rootA, 'b.jpg', jpeg);
-    const c = addFile(libA, rootA, 'c.png', changed);
-    await runDone(options(libA, { autoMergeDistance: 0 }));
-    //b is exact (distance 0): merged with a. c is proposed against the group's primary.
-    const rows = db
+    addFile(libA, rootA, 'a.png', png);
+    addFile(libA, rootA, 'b.png', changed);
+    await runDone(options(libA));
+    const row = db
       .prepare("SELECT file_a, file_b FROM similar_candidates WHERE status = 'pending'")
-      .all() as {
-      file_a: number;
-      file_b: number;
-    }[];
-    expect(rows).toHaveLength(1);
-    rejectCandidate(db, libA, rows[0]!.file_a, rows[0]!.file_b);
-    const status = await runDone(options(libA));
+      .get() as { file_a: number; file_b: number };
+    rejectCandidate(db, libA, row.file_a, row.file_b);
+    const status = await runDone(options(libA, { autoMergeDistance: 6, reviewDistance: 6 }));
     expect(status).toMatchObject({ merged: 0, candidatesAdded: 0 });
-    expect(
-      (
-        db
-          .prepare("SELECT COUNT(*) AS n FROM similar_candidates WHERE status = 'pending'")
-          .get() as {
-          n: number;
-        }
-      ).n,
-    ).toBe(0);
-    expect([a, b, c].length).toBe(3);
+    expect(filesOf(libA)).toHaveLength(2);
+    expect(listPendingCandidates(db, libA, 10, 0).total).toBe(0);
   });
 
   it('counts a non-image and an unreadable image', async () => {

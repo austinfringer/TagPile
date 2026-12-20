@@ -1,6 +1,12 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, loginTestUser, seedFile, seedOrphanFile } from '../test/helpers.ts';
+import {
+  createTestApp,
+  loginTestUser,
+  seedFile,
+  seedLocation,
+  seedOrphanFile,
+} from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 
@@ -503,33 +509,38 @@ describe('library tag routes', () => {
     });
   });
 
-  describe('exemplars of merged groups', () => {
-    it('puts the exemplar on the primary and orders by primary', async () => {
+  describe('exemplars of files with several locations', () => {
+    it('puts the exemplar on the sent file and orders the sent ids', async () => {
       const mk = (hash: string, path: string) => {
         return seedFile(db, { libraryId: libA, path, hash, size: 10, metadata: null });
       };
-      const primary = mk('exg1', 'exg/one.png');
-      const member = mk('exg2', 'exg/two.png');
-      db.prepare(
-        `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
-         VALUES (?, ?, ?, 2, NULL, ?)`,
-      ).run(libA, member, primary, new Date().toISOString());
+      const one = mk('exg1', 'exg/one.png');
+      seedLocation(db, one, {
+        libraryId: libA,
+        path: 'exg/one-copy.png',
+        hash: 'exg1b',
+        size: 10,
+        metadata: null,
+      });
+      const two = mk('exg2', 'exg/two.png');
       const t = tag();
       const url = (f: number) => `/tags/${t}/exemplars/${f}`;
-      const res = await send('put', url(member), { polarity: 'positive' }).expect(201);
-      expect(res.body.exemplar.fileId).toBe(primary);
+      const res = await send('put', url(one), { polarity: 'positive' }).expect(201);
+      expect(res.body.exemplar.fileId).toBe(one);
+      await send('put', url(two), { polarity: 'positive' }).expect(201);
       const list = async () =>
         ((await get(`/tags/${t}/exemplars`)).body.exemplars as { fileId: number }[]).map(
           (e) => e.fileId,
         );
-      expect(await list()).toEqual([primary]);
+      expect(await list()).toEqual([one, two]);
       await send('put', `/tags/${t}/exemplar-order`, {
         polarity: 'positive',
-        fileIds: [member, primary],
+        fileIds: [two, one, two],
       }).expect(204);
-      await send('delete', url(member)).expect(204);
-      expect(await list()).toEqual([]);
-      await send('put', `/tags/${t}/exemplars/${seedOrphanFile(db, libB, 'exg9')}`, {
+      expect(await list()).toEqual([two, one]);
+      await send('delete', url(one)).expect(204);
+      expect(await list()).toEqual([two]);
+      await send('put', `/tags/${t}/exemplars/${seedOrphanFile(db, libB)}`, {
         polarity: 'positive',
       }).expect(404);
     });

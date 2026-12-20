@@ -1183,8 +1183,8 @@ class LlmJob implements Job {
         return;
       }
       if (step.done) this.walkerDone = true;
-      //The image comes from the file at entry.path, which can be a member of a group.
-      //The tags go to entry.fileId, the primary of the group.
+      //The image comes from the file's shown location (`findContent` by file id).
+      //The tags go to entry.fileId.
       else if (step.entry) this.start(step.entry.path, step.entry.fileId);
     }
     this.advance();
