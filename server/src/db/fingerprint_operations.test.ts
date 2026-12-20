@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
-import { createTestDb } from '../test/helpers.ts';
-import * as fileOps from './file_operations.ts';
+import { createTestDb, seedFile } from '../test/helpers.ts';
 import * as libOps from './library_operations.ts';
 import {
   getFingerprint,
@@ -24,9 +23,7 @@ describe('fingerprint_operations', () => {
     libA = libOps.createLibrary(db, 'A', '/data/a');
     libB = libOps.createLibrary(db, 'B', '/data/b');
     const file = (hash: string, path: string, lib: number) => {
-      const id = fileOps.createFile(db, hash, 10);
-      fileOps.createLocation(db, path, lib, id);
-      return id;
+      return seedFile(db, { libraryId: lib, path, hash, size: 10, metadata: null });
     };
     f1 = file('h1', 'one.png', libA);
     f2 = file('h2', 'two.png', libA);
@@ -87,11 +84,13 @@ describe('fingerprint_operations', () => {
     expect(getLibraryFingerprints(db, libB)).toEqual([fp(f3, 3, 3)]);
   });
 
-  it('lists a file that is in two libraries under both', () => {
-    fileOps.createLocation(db, 'copy/one.png', libB, f1);
+  it('lists the file of each library under its own library', () => {
+    //The same bytes in library B are another file.
+    const copy = seedFile(db, { libraryId: libB, path: 'copy/one.png', metadata: null });
     upsertFingerprint(db, fp(f1, 7, 7));
+    upsertFingerprint(db, fp(copy, 7, 7));
     expect(getLibraryFingerprints(db, libA)).toEqual([fp(f1, 7, 7)]);
-    expect(getLibraryFingerprints(db, libB)).toEqual([fp(f1, 7, 7)]);
+    expect(getLibraryFingerprints(db, libB)).toEqual([fp(copy, 7, 7)]);
   });
 
   it('lists nothing for a library with no fingerprinted files', () => {

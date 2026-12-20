@@ -5,6 +5,10 @@
 export interface Migration {
   name: string;
   sql: string;
+  /** Runs the migration with foreign keys off, for a table rebuild (SQLite cannot drop a
+   *  parent table without the cascade). The runner checks `PRAGMA foreign_key_check` before
+   *  it commits. */
+  disableForeignKeys?: boolean;
 }
 
 export const migrations: Migration[] = [
@@ -388,8 +392,137 @@ export const migrations: Migration[] = [
     `,
   },
   {
-    name: '0008_similar_images',
+    name: '0008_file_groups',
+    disableForeignKeys: true,
     sql: `
+      -- A file belongs to one library. The content hash, size, and pHash move to the
+      -- location. files.file_hash (not unique), files.size, and locations.previous_file_id
+      -- stay as legacy columns until 0009. The old 0008 (similar images, never released)
+      -- made three tables; they are made again, empty.
+      DROP TABLE IF EXISTS image_fingerprints;
+      DROP TABLE IF EXISTS file_merges;
+      DROP TABLE IF EXISTS similar_candidates;
+
+      -- One new file for each (old file, library). The lowest library keeps the old id.
+      CREATE TEMP TABLE file_split AS
+        WITH pairs AS (SELECT DISTINCT file_id AS old_id, library_id FROM locations),
+        ranked AS (
+          SELECT old_id, library_id,
+                 ROW_NUMBER() OVER (PARTITION BY old_id ORDER BY library_id) AS rn
+          FROM pairs
+        ),
+        extra AS (
+          SELECT old_id, library_id, ROW_NUMBER() OVER (ORDER BY old_id, library_id) AS n
+          FROM ranked WHERE rn > 1
+        )
+        SELECT r.old_id AS old_id, r.library_id AS library_id,
+               CASE WHEN r.rn = 1 THEN r.old_id
+                    ELSE (SELECT COALESCE(MAX(file_id), 0) FROM files) + e.n END AS new_id
+        FROM ranked r
+        LEFT JOIN extra e ON e.old_id = r.old_id AND e.library_id = r.library_id;
+      CREATE INDEX temp.idx_file_split ON file_split (old_id, library_id);
+
+      CREATE TABLE files_new (
+        file_id INTEGER PRIMARY KEY,
+        library_id INTEGER NOT NULL REFERENCES libraries (library_id) ON DELETE CASCADE,
+        cover_location_id INTEGER REFERENCES locations (location_id) ON DELETE SET NULL,
+        file_hash TEXT NOT NULL,
+        size INTEGER NOT NULL
+      );
+      INSERT INTO files_new (file_id, library_id, file_hash, size)
+        SELECT s.new_id, s.library_id, f.file_hash, f.size
+        FROM file_split s JOIN files f ON f.file_id = s.old_id;
+
+      CREATE TABLE locations_new (
+        location_id INTEGER PRIMARY KEY,
+        file_id INTEGER NOT NULL,
+        library_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        missing BOOLEAN NOT NULL DEFAULT 0,
+        previous_file_id INTEGER,
+        extension TEXT,
+        type TEXT,
+        created_at INTEGER,
+        modified_at INTEGER,
+        phash_algo INTEGER,
+        phash_hi INTEGER,
+        phash_lo INTEGER,
+        width INTEGER,
+        height INTEGER,
+        UNIQUE (library_id, path),
+        FOREIGN KEY (file_id) REFERENCES files (file_id) ON DELETE CASCADE,
+        FOREIGN KEY (library_id) REFERENCES libraries (library_id) ON DELETE CASCADE
+      );
+      INSERT INTO locations_new
+        (location_id, file_id, library_id, path, content_hash, size, last_seen, missing,
+         previous_file_id, extension, type, created_at, modified_at)
+        SELECT l.location_id, s.new_id, l.library_id, l.path, f.file_hash, f.size, l.last_seen,
+               l.missing, NULL, l.extension, l.type, l.created_at, l.modified_at
+        FROM locations l
+        JOIN file_split s ON s.old_id = l.file_id AND s.library_id = l.library_id
+        JOIN files f ON f.file_id = l.file_id;
+
+      -- Tag data follows the library of its tag. Foreign keys are off, so each delete
+      -- removes the dependent rows by hand.
+      DELETE FROM file_tag_values WHERE value_id IN (
+        SELECT v.value_id FROM file_tag_value_tag v
+        WHERE NOT EXISTS (
+          SELECT 1 FROM file_split s JOIN tags t ON t.library_id = s.library_id
+          WHERE s.old_id = v.file_id AND t.tag_id = v.ref_tag_id));
+      DELETE FROM file_tag_values WHERE NOT EXISTS (
+        SELECT 1 FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = file_tag_values.file_id AND t.tag_id = file_tag_values.tag_id);
+      DELETE FROM file_tag_relationships WHERE NOT EXISTS (
+        SELECT 1 FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = file_tag_relationships.file_id
+          AND t.tag_id = file_tag_relationships.tag_id);
+      DELETE FROM file_tag_value_anchor WHERE value_id NOT IN (SELECT value_id FROM file_tag_values);
+      DELETE FROM file_tag_value_text WHERE value_id NOT IN (SELECT value_id FROM file_tag_values);
+      DELETE FROM file_tag_value_number WHERE value_id NOT IN (SELECT value_id FROM file_tag_values);
+      DELETE FROM file_tag_value_tag WHERE value_id NOT IN (SELECT value_id FROM file_tag_values);
+      DELETE FROM tag_exemplars WHERE NOT EXISTS (
+        SELECT 1 FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = tag_exemplars.file_id AND t.tag_id = tag_exemplars.tag_id);
+      DELETE FROM folder_previews WHERE NOT EXISTS (
+        SELECT 1 FROM file_split s
+        WHERE s.old_id = folder_previews.file_id AND s.library_id = folder_previews.library_id);
+
+      UPDATE file_tag_relationships SET file_id = (
+        SELECT s.new_id FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = file_tag_relationships.file_id
+          AND t.tag_id = file_tag_relationships.tag_id);
+      UPDATE file_tag_values SET file_id = (
+        SELECT s.new_id FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = file_tag_values.file_id AND t.tag_id = file_tag_values.tag_id);
+      UPDATE file_tag_value_tag SET file_id = (
+        SELECT s.new_id FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = file_tag_value_tag.file_id AND t.tag_id = file_tag_value_tag.ref_tag_id);
+      UPDATE tag_exemplars SET file_id = (
+        SELECT s.new_id FROM file_split s JOIN tags t ON t.library_id = s.library_id
+        WHERE s.old_id = tag_exemplars.file_id AND t.tag_id = tag_exemplars.tag_id);
+      UPDATE folder_previews SET file_id = (
+        SELECT s.new_id FROM file_split s
+        WHERE s.old_id = folder_previews.file_id AND s.library_id = folder_previews.library_id);
+
+      DROP TABLE locations;
+      DROP TABLE files;
+      ALTER TABLE files_new RENAME TO files;
+      ALTER TABLE locations_new RENAME TO locations;
+      DROP TABLE file_split;
+
+      CREATE INDEX idx_files_library ON files (library_id);
+      CREATE INDEX idx_locations_file_id ON locations (file_id);
+      CREATE INDEX idx_locations_folder ON locations (library_id, path, missing, extension);
+      CREATE INDEX idx_locations_library_file ON locations (library_id, file_id);
+      CREATE INDEX idx_locations_content ON locations (library_id, content_hash);
+
+      UPDATE tags SET file_count = (
+        SELECT COUNT(*) FROM file_tag_relationships r WHERE r.tag_id = tags.tag_id);
+
+      -- Tables of the similar-images job. T02-06 and T02-09 replace them.
       -- The perceptual hash (64 bits) of an image file. It is stored as two 32-bit halves,
       -- because better-sqlite3 loses precision for integers above 2^53.
       CREATE TABLE image_fingerprints (

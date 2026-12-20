@@ -141,7 +141,7 @@ A file group (see "Similar images" in the README) shows as one file in search: t
 
 ## Implementation notes
 
-- When file content changes, `migrateFileData` copies tags and exemplars to the new file, limited to the scanning library. It does not copy values yet.
+- When file content changes (save over), the scan moves the location to the file of the new bytes and copies the tags, values, and exemplars (`copyFileData`). It deletes the old file when it has no location left.
 - Writing a value is two inserts in one transaction: the base row, then the payload row. The kind registry (`kind -> payload table, validate, read, write`) enforces "exactly one payload row, in the right table"; the database does not.
 - Both tags of a `tag_tag_relationships` row, and `ref_tag_id`, must be in the library of `tag_id`. The route checks this.
 - Applying a tag to a file is one transaction: the instance, then the `component` walk (with the visited set) and its link values, then the `attributed` back-links.

@@ -5,7 +5,6 @@ import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import {
   filesInLibrary,
-  getFileById,
   getFileSummaries,
   getLocationsInLibrary,
   type FileSummary,
@@ -359,10 +358,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     const tagFileId = resolvePrimary(db, libraryId, fileId);
     const instances = tagOps.getFileInstances(db, [tagFileId], libraryId).get(tagFileId) ?? [];
     res.status(200).json({
-      file: {
-        ...getFileSummaries(db, [fileId], libraryId)[0],
-        hash: getFileById(db, fileId)?.file_hash,
-      },
+      file: getFileSummaries(db, [fileId], libraryId)[0],
+      //Location rows keep the database shape, so each has `content_hash` and `size`.
       locations: getLocationsInLibrary(db, [fileId], libraryId).get(fileId) ?? [],
       instances: withExemplarState(db, new Map([[tagFileId, instances]]), libraryId).get(tagFileId),
       tags: tagOps.getFileInstanceTags(db, [instances], libraryId),

@@ -40,12 +40,24 @@ export function runMigrations(db: Db, list: Migration[] = migrations): string[] 
 
   const apply = db.transaction((m: Migration) => {
     db.exec(m.sql);
+    if (m.disableForeignKeys) {
+      const broken = db.pragma('foreign_key_check') as unknown[];
+      if (broken.length > 0) {
+        throw new Error(`Migration ${m.name} left ${broken.length} broken foreign key(s)`);
+      }
+    }
     insert.run(m.name);
   });
 
   for (const m of list) {
     if (applied.has(m.name)) continue;
-    apply(m);
+    //PRAGMA foreign_keys has no effect inside a transaction, so it changes around it.
+    if (m.disableForeignKeys) db.pragma('foreign_keys = OFF');
+    try {
+      apply(m);
+    } finally {
+      if (m.disableForeignKeys) db.pragma('foreign_keys = ON');
+    }
     newlyApplied.push(m.name);
   }
 

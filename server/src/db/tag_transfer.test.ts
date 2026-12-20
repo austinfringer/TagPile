@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile } from '../test/helpers.ts';
 import type { Db } from './index.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
@@ -41,12 +41,7 @@ describe('tag export and import', () => {
     tagOps.createRefTagValue(db, alice, hat, red);
     tagOps.updateTag(db, actor, libA, { wikiText: `See [[${hat}|the hat]] and [[Red]].` });
     //File data must not go into the export.
-    const fileId = Number(
-      db.prepare(`INSERT INTO files (file_hash, size) VALUES ('h1', 1)`).run().lastInsertRowid,
-    );
-    db.prepare(
-      `INSERT INTO locations (file_id, library_id, path, last_seen) VALUES (?, ?, 'a.jpg', 0)`,
-    ).run(fileId, libA);
+    const fileId = seedFile(db, { libraryId: libA, path: 'a.jpg', hash: 'h1', metadata: null });
     tagOps.tagFile(db, fileId, alice, libA);
     return { people, actor, alice, extra, hat, red };
   }

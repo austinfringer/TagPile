@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations, type Db } from './index.ts';
 import { migrations } from './migrations.ts';
-import { createTestDb, createTestUser, namesFrom } from '../test/helpers.ts';
+import { createTestDb, createTestUser, namesFrom, seedFile } from '../test/helpers.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
-import * as fileOps from './file_operations.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
 import {
@@ -112,9 +111,7 @@ describe('exemplar_operations', () => {
     tagA2 = tagOps.createTag(db, { alias: 'dog', libraryId: libA });
     tagB = tagOps.createTag(db, { alias: 'bird', libraryId: libB });
     const file = (hash: string, path: string, lib: number) => {
-      const id = fileOps.createFile(db, hash, 10);
-      fileOps.createLocation(db, path, lib, id);
-      return id;
+      return seedFile(db, { libraryId: lib, path, hash, size: 10, metadata: null });
     };
     f1 = file('h1', 'one.png', libA);
     f2 = file('h2', 'two.png', libA);

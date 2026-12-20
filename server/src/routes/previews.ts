@@ -14,7 +14,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { NotFoundError } from '../db/errors.ts';
-import { getVisibleFile } from '../db/file_operations.ts';
+import { getShownLocations, getVisibleFile } from '../db/file_operations.ts';
 import { accessibleLibraryIds } from '../db/library_operations.ts';
 import type { GetSource, PreviewRecord, PreviewService } from '../services/previewService.ts';
 import { findContent } from './content.ts';
@@ -34,7 +34,7 @@ const ASSET_CACHE_CONTROL = 'private, max-age=86400';
  *  library the caller can read (see `findContent`). */
 function sourceLookup(db: Db, libraryIds: readonly number[]): GetSource {
   return async (hash) => {
-    const location = await findContent(db, { fileHash: hash }, libraryIds);
+    const location = await findContent(db, { contentHash: hash }, libraryIds);
     if (!location) throw new NotFoundError('File not found');
     return { path: location.fullPath, extension: location.extension, size: location.size };
   };
@@ -73,7 +73,12 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
       res.status(404).json({ error: 'File not found' });
       return null;
     }
-    return { hash: file.file_hash, getSource: sourceLookup(db, libraryIds) };
+    const hash = getShownLocations(db, [fileId]).get(fileId)?.content_hash;
+    if (hash === undefined) {
+      res.status(404).json({ error: 'File not found' });
+      return null;
+    }
+    return { hash, getSource: sourceLookup(db, libraryIds) };
   }
 
   router.get('/previews/:id', async (req, res) => {
@@ -119,9 +124,13 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
 
     const visible: { fileId: number; hash: string }[] = [];
     const notFound: number[] = [];
+    const shown = getShownLocations(
+      db,
+      ids.filter((fileId) => getVisibleFile(db, fileId, libraryIds)),
+    );
     for (const fileId of ids) {
-      const file = getVisibleFile(db, fileId, libraryIds);
-      if (file) visible.push({ fileId, hash: file.file_hash });
+      const hash = shown.get(fileId)?.content_hash;
+      if (hash !== undefined) visible.push({ fileId, hash });
       else notFound.push(fileId);
     }
     const lookups = previewService.requestPreviews(

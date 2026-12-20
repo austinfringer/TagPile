@@ -1,6 +1,6 @@
 import * as Path from 'node:path';
 import type { Db } from './index.ts';
-import { promoteForDeletion } from './merge_operations.ts';
+import { deleteFile } from './file_operations.ts';
 
 export type LibraryRecord = {
   library_id: number;
@@ -122,39 +122,16 @@ export function updateLibrary(
   );
 }
 
-/** Files are global; once a library's locations are gone, any file no longer referenced anywhere is garbage. */
+/** Deletes each file with no locations. Returns how many it deleted. */
 export function deleteOrphanFiles(db: Db): number {
   return db.transaction(() => {
-    const orphanIds = (
-      db
-        .prepare(
-          `SELECT file_id FROM files WHERE NOT EXISTS (
-             SELECT 1 FROM locations WHERE file_id = files.file_id OR previous_file_id = files.file_id
-           )`,
-        )
-        .all() as { file_id: number }[]
-    ).map((r) => r.file_id);
-    //A group whose primary is an orphan keeps its tags on a remaining member.
-    promoteForDeletion(db, orphanIds);
-    //The cascade below would silently drop tag instances of orphan files, so their counts
-    //must move first.
-    db.prepare(
-      `UPDATE tags SET file_count = file_count - (
-         SELECT COUNT(*) FROM file_tag_relationships ftr
-         WHERE ftr.tag_id = tags.tag_id
-           AND NOT EXISTS (
-             SELECT 1 FROM locations
-             WHERE file_id = ftr.file_id OR previous_file_id = ftr.file_id
-           )
-       )`,
-    ).run();
-    return db
+    const ids = db
       .prepare(
-        `DELETE FROM files WHERE NOT EXISTS (
-           SELECT 1 FROM locations WHERE file_id = files.file_id OR previous_file_id = files.file_id
-         )`,
+        'SELECT file_id FROM files WHERE NOT EXISTS (SELECT 1 FROM locations WHERE file_id = files.file_id)',
       )
-      .run().changes;
+      .all() as { file_id: number }[];
+    for (const { file_id } of ids) deleteFile(db, file_id);
+    return ids.length;
   })();
 }
 
@@ -200,14 +177,11 @@ export function accessibleLibraryIds(db: Db, userId: string): number[] {
 }
 
 /**
- * SQL fragment restricting a `files` row (aliased as `fileAlias`) to those with at least one
- * location, missing or not, in one of `libraryIds`. Yields `0 = 1` for an empty set.
+ * SQL fragment restricting a `files` row (aliased as `fileAlias`) to those that belong to one
+ * of `libraryIds`. Yields `0 = 1` for an empty set.
  */
 export function visibleFilesClause(fileAlias: string, libraryIds: readonly number[]) {
   if (libraryIds.length === 0) return { sql: '0 = 1', params: [] as number[] };
   const { sql, params } = inClause(libraryIds);
-  return {
-    sql: `EXISTS (SELECT 1 FROM locations vl WHERE vl.file_id = ${fileAlias}.file_id AND vl.library_id IN (${sql}))`,
-    params,
-  };
+  return { sql: `${fileAlias}.library_id IN (${sql})`, params };
 }

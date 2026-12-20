@@ -3,7 +3,7 @@ import * as Path from 'node:path';
 import * as crypto from 'node:crypto';
 import type { Db } from '../db/index.ts';
 import type { JobCallbacks, JobStatus } from '../services/jobManager.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedLocation } from '../test/helpers.ts';
 import { createLibrary } from '../db/library_operations.ts';
 import LibraryScanModule, { isSafeSubpath, makeIgnoreMatcher, type ScanFs } from './libraryScan.ts';
 import { fakeFs, SymLink, type Tree } from '../test/fakeFs.ts';
@@ -40,16 +40,16 @@ type LocationRow = {
   location_id: number;
   file_id: number;
   library_id: number;
+  content_hash: string;
   path: string;
   last_seen: number;
   missing: number;
-  previous_file_id: number | null;
   extension: string | null;
   type: string | null;
   created_at: number | null;
   modified_at: number | null;
 };
-type FileRow = { file_id: number; file_hash: string; size: number };
+type FileRow = { file_id: number; library_id: number; file_hash: string; size: number };
 
 const locations = (db: Db, libraryId?: number) =>
   libraryId === undefined
@@ -393,51 +393,119 @@ describe('LibraryScanJob', () => {
     expect(files(db)).toHaveLength(1);
   });
 
-  it('relinks a location whose content changed, remembering the previous file and copying tags', () => {
+  const stale = (db: Db) => db.prepare('UPDATE locations SET last_seen = 1').run();
+  const tagCount = (db: Db, tagId: number) =>
+    (
+      db.prepare('SELECT file_count FROM tags WHERE tag_id = ?').get(tagId) as {
+        file_count: number;
+      }
+    ).file_count;
+
+  it('moves a saved-over location to a new file, copies the tags, and deletes the old file', () => {
     const fs = fakeFs({ 'a.jpg': 'v1' });
+    const module = new LibraryScanModule({ fs });
+    runScan(module, db, { libraryId });
+    const oldFile = files(db)[0]!;
+    const locationId = locations(db)[0]!.location_id;
+    const tagId = createTag(db, libraryId, 'keep');
+    tagFile(db, oldFile.file_id, tagId);
+    db.prepare('UPDATE tags SET file_count = 1 WHERE tag_id = ?').run(tagId);
+
+    fs.tree['a.jpg'] = 'v2';
+    stale(db);
+    const { status } = runScan(module, db, { libraryId });
+
+    expect(status).toMatchObject({ filesScanned: 1, filesMigrated: 1, idleFiles: 0 });
+    const allFiles = files(db);
+    expect(allFiles).toHaveLength(1);
+    const newFile = allFiles[0]!;
+    expect(newFile.file_id).not.toBe(oldFile.file_id);
+    expect(locations(db)[0]).toMatchObject({
+      location_id: locationId,
+      file_id: newFile.file_id,
+      content_hash: sha256('v2'),
+    });
+    expect(tagsOn(db, newFile.file_id)).toEqual([tagId]);
+    expect(tagCount(db, tagId)).toBe(1);
+  });
+
+  it('keeps the old file and its tags when it has another location', () => {
+    const fs = fakeFs({ 'a.jpg': 'v1', 'b.jpg': 'v1' });
     const module = new LibraryScanModule({ fs });
     runScan(module, db, { libraryId });
     const oldFile = files(db)[0]!;
     const tagId = createTag(db, libraryId, 'keep');
     tagFile(db, oldFile.file_id, tagId);
+    db.prepare('UPDATE tags SET file_count = 1 WHERE tag_id = ?').run(tagId);
 
     fs.tree['a.jpg'] = 'v2';
-    db.prepare('UPDATE locations SET last_seen = 1').run();
-    const { status } = runScan(module, db, { libraryId });
+    stale(db);
+    runScan(module, db, { libraryId });
 
-    expect(status).toMatchObject({
-      filesScanned: 1,
-      filesMigrated: 1,
-      idleFiles: 0,
-      filesCreated: 0,
-    });
-    const allFiles = files(db);
-    expect(allFiles).toHaveLength(2);
-    const newFile = allFiles.find((f) => f.file_id !== oldFile.file_id)!;
-    expect(newFile.file_hash).toBe(sha256('v2'));
-    expect(locations(db)[0]).toMatchObject({
-      file_id: newFile.file_id,
-      previous_file_id: oldFile.file_id,
-    });
-    expect(tagsOn(db, newFile.file_id)).toEqual([tagId]);
+    expect(files(db)).toHaveLength(2);
+    const [a, b] = locations(db);
+    expect(b!.file_id).toBe(oldFile.file_id);
+    expect(a!.file_id).not.toBe(oldFile.file_id);
+    expect(tagsOn(db, oldFile.file_id)).toEqual([tagId]);
+    expect(tagsOn(db, a!.file_id)).toEqual([tagId]);
+    expect(tagCount(db, tagId)).toBe(2);
   });
 
-  it('relinks to the existing file row when content reverts to known bytes', () => {
+  it('joins the file that already holds the new bytes and unions the tags', () => {
+    const fs = fakeFs({ 'a.jpg': 'v1', 'b.jpg': 'v2' });
+    const module = new LibraryScanModule({ fs });
+    runScan(module, db, { libraryId });
+    const [la, lb] = locations(db);
+    const t1 = createTag(db, libraryId, 'one');
+    const t2 = createTag(db, libraryId, 'two');
+    tagFile(db, la!.file_id, t1);
+    tagFile(db, lb!.file_id, t1);
+    tagFile(db, la!.file_id, t2);
+    db.prepare('UPDATE tags SET file_count = 2 WHERE tag_id = ?').run(t1);
+    db.prepare('UPDATE tags SET file_count = 1 WHERE tag_id = ?').run(t2);
+
+    fs.tree['a.jpg'] = 'v2';
+    stale(db);
+    runScan(module, db, { libraryId });
+
+    expect(files(db)).toHaveLength(1);
+    expect(locations(db).map((l) => l.file_id)).toEqual([lb!.file_id, lb!.file_id]);
+    expect(tagsOn(db, lb!.file_id)).toEqual([t1, t2]);
+    expect(tagCount(db, t1)).toBe(1);
+    expect(tagCount(db, t2)).toBe(1);
+  });
+
+  it('joins the old file when a file moves to a new path', () => {
+    const fs = fakeFs({ 'a.jpg': 'v1' });
+    const module = new LibraryScanModule({ fs });
+    runScan(module, db, { libraryId });
+    const oldFile = files(db)[0]!;
+    delete fs.tree['a.jpg'];
+    fs.tree['b.jpg'] = 'v1';
+    stale(db);
+    runScan(module, db, { libraryId });
+
+    expect(files(db)).toHaveLength(1);
+    expect(locations(db).map((l) => [l.path, l.file_id, l.missing])).toEqual([
+      ['a.jpg', oldFile.file_id, 1],
+      ['b.jpg', oldFile.file_id, 0],
+    ]);
+  });
+
+  it('makes a new file when content reverts to bytes that no location holds', () => {
     const fs = fakeFs({ 'a.jpg': 'v1' });
     const module = new LibraryScanModule({ fs });
     runScan(module, db, { libraryId });
     fs.tree['a.jpg'] = 'v2';
-    db.prepare('UPDATE locations SET last_seen = 1').run();
+    stale(db);
     runScan(module, db, { libraryId });
     fs.tree['a.jpg'] = 'v1';
-    db.prepare('UPDATE locations SET last_seen = 1').run();
+    stale(db);
     const { status } = runScan(module, db, { libraryId });
 
     expect(status).toMatchObject({ filesMigrated: 1, filesCreated: 0 });
-    expect(files(db)).toHaveLength(2);
-    expect(locations(db)[0]!.file_id).toBe(
-      files(db).find((f) => f.file_hash === sha256('v1'))!.file_id,
-    );
+    expect(files(db)).toHaveLength(1);
+    expect(locations(db)[0]!.content_hash).toBe(sha256('v1'));
   });
 
   it('only copies this library\u2019s tags when content changes', () => {
@@ -446,21 +514,23 @@ describe('LibraryScanJob', () => {
     const module = new LibraryScanModule({ fs });
     runScan(module, db, { libraryId });
     runScan(module, db, { libraryId: other });
-    const shared = files(db)[0]!;
     const mine = createTag(db, libraryId, 'mine');
     const theirs = createTag(db, other, 'theirs');
-    tagFile(db, shared.file_id, mine);
-    tagFile(db, shared.file_id, theirs);
+    const mineFile = locations(db, libraryId)[0]!.file_id;
+    const theirFile = locations(db, other)[0]!.file_id;
+    expect(mineFile).not.toBe(theirFile);
+    tagFile(db, mineFile, mine);
+    tagFile(db, theirFile, theirs);
 
     const module2 = new LibraryScanModule({
       fs: multiRootFs({ [ROOT]: { 'a.jpg': 'v2' }, '/other': { 'b.jpg': 'v1' } }),
     });
-    db.prepare('UPDATE locations SET last_seen = 1').run();
+    stale(db);
     runScan(module2, db, { libraryId });
 
-    const newFile = files(db).find((f) => f.file_hash === sha256('v2'))!;
-    expect(tagsOn(db, newFile.file_id)).toEqual([mine]);
-    expect(tagsOn(db, shared.file_id).sort()).toEqual([mine, theirs].sort());
+    const newFile = locations(db, libraryId)[0]!.file_id;
+    expect(tagsOn(db, newFile)).toEqual([mine]);
+    expect(tagsOn(db, theirFile)).toEqual([theirs]);
   });
 
   it('marks locations that were not seen in the forward scan as missing', () => {
@@ -481,10 +551,7 @@ describe('LibraryScanJob', () => {
   it('counts a stale location whose file still exists on disk as on disk rather than missing', () => {
     // A location that is stale (never seen) but whose file exists: the forward walk doesn't list
     // it (empty root) yet existsSync says it is there.
-    db.prepare('INSERT INTO files (file_hash, size) VALUES (?, 1)').run('x');
-    db.prepare(
-      'INSERT INTO locations (file_id, library_id, path, last_seen) VALUES (1, ?, ?, 0)',
-    ).run(libraryId, 'a.jpg');
+    seedFile(db, { libraryId, path: 'a.jpg', hash: 'x', metadata: null, lastSeen: 0 });
     const fs = fakeFs({});
     fs.existsSync = () => true;
     const { status } = runScan(new LibraryScanModule({ fs }), db, { libraryId });
@@ -512,7 +579,7 @@ describe('LibraryScanJob', () => {
     expect(locations(db).every((l) => l.missing === 0)).toBe(true);
   });
 
-  it('shares file rows across libraries but counts the first sighting in a library as created', () => {
+  it('makes one file for each library when the same bytes are in two libraries', () => {
     const other = createLibrary(db, 'other', '/other');
     const fs = multiRootFs({ [ROOT]: { 'a.jpg': 'same' }, '/other': { 'b.jpg': 'same' } });
     const module = new LibraryScanModule({ fs });
@@ -521,19 +588,17 @@ describe('LibraryScanJob', () => {
     const second = runScan(module, db, { libraryId: other });
 
     expect(first.status).toMatchObject({ filesCreated: 1, duplicateFiles: 0 });
-    // Known bytes, but new to `other`: not reported as a duplicate.
     expect(second.status).toMatchObject({ filesCreated: 1, duplicateFiles: 0 });
-    expect(files(db)).toHaveLength(1);
+    expect(files(db)).toHaveLength(2);
+    expect(files(db).map((f) => f.library_id)).toEqual([libraryId, other]);
+    expect(locations(db, libraryId)[0]!.file_id).not.toBe(locations(db, other)[0]!.file_id);
     expect(locations(db, libraryId)).toHaveLength(1);
     expect(locations(db, other)).toHaveLength(1);
   });
 
   it('does not touch another library\u2019s locations', () => {
     const otherLibrary = createLibrary(db, 'other', '/other');
-    db.prepare('INSERT INTO files (file_hash, size) VALUES (?, 1)').run('x');
-    db.prepare(
-      'INSERT INTO locations (file_id, library_id, path, last_seen) VALUES (1, ?, ?, 0)',
-    ).run(otherLibrary, 'a.jpg');
+    seedFile(db, { libraryId: otherLibrary, path: 'a.jpg', hash: 'x', metadata: null });
     const module = new LibraryScanModule({ fs: fakeFs({ 'a.jpg': 'aaa' }) });
     const { status } = runScan(module, db, { libraryId });
 
@@ -561,9 +626,7 @@ describe('LibraryScanJob', () => {
   it('fails when a location points at a nonexistent file row', () => {
     const module = new LibraryScanModule({ fs: fakeFs({ 'a.jpg': 'aaa' }) });
     db.pragma('foreign_keys = OFF');
-    db.prepare(
-      'INSERT INTO locations (file_id, library_id, path, last_seen) VALUES (999, ?, ?, 0)',
-    ).run(libraryId, 'a.jpg');
+    seedLocation(db, 999, { libraryId, path: 'a.jpg', metadata: null });
     db.pragma('foreign_keys = ON');
     const { callbacks } = runScan(module, db, { libraryId });
     expect(callbacks.jobFailed.mock.calls[0]![0]).toMatchObject({

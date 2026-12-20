@@ -62,7 +62,6 @@ const DETAIL: QueriedFile = {
       path: 'photos/alpine-lake.jpg',
       last_seen: 1_774_000_000_000,
       missing: 0,
-      previous_file_id: null,
       extension: 'jpg',
       type: 'image',
       created_at: 1_710_806_400_000, // 2024-03-19

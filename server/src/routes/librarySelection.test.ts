@@ -1,10 +1,9 @@
 import Path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createFile, createLocation } from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
-import { createTestApp, loginTestUser } from '../test/helpers.ts';
+import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
 
 describe('library selection routes', () => {
   const { app, db } = createTestApp();
@@ -35,9 +34,12 @@ describe('library selection routes', () => {
     libOps.addMember(db, libA, c.user.id, 'viewer');
     ids = {};
     for (const api of ['p/a.png', 'p/b.png', 'q/c.png']) {
-      const id = createFile(db, `h-${api}`, 1);
-      createLocation(db, Path.join(...api.split('/')), libA, id);
-      ids[api] = id;
+      ids[api] = seedFile(db, {
+        libraryId: libA,
+        path: Path.join(...api.split('/')),
+        hash: `h-${api}`,
+        metadata: null,
+      });
     }
     cat = tagOps.createTag(db, { alias: 'cat', libraryId: libA });
     tagOps.tagFile(db, ids['p/a.png']!, cat, libA);
@@ -183,10 +185,18 @@ describe('library selection routes', () => {
     let member: number;
 
     beforeAll(() => {
-      primary = createFile(db, 'h-gp', 1);
-      createLocation(db, Path.join('g', 'p.png'), libA, primary);
-      member = createFile(db, 'h-gm', 1);
-      createLocation(db, Path.join('g', 'm.png'), libA, member);
+      primary = seedFile(db, {
+        libraryId: libA,
+        path: Path.join('g', 'p.png'),
+        hash: 'h-gp',
+        metadata: null,
+      });
+      member = seedFile(db, {
+        libraryId: libA,
+        path: Path.join('g', 'm.png'),
+        hash: 'h-gm',
+        metadata: null,
+      });
       db.prepare(
         `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
          VALUES (?, ?, ?, 2, NULL, ?)`,

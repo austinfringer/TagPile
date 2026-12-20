@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedOrphanFile } from '../test/helpers.ts';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
-import * as fileOps from './file_operations.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
 
@@ -27,9 +26,7 @@ describe('tagging_operations', () => {
   const fileCountOf = (tagId: number) => tagOps.getTag(db, tagId)!.file_count;
 
   const newFile = (hash: string, path: string, lib = libraryId) => {
-    const fileId = fileOps.createFile(db, hash, 100);
-    fileOps.createLocation(db, path, lib, fileId);
-    return fileId;
+    return seedFile(db, { libraryId: lib, path, hash, size: 100, metadata: null });
   };
 
   describe('createTag', () => {
@@ -339,7 +336,12 @@ describe('tagging_operations', () => {
 
     it('throws when the file has no location in the library', () => {
       const tagId = tag('mario');
-      const otherFileId = fileOps.createFile(db, 'hash2', 200);
+      const otherFileId = seedOrphanFile(
+        db,
+        libOps.createLibrary(db, 'other-lib', '/data/other'),
+        'hash2',
+        200,
+      );
       expect(() => tagOps.tagFile(db, otherFileId, tagId, libraryId)).toThrow(/no location/);
       expect(() => tagOps.tagFile(db, otherFileId, tagId, libraryId)).toThrow(NotFoundError);
       expect(instancesOf(otherFileId)).toEqual([]);
@@ -477,10 +479,10 @@ describe('tagging_operations', () => {
 
     it('rejects a tag from another library and leaves the instance (T4)', () => {
       const otherLibraryId = libOps.createLibrary(db, 'other', '/data/other');
-      fileOps.createLocation(db, 'a.png', otherLibraryId, fileId);
+      const otherFile = seedFile(db, { libraryId: otherLibraryId, path: 'a.png', metadata: null });
       const outsider = tag('outsider', otherLibraryId);
-      tagOps.tagFile(db, fileId, outsider, otherLibraryId);
-      expect(() => tagOps.untagFile(db, fileId, outsider, libraryId)).toThrow(NotFoundError);
+      tagOps.tagFile(db, otherFile, outsider, otherLibraryId);
+      expect(() => tagOps.untagFile(db, otherFile, outsider, libraryId)).toThrow(NotFoundError);
       expect(fileCountOf(outsider)).toBe(1);
     });
   });
@@ -525,7 +527,11 @@ describe('tagging_operations', () => {
       expect(() => tagOps.createTextFileValue(db, fileId, dog, 'x', libraryId)).toThrow(
         NotFoundError,
       );
-      const loose = fileOps.createFile(db, 'hash2', 1);
+      const loose = seedOrphanFile(
+        db,
+        libOps.createLibrary(db, 'loose-lib', '/data/loose'),
+        'hash2',
+      );
       expect(() => tagOps.createTextFileValue(db, loose, cat, 'x', libraryId)).toThrow(
         NotFoundError,
       );
@@ -1325,12 +1331,17 @@ describe('tagging_operations', () => {
     it('only returns tags of the library', () => {
       const otherLibraryId = libOps.createLibrary(db, 'other', '/data/other');
       const fileId = newFile('h1', 'a.png');
-      fileOps.createLocation(db, 'a.png', otherLibraryId, fileId);
+      const otherFile = seedFile(db, { libraryId: otherLibraryId, path: 'a.png', metadata: null });
       const mine = tag('mine');
       const theirs = tag('theirs', otherLibraryId);
       tagOps.tagFile(db, fileId, mine, libraryId);
-      tagOps.tagFile(db, fileId, theirs, otherLibraryId);
-      tagOps.createTextFileValue(db, fileId, theirs, 'secret', otherLibraryId);
+      tagOps.tagFile(db, otherFile, theirs, otherLibraryId);
+      tagOps.createTextFileValue(db, otherFile, theirs, 'secret', otherLibraryId);
+      //A tag row of another library on this file (bad data) does not show.
+      db.prepare('INSERT INTO file_tag_relationships (file_id, tag_id) VALUES (?, ?)').run(
+        fileId,
+        theirs,
+      );
       expect(tagOps.getFileInstances(db, [fileId], libraryId).get(fileId)).toEqual([
         { tagId: mine, name: 'mine', values: [] },
       ]);

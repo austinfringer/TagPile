@@ -1,7 +1,6 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, loginTestUser } from '../test/helpers.ts';
-import * as fileOps from '../db/file_operations.ts';
+import { createTestApp, loginTestUser, seedFile, seedOrphanFile } from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 
@@ -378,9 +377,7 @@ describe('library tag routes', () => {
 
     beforeAll(() => {
       const file = (hash: string, path: string, lib: number) => {
-        const id = fileOps.createFile(db, hash, 10);
-        fileOps.createLocation(db, path, lib, id);
-        return id;
+        return seedFile(db, { libraryId: lib, path, hash, size: 10, metadata: null });
       };
       f1 = file('ex1', 'ex/one.png', libA);
       f2 = file('ex2', 'ex/two.png', libA);
@@ -509,9 +506,7 @@ describe('library tag routes', () => {
   describe('exemplars of merged groups', () => {
     it('puts the exemplar on the primary and orders by primary', async () => {
       const mk = (hash: string, path: string) => {
-        const id = fileOps.createFile(db, hash, 10);
-        fileOps.createLocation(db, path, libA, id);
-        return id;
+        return seedFile(db, { libraryId: libA, path, hash, size: 10, metadata: null });
       };
       const primary = mk('exg1', 'exg/one.png');
       const member = mk('exg2', 'exg/two.png');
@@ -534,7 +529,7 @@ describe('library tag routes', () => {
       }).expect(204);
       await send('delete', url(member)).expect(204);
       expect(await list()).toEqual([]);
-      await send('put', `/tags/${t}/exemplars/${fileOps.createFile(db, 'exg9', 1)}`, {
+      await send('put', `/tags/${t}/exemplars/${seedOrphanFile(db, libB, 'exg9')}`, {
         polarity: 'positive',
       }).expect(404);
     });

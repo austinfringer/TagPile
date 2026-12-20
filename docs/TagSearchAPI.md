@@ -128,5 +128,4 @@ A group is one primary file and its members (see "Similar images" in the README)
 ## Not done yet
 
 - `group_by` in queries (returns `400`).
-- Copying values in `migrateFileData` when file content changes.
 - Library member management routes.

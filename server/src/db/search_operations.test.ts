@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedLocation } from '../test/helpers.ts';
 import * as fileOps from './file_operations.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
@@ -27,9 +27,13 @@ describe('search_operations', () => {
   let nextHash = 0;
   /** Creates a file with one location in this library. */
   const makeFile = (path: string, size = 1, metadata?: LocationMetadata) => {
-    const fileId = fileOps.createFile(db, `hash${nextHash++}`, size);
-    fileOps.createLocation(db, path, libraryId, fileId, metadata);
-    return fileId;
+    return seedFile(db, {
+      libraryId,
+      path,
+      hash: `hash${nextHash++}`,
+      size,
+      metadata: metadata ?? null,
+    });
   };
   const tag = (name: string, parentId?: number) =>
     tagOps.createTag(db, { alias: name, libraryId, parentId });
@@ -278,8 +282,12 @@ describe('search_operations', () => {
     it('respects visibility: another library neither matches nor leaks', () => {
       const otherLib = libOps.createLibrary(db, 'other', '/data/other');
       const otherCat = tagOps.createTag(db, { alias: 'cat', libraryId: otherLib });
-      const otherFile = fileOps.createFile(db, 'other-hash', 1);
-      fileOps.createLocation(db, 'cat.png', otherLib, otherFile);
+      const otherFile = seedFile(db, {
+        libraryId: otherLib,
+        path: 'cat.png',
+        hash: 'other-hash',
+        metadata: null,
+      });
       tagOps.tagFile(db, otherFile, otherCat, otherLib);
       expect(run('cat', otherLib)).toEqual([otherFile]);
       //This library's view is unchanged; the other file has no location here.
@@ -320,11 +328,10 @@ describe('search_operations', () => {
 
     it('matches when any location of the file matches', () => {
       const [png, txt] = run('') as [number, number];
-      fileOps.createLocation(db, 'copy.txt', libraryId, png, {
-        extension: 'txt',
-        type: 'text',
-        createdAt: null,
-        modifiedAt: null,
+      seedLocation(db, png, {
+        libraryId,
+        path: 'copy.txt',
+        metadata: { extension: 'txt', type: 'text', createdAt: null, modifiedAt: null },
       });
       expect(run('type:text')).toEqual([png, txt].sort());
       expect(run('extension:txt')).toEqual([png, txt].sort());
@@ -344,6 +351,16 @@ describe('search_operations', () => {
       const big = makeFile('b.png', 1000);
       expect(search(db, 'sort:size', libraryId).fileIds).toEqual([small, big]);
       expect(search(db, 'sort:-size', libraryId).fileIds).toEqual([big, small]);
+    });
+
+    it('matches size and sorts by size through the locations of a file', () => {
+      const multi = makeFile('m1.png', 10);
+      seedLocation(db, multi, { libraryId, path: 'm2.png', hash: 'm2', size: 5000 });
+      const other = makeFile('o.png', 100);
+      expect(search(db, 'size:>1KB', libraryId).fileIds).toEqual([multi]);
+      expect(search(db, 'size:<50', libraryId).fileIds).toEqual([multi]);
+      expect(search(db, 'sort:-size', libraryId).fileIds).toEqual([multi, other]);
+      expect(search(db, 'sort:size', libraryId).fileIds).toEqual([other, multi]);
     });
 
     it('breaks sort ties by file id', () => {
@@ -690,12 +707,11 @@ describe('search_operations', () => {
           modifiedAt: null,
         });
         const otherLib = libOps.createLibrary(db, 'other', '/data/other');
-        const other = fileOps.createFile(db, 'other-hash', 1);
-        fileOps.createLocation(db, 'c.pptx', otherLib, other, {
-          extension: 'pptx',
-          type: 'other',
-          createdAt: null,
-          modifiedAt: null,
+        seedFile(db, {
+          libraryId: otherLib,
+          path: 'c.pptx',
+          hash: 'other-hash',
+          metadata: { extension: 'pptx', type: 'other', createdAt: null, modifiedAt: null },
         });
         expect(complete('type:im')).toMatchObject({
           from: 5,
@@ -809,17 +825,18 @@ describe('compileSearch', () => {
 
   it('compiles the predicate and the sort terms without a tiebreak', () => {
     const cat = tagOps.createTag(db, { alias: 'cat', libraryId });
-    const small = fileOps.createFile(db, 'h-small', 1);
-    const big = fileOps.createFile(db, 'h-big', 9);
-    const untagged = fileOps.createFile(db, 'h-none', 5);
-    for (const [i, id] of [small, big, untagged].entries()) {
-      fileOps.createLocation(db, `f${i}.png`, libraryId, id);
-    }
+    const seed = (path: string, hash: string, size: number) =>
+      seedFile(db, { libraryId, path, hash, size, metadata: null });
+    const small = seed('f0.png', 'h-small', 1);
+    const big = seed('f1.png', 'h-big', 9);
+    seed('f2.png', 'h-none', 5);
     tagOps.tagFile(db, small, cat, libraryId);
     tagOps.tagFile(db, big, cat, libraryId);
 
     const compiled = compileSearch(db, 'cat sort:-size', libraryId);
-    expect(compiled.orderBy).toEqual(['files.size DESC']);
+    expect(compiled.orderBy).toEqual([
+      '(SELECT MAX(sl.size) FROM locations sl WHERE sl.file_id = files.file_id) DESC',
+    ]);
     expect(compiled.orderParams).toEqual([]);
     expect(compiled.where).not.toBeNull();
     const rows = db

@@ -259,21 +259,20 @@ class LibraryScanJob implements Job {
         //we update the location's last seen time regardless to avoid reprocessing
         fileOps.updateLocationLastSeen(this.db, result.location_id);
         //if the hashes match, thats all we do
-        if (oldFileRecord.file_hash !== fileHash) {
+        if (result.content_hash !== fileHash) {
           //If the hashes don't match, then we need to:
-          //1. Find or create the file entry for the new content (files are global by hash)
-          const newFileId =
-            fileOps.getFileByHash(this.db, fileHash)?.file_id ??
-            fileOps.createFile(this.db, fileHash, size);
-          //2. Point the location at the new file, remembering the old one
-          fileOps.relinkLocation(this.db, result.location_id, newFileId);
-          //3. Copy over this library's data from the old file to the new file (Tags, etc.)
-          fileOps.migrateFileData(
-            this.db,
-            oldFileRecord.file_id,
-            newFileId,
-            this.options.libraryId,
-          );
+          //1. Find or create the file for the new content (a file is per library)
+          const oldFileId = oldFileRecord.file_id;
+          const targetId =
+            fileOps.findFileByContent(this.db, this.options.libraryId, fileHash) ??
+            fileOps.createFile(this.db, this.options.libraryId, fileHash, size);
+          //2. Point the location at it
+          fileOps.moveLocation(this.db, result.location_id, targetId, { hash: fileHash, size });
+          if (targetId !== oldFileId) {
+            //3. Copy the tags, values, and exemplars, then drop the old file if it is empty
+            fileOps.copyFileData(this.db, oldFileId, targetId);
+            fileOps.deleteFileIfEmpty(this.db, oldFileId);
+          }
           this.scanStatus.filesMigrated++;
           this.recordEvent(this.scanStatus.migrated, { path });
         } else {
@@ -284,13 +283,12 @@ class LibraryScanJob implements Job {
       } else {
         //Location does not exist
         //Look for the hash in the db
-        const fileRecord = fileOps.getFileByHash(this.db, fileHash);
-        let fileId = fileRecord?.file_id;
+        let fileId = fileOps.findFileByContent(this.db, this.options.libraryId, fileHash);
         //if the file does not exist, we have to make it
-        if (!fileId) {
-          fileId = fileOps.createFile(this.db, fileHash, size);
+        if (fileId === null) {
+          fileId = fileOps.createFile(this.db, this.options.libraryId, fileHash, size);
           this.scanStatus.filesCreated++;
-        } else if (fileOps.fileHasLocationInLibrary(this.db, fileId, this.options.libraryId)) {
+        } else {
           this.scanStatus.duplicateFiles++;
           this.recordEvent(this.scanStatus.duplicates, {
             path,
@@ -300,14 +298,17 @@ class LibraryScanJob implements Job {
               this.options.libraryId,
             ),
           });
-        } else {
-          //Known content, but only in other libraries. From this library's point of view it is
-          //new; counting it as a duplicate would reveal that the bytes exist elsewhere.
-          this.scanStatus.filesCreated++;
         }
         //if it is made, or if it already existed, we create the location
         //and link it to the file.
-        fileOps.createLocation(this.db, path, this.options.libraryId, fileId, metadata);
+        fileOps.createLocation(
+          this.db,
+          path,
+          this.options.libraryId,
+          fileId,
+          { hash: fileHash, size },
+          metadata,
+        );
         this.scanStatus.filesScanned++;
       }
     })();

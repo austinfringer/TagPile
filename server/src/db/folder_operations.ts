@@ -261,12 +261,12 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
      FROM ${from} ${where} GROUP BY name`;
   const { sorts } = scope.compiled;
   if (sorts.length > 0) {
-    //The size is on the files row, so this pass needs the join.
+    //The scan reads the size of each location.
     const rows = db
       .prepare(
         `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
            COUNT(*) AS file_count, COALESCE(SUM(l.missing), 0) AS missing_count,
-           COALESCE(SUM(files.size), 0) AS total_size,
+           COALESCE(SUM(l.size), 0) AS total_size,
            MAX(l.modified_at) AS latest_modified, MIN(l.created_at) AS earliest_created
          FROM ${scope.from} GROUP BY name`,
       )
@@ -512,7 +512,7 @@ export function folderInfo(
          COALESCE(SUM(${DIRECT}), 0) AS direct_file_count,
          COUNT(DISTINCT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END) AS directory_count,
          COALESCE(SUM(l.missing), 0) AS missing_count,
-         COALESCE(SUM(files.size), 0) AS total_size,
+         COALESCE(SUM(l.size), 0) AS total_size,
          MIN(l.created_at) AS earliest_created,
          MAX(l.modified_at) AS latest_modified
        FROM ${scope.from}`,

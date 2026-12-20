@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Path from 'node:path';
 import type { Db } from '../db/index.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedLocation } from '../test/helpers.ts';
 import { createLibrary } from '../db/library_operations.ts';
 import { fakeFs, SymLink } from '../test/fakeFs.ts';
 import {
@@ -214,13 +214,7 @@ describe('SelectionWalker', () => {
   }
 
   function insertLocation(path: string, missing = 0, library = libraryId): number {
-    const fileId = db
-      .prepare('INSERT INTO files (file_hash, size) VALUES (?, 1)')
-      .run(`hash-${library}-${path}`).lastInsertRowid as number;
-    db.prepare(
-      'INSERT INTO locations (file_id, library_id, path, last_seen, missing) VALUES (?, ?, ?, 0, ?)',
-    ).run(fileId, library, path, missing);
-    return fileId;
+    return seedFile(db, { libraryId: library, path, metadata: null, missing: missing === 1 });
   }
 
   it('walks one directory, returns every regular file, and counts a symbolic link as skipped', () => {
@@ -309,16 +303,14 @@ describe('SelectionWalker', () => {
   });
 
   it('uses the first location that is not missing', () => {
-    const fileId = db.prepare('INSERT INTO files (file_hash, size) VALUES (?, 1)').run('shared')
-      .lastInsertRowid as number;
-    const insertForFile = (path: string, missing: number) =>
-      db
-        .prepare(
-          'INSERT INTO locations (file_id, library_id, path, last_seen, missing) VALUES (?, ?, ?, 0, ?)',
-        )
-        .run(fileId, libraryId, path, missing);
-    insertForFile('a-missing.jpg', 1);
-    insertForFile('b-present.jpg', 0);
+    const fileId = seedFile(db, {
+      libraryId,
+      path: 'a-missing.jpg',
+      hash: 'shared',
+      metadata: null,
+      missing: true,
+    });
+    seedLocation(db, fileId, { libraryId, path: 'b-present.jpg', metadata: null });
 
     const entries = drain(walker({ directories: [], fileIds: [fileId], ignorePaths: [] }));
     expect(entries).toEqual([{ source: 'file', path: 'b-present.jpg', fileId }]);

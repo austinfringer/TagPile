@@ -636,7 +636,7 @@ class DecisionJob implements Job {
       path,
       name: Path.basename(path),
       extension,
-      sizeBytes: fileOps.getFileById(this.db, fileId)?.size ?? null,
+      sizeBytes: location.size,
       created: isoDate(location.created_at),
       modified: isoDate(location.modified_at),
       width: image.sourceWidth,

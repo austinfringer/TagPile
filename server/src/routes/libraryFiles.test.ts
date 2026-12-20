@@ -1,11 +1,10 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, loginTestUser } from '../test/helpers.ts';
+import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import { setExemplar } from '../db/exemplar_operations.ts';
 import { mergeFiles } from '../db/merge_operations.ts';
-import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
 
 describe('library file routes', () => {
   const { app, db } = createTestApp();
@@ -52,12 +51,15 @@ describe('library file routes', () => {
     libOps.addMember(db, libB, b.user.id, 'owner');
 
     files = ['a.jpg', 'b.png', 'c.txt'].map((path, i) => {
-      const id = createFile(db, `hash-${path}`, (i + 1) * 10);
-      createLocation(db, path, libA, id, locationMetadata(path, 0, 0));
-      return id;
+      return seedFile(db, { libraryId: libA, path, hash: `hash-${path}`, size: (i + 1) * 10 });
     });
-    fileB = createFile(db, 'hash-b', 5);
-    createLocation(db, 'other.jpg', libB, fileB);
+    fileB = seedFile(db, {
+      libraryId: libB,
+      path: 'other.jpg',
+      hash: 'hash-b',
+      size: 5,
+      metadata: null,
+    });
   });
   afterAll(() => db.close());
 
@@ -158,9 +160,13 @@ describe('library file routes', () => {
         fileId: files[2],
         name: 'c.txt',
         locationCount: 1,
-        hash: 'hash-c.txt',
+        variantCount: 1,
       });
-      expect(res.body.locations).toEqual([expect.objectContaining({ path: 'c.txt' })]);
+      expect(res.body.file.coverLocationId).toBe(res.body.locations[0].location_id);
+      expect(res.body.file).not.toHaveProperty('hash');
+      expect(res.body.locations).toEqual([
+        expect.objectContaining({ path: 'c.txt', content_hash: 'hash-c.txt' }),
+      ]);
       expect(res.body.instances).toContainEqual({
         tagId: t,
         name: `tag${seq}`,
@@ -181,9 +187,7 @@ describe('library file routes', () => {
   describe('groups', () => {
     it('gives the group and the tags of the primary to a member', async () => {
       const mk = (name: string) => {
-        const id = createFile(db, `hash-g-${name}`, 3);
-        createLocation(db, name, libA, id, locationMetadata(name, 0, 0));
-        return id;
+        return seedFile(db, { libraryId: libA, path: name, hash: `hash-g-${name}`, size: 3 });
       };
       const [p, m1, m2] = [mk('g1.png'), mk('g2.png'), mk('g3.png')] as [number, number, number];
       const t = tag();
@@ -587,10 +591,20 @@ describe('library file routes', () => {
         ?.some((i) => i.tagId === tagId) ?? false;
 
     beforeAll(() => {
-      primary = createFile(db, 'hash-gp', 10);
-      createLocation(db, 'g/primary.jpg', libA, primary);
-      member = createFile(db, 'hash-gm', 10);
-      createLocation(db, 'g/member.jpg', libA, member);
+      primary = seedFile(db, {
+        libraryId: libA,
+        path: 'g/primary.jpg',
+        hash: 'hash-gp',
+        size: 10,
+        metadata: null,
+      });
+      member = seedFile(db, {
+        libraryId: libA,
+        path: 'g/member.jpg',
+        hash: 'hash-gm',
+        size: 10,
+        metadata: null,
+      });
       db.prepare(
         `INSERT INTO file_merges (library_id, file_id, primary_file_id, distance, merged_by, merged_at)
          VALUES (?, ?, ?, 2, NULL, ?)`,

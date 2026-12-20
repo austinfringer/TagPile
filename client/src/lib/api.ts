@@ -510,7 +510,6 @@ export interface FileLocation {
   path: string;
   last_seen: number;
   missing: number;
-  previous_file_id: number | null;
   extension: string | null;
   type: string | null;
   created_at: number | null;

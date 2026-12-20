@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedOrphanFile } from '../test/helpers.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
-import * as fileOps from './file_operations.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
 import { setExemplar } from './exemplar_operations.ts';
@@ -37,15 +36,30 @@ describe('merge_operations', () => {
   let t2: number;
   let t3: number;
   let tb: number;
+  /** A file of library B: other libraries' data must stay when libA files move. */
+  let fromB: number;
 
   beforeEach(() => {
     db = createTestDb();
     libA = libOps.createLibrary(db, 'A', '/data/a');
     libB = libOps.createLibrary(db, 'B', '/data/b');
     const file = (hash: string, path: string) => {
-      const id = fileOps.createFile(db, hash, 10);
-      fileOps.createLocation(db, path + 'a', libA, id);
-      fileOps.createLocation(db, path + 'b', libB, id);
+      const id = seedFile(db, {
+        libraryId: libA,
+        path: path + 'a',
+        hash,
+        size: 10,
+        metadata: null,
+      });
+      //The same bytes in library B are another file.
+      const idB = seedFile(db, {
+        libraryId: libB,
+        path: path + 'b',
+        hash,
+        size: 10,
+        metadata: null,
+      });
+      if (hash === 'h1') fromB = idB;
       return id;
     };
     from = file('h1', 'one');
@@ -75,7 +89,7 @@ describe('merge_operations', () => {
   function seed() {
     tagOps.tagFile(db, from, t1, libA);
     tagOps.tagFile(db, from, t2, libA);
-    tagOps.tagFile(db, from, tb, libB);
+    tagOps.tagFile(db, fromB, tb, libB);
     tagOps.tagFile(db, to, t1, libA);
     tagOps.tagFile(db, to, t2, libA);
     tagOps.tagFile(db, to, t3, libA);
@@ -86,7 +100,7 @@ describe('merge_operations', () => {
     tagOps.createAnchorFileValue(db, from, t1, { tStart: 1, tEnd: 2 }, libA);
     tagOps.createTextFileValue(db, to, t1, 'same', libA);
     tagOps.createRefFileValue(db, from, t1, t3, libA); //t3 instance on from, via ref
-    tagOps.createTextFileValue(db, from, tb, 'other-lib', libB);
+    tagOps.createTextFileValue(db, fromB, tb, 'other-lib', libB);
     setExemplar(db, t1, from, libA, { polarity: 'positive', description: 'from' }, null);
     setExemplar(db, t2, from, libA, { polarity: 'positive', description: 'from' }, null);
     setExemplar(db, t2, to, libA, { polarity: 'negative', description: 'to' }, null);
@@ -141,11 +155,11 @@ describe('merge_operations', () => {
     expect(
       count(
         'SELECT COUNT(*) n FROM file_tag_relationships WHERE file_id = ? AND tag_id = ?',
-        from,
+        fromB,
         tb,
       ),
     ).toBe(1);
-    expect(valuesOf(from, tb)).toBe(1);
+    expect(valuesOf(fromB, tb)).toBe(1);
     //No orphan value rows on `from` for the library's tags.
     expect(
       count(
@@ -195,7 +209,7 @@ describe('merge_operations', () => {
     expect(libraryHasMerges(db, libB)).toBe(false);
     expect(resolvePrimary(db, libA, from)).toBe(to);
     expect(resolvePrimary(db, libA, to)).toBe(to);
-    expect(resolvePrimary(db, libB, from)).toBe(from);
+    expect(resolvePrimary(db, libB, fromB)).toBe(fromB);
     const map = resolvePrimaries(db, libA, [from, to, 999]);
     expect([...map]).toEqual([
       [from, to],
@@ -218,9 +232,13 @@ describe('merge_operations', () => {
 
     beforeEach(() => {
       files = ['g1', 'g2', 'g3', 'g4'].map((h, i) => {
-        const id = fileOps.createFile(db, h, 100 + i);
-        fileOps.createLocation(db, `g${i}.png`, libA, id);
-        return id;
+        return seedFile(db, {
+          libraryId: libA,
+          path: `g${i}.png`,
+          hash: h,
+          size: 100 + i,
+          metadata: null,
+        });
       });
     });
 
@@ -232,7 +250,7 @@ describe('merge_operations', () => {
       fp(a, 10, 10);
       fp(b, 20, 20);
       expect(chooseDefaultPrimary(db, [a, b, c])).toBe(b);
-      const same = fileOps.createFile(db, 'same', 101);
+      const same = seedOrphanFile(db, libA, 'same', 101);
       expect(
         chooseDefaultPrimary(
           db,
@@ -259,7 +277,7 @@ describe('merge_operations', () => {
 
     it('validates before it writes', () => {
       const [a, b] = files as [number, number];
-      const stray = fileOps.createFile(db, 'stray', 1);
+      const stray = seedOrphanFile(db, libB, 'stray');
       tagOps.tagFile(db, a, t1, libA);
       expect(() => mergeFiles(db, libA, [a, b, stray])).toThrow(NotFoundError);
       expect(() => mergeFiles(db, libA, [a, b], { primaryFileId: files[2]! })).toThrow(
@@ -334,7 +352,6 @@ describe('merge_operations', () => {
 
     it('reads the same group from a member and the primary', () => {
       const [a, b] = files as [number, number];
-      fileOps.createLocation(db, 'other.png', libB, b);
       expect(getGroup(db, libA, a)).toBeNull();
       mergeFiles(db, libA, [a, b], { primaryFileId: a, distance: 1 });
       const g = getGroup(db, libA, b)!;
@@ -393,9 +410,13 @@ describe('merge_operations', () => {
     beforeEach(() => {
       //Sizes 100, 101, 102: the largest size wins when no fingerprint exists.
       files = ['p1', 'p2', 'p3'].map((h, i) => {
-        const id = fileOps.createFile(db, h, 100 + i);
-        fileOps.createLocation(db, `p${i}.png`, libA, id);
-        return id;
+        return seedFile(db, {
+          libraryId: libA,
+          path: `p${i}.png`,
+          hash: h,
+          size: 100 + i,
+          metadata: null,
+        });
       });
     });
 

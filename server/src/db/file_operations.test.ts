@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedLocation, seedOrphanFile } from '../test/helpers.ts';
 import * as libOps from './library_operations.ts';
 import {
-  createFile,
-  createLocation,
   filesInLibrary,
+  findFileByContent,
   getFileSummaries,
   getLocationsInLibrary,
+  getShownLocations,
   locationMetadata,
-  migrateFileData,
+  copyFileData,
+  deleteFile,
+  deleteFileIfEmpty,
   updateLocationMissing,
 } from './file_operations.ts';
 import { mergeFiles } from './merge_operations.ts';
@@ -26,9 +28,30 @@ describe('file_operations', () => {
   afterEach(() => db.close());
 
   let nextHash = 0;
-  const makeFile = (size = 1) => createFile(db, `hash${nextHash++}`, size);
-  const locate = (fileId: number, path: string, lib: number = libraryId) =>
-    createLocation(db, path, lib, fileId, locationMetadata(path, null, null));
+  const makeFile = (size = 1, lib: number = libraryId) =>
+    seedOrphanFile(db, lib, `hash${nextHash++}`, size);
+  const locate = (fileId: number, path: string, lib: number = libraryId, size = 1, hash?: string) =>
+    seedLocation(db, fileId, {
+      libraryId: lib,
+      path,
+      size,
+      hash,
+      metadata: locationMetadata(path, null, null),
+    });
+
+  describe('findFileByContent', () => {
+    it('finds the file of a location with the hash in the same library only', () => {
+      const fileId = seedFile(db, { libraryId, path: 'a.jpg', hash: 'same' });
+      expect(findFileByContent(db, libraryId, 'same')).toBe(fileId);
+      expect(findFileByContent(db, otherLib, 'same')).toBeNull();
+      expect(findFileByContent(db, libraryId, 'other')).toBeNull();
+    });
+
+    it('does not find a file that has no location', () => {
+      seedOrphanFile(db, libraryId, 'lonely');
+      expect(findFileByContent(db, libraryId, 'lonely')).toBeNull();
+    });
+  });
 
   /** Inserts a tag directly, so these tests do not depend on tagging_operations. */
   const insertTag = (lib: number = libraryId) => {
@@ -57,25 +80,22 @@ describe('file_operations', () => {
         .all(fileId) as { tag_id: number }[]
     ).map((r) => r.tag_id);
 
-  describe('migrateFileData', () => {
-    it('copies only the scanning library tags and bumps file_count for new rows only', () => {
+  describe('copyFileData', () => {
+    it('copies the tags and bumps file_count for new rows only', () => {
       const oldFile = makeFile();
       const newFile = makeFile();
       const a = insertTag();
       const b = insertTag();
-      const foreign = insertTag(otherLib);
       applyTag(oldFile, a);
       applyTag(oldFile, b);
-      applyTag(oldFile, foreign);
       //The new content already has `b`, so copying must not count it again.
       applyTag(newFile, b);
 
-      migrateFileData(db, oldFile, newFile, libraryId);
+      copyFileData(db, oldFile, newFile);
 
       expect(tagsOf(newFile)).toEqual([a, b]);
       expect(fileCount(a)).toBe(2);
       expect(fileCount(b)).toBe(2);
-      expect(fileCount(foreign)).toBe(1);
     });
 
     it('keeps file_count equal to the real instance count', () => {
@@ -83,8 +103,8 @@ describe('file_operations', () => {
       const newFile = makeFile();
       const a = insertTag();
       applyTag(oldFile, a);
-      migrateFileData(db, oldFile, newFile, libraryId);
-      migrateFileData(db, oldFile, newFile, libraryId);
+      copyFileData(db, oldFile, newFile);
+      copyFileData(db, oldFile, newFile);
       const actual = (
         db.prepare('SELECT COUNT(*) AS n FROM file_tag_relationships WHERE tag_id = ?').get(a) as {
           n: number;
@@ -95,7 +115,7 @@ describe('file_operations', () => {
     });
   });
 
-  describe('migrateFileData exemplars', () => {
+  describe('copyFileData exemplars', () => {
     const addExemplar = (
       fileId: number,
       tagId: number,
@@ -127,17 +147,9 @@ describe('file_operations', () => {
       const b = insertTag();
       addExemplar(oldFile, a, 'positive', 'good', 3, t0);
       addExemplar(oldFile, b, 'negative', 'bad', 1, t0);
-      migrateFileData(db, oldFile, newFile, libraryId);
+      copyFileData(db, oldFile, newFile);
       expect(rowsOf(newFile)).toEqual(rowsOf(oldFile));
       expect(rowsOf(newFile)).toHaveLength(2);
-    });
-
-    it('does not copy the exemplar of a tag in another library', () => {
-      const oldFile = makeFile();
-      const newFile = makeFile();
-      addExemplar(oldFile, insertTag(otherLib), 'positive', '', 0, t0);
-      migrateFileData(db, oldFile, newFile, libraryId);
-      expect(rowsOf(newFile)).toEqual([]);
     });
 
     it('keeps an existing row on the new file', () => {
@@ -146,7 +158,7 @@ describe('file_operations', () => {
       const a = insertTag();
       addExemplar(oldFile, a, 'positive', 'old', 0, t0);
       addExemplar(newFile, a, 'negative', 'new', 5, t0);
-      migrateFileData(db, oldFile, newFile, libraryId);
+      copyFileData(db, oldFile, newFile);
       expect(rowsOf(newFile)).toEqual([
         expect.objectContaining({ polarity: 'negative', description: 'new', position: 5 }),
       ]);
@@ -156,39 +168,10 @@ describe('file_operations', () => {
       const oldFile = makeFile();
       const newFile = makeFile();
       addExemplar(oldFile, insertTag(), 'positive', 'x', 0, t0);
-      migrateFileData(db, oldFile, newFile, libraryId);
-      migrateFileData(db, oldFile, newFile, libraryId);
+      copyFileData(db, oldFile, newFile);
+      copyFileData(db, oldFile, newFile);
       expect(rowsOf(oldFile)).toHaveLength(1);
       expect(rowsOf(newFile)).toHaveLength(1);
-    });
-  });
-
-  describe('migrateFileData from a member', () => {
-    it('reads the tags and exemplars of the primary and does not join the group', () => {
-      const primary = makeFile();
-      const member = makeFile();
-      const newFile = makeFile();
-      db.prepare(
-        `INSERT INTO file_merges (library_id, file_id, primary_file_id, merged_at)
-         VALUES (?, ?, ?, ?)`,
-      ).run(libraryId, member, primary, '2025-01-01T00:00:00.000Z');
-      const a = insertTag();
-      applyTag(primary, a);
-      db.prepare(
-        `INSERT INTO tag_exemplars (tag_id, file_id, polarity, description, position, created_at, updated_at)
-         VALUES (?, ?, 'positive', 'x', 0, ?, ?)`,
-      ).run(a, primary, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z');
-
-      migrateFileData(db, member, newFile, libraryId);
-
-      expect(tagsOf(newFile)).toEqual([a]);
-      expect(fileCount(a)).toBe(2);
-      expect(
-        db.prepare('SELECT COUNT(*) AS n FROM tag_exemplars WHERE file_id = ?').get(newFile),
-      ).toEqual({ n: 1 });
-      expect(
-        db.prepare('SELECT COUNT(*) AS n FROM file_merges WHERE file_id = ?').get(newFile),
-      ).toEqual({ n: 0 });
     });
   });
 
@@ -198,9 +181,9 @@ describe('file_operations', () => {
       locate(here, 'a.png');
       const missing = makeFile();
       updateLocationMissing(db, locate(missing, 'b.png'));
-      const elsewhere = makeFile();
+      const elsewhere = makeFile(1, otherLib);
       locate(elsewhere, 'c.png', otherLib);
-      const nowhere = makeFile();
+      const nowhere = makeFile(1, otherLib);
 
       expect(filesInLibrary(db, [here, missing, elsewhere, nowhere, 9999], libraryId)).toEqual(
         new Set([here, missing]),
@@ -237,19 +220,62 @@ describe('file_operations', () => {
     });
   });
 
+  describe('getShownLocations', () => {
+    it('shows the cover when it is present', () => {
+      const f = makeFile();
+      locate(f, 'a.png');
+      const cover = locate(f, 'z.png');
+      db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(cover, f);
+      expect(getShownLocations(db, [f]).get(f)!.location_id).toBe(cover);
+    });
+
+    it('falls back to the first present location by path when the cover is missing', () => {
+      const f = makeFile();
+      updateLocationMissing(db, locate(f, 'a.png'));
+      const present = locate(f, 'm.png');
+      locate(f, 'z.png');
+      const cover = locate(f, 'c.png');
+      db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(cover, f);
+      updateLocationMissing(db, cover);
+      expect(getShownLocations(db, [f]).get(f)!.location_id).toBe(
+        (
+          db.prepare("SELECT location_id FROM locations WHERE path = 'm.png'").get() as {
+            location_id: number;
+          }
+        ).location_id,
+      );
+      expect(present).toBeGreaterThan(0);
+    });
+
+    it('takes the first location by path when all are missing, and skips files with none', () => {
+      const f = makeFile();
+      updateLocationMissing(db, locate(f, 'b.png'));
+      const first = locate(f, 'a.png');
+      updateLocationMissing(db, first);
+      db.prepare(
+        'UPDATE files SET cover_location_id = (SELECT location_id FROM locations WHERE path = ?) WHERE file_id = ?',
+      ).run('b.png', f);
+      const orphan = makeFile();
+      const shown = getShownLocations(db, [f, orphan]);
+      expect(shown.get(f)!.location_id).toBe(first);
+      expect(shown.has(orphan)).toBe(false);
+    });
+  });
+
   describe('getFileSummaries', () => {
     it('summarizes files in the given order and skips files outside the library', () => {
       const big = makeFile(2048);
-      locate(big, 'photos/b.png');
-      updateLocationMissing(db, locate(big, 'photos/a.jpg'));
-      locate(big, 'c.txt', otherLib);
+      locate(big, 'photos/b.png', libraryId, 2048);
+      updateLocationMissing(db, locate(big, 'photos/a.jpg', libraryId, 2048));
       const gone = makeFile(10);
-      updateLocationMissing(db, locate(gone, 'old/z.mp4'));
-      updateLocationMissing(db, locate(gone, 'old/y.mp4'));
-      const foreign = makeFile();
+      updateLocationMissing(db, locate(gone, 'old/z.mp4', libraryId, 10, 'same'));
+      const shownGone = locate(gone, 'old/y.mp4', libraryId, 10, 'same');
+      updateLocationMissing(db, shownGone);
+      const foreign = makeFile(1, otherLib);
       locate(foreign, 'f.png', otherLib);
 
-      expect(getFileSummaries(db, [gone, foreign, big], libraryId)).toEqual([
+      const summaries = getFileSummaries(db, [gone, foreign, big], libraryId);
+      expect(summaries).toEqual([
         {
           fileId: gone,
           name: 'y.mp4',
@@ -259,6 +285,8 @@ describe('file_operations', () => {
           size: 10,
           missing: true,
           locationCount: 2,
+          variantCount: 1,
+          coverLocationId: shownGone,
           memberCount: 0,
         },
         {
@@ -270,10 +298,28 @@ describe('file_operations', () => {
           size: 2048,
           missing: false,
           locationCount: 2,
+          variantCount: 2,
+          coverLocationId: summaries[1]!.coverLocationId,
           memberCount: 0,
         },
       ]);
+      expect(getLocationsInLibrary(db, [big], libraryId).get(big)![1]!.location_id).toBe(
+        summaries[1]!.coverLocationId,
+      );
       expect(getFileSummaries(db, [], libraryId)).toEqual([]);
+    });
+
+    it('shows the cover, size and path of the cover location', () => {
+      const f = makeFile();
+      locate(f, 'a.png', libraryId, 5);
+      const cover = locate(f, 'z.png', libraryId, 99);
+      db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(cover, f);
+      expect(getFileSummaries(db, [f], libraryId)[0]).toMatchObject({
+        path: 'z.png',
+        size: 99,
+        coverLocationId: cover,
+        variantCount: 2,
+      });
     });
 
     it('counts the members of a primary', () => {
@@ -292,6 +338,63 @@ describe('file_operations', () => {
       expect(getFileSummaries(db, [a, b, c], libraryId).map((s) => s.memberCount)).toEqual([
         2, 0, 0,
       ]);
+    });
+  });
+
+  describe('copyFileData values', () => {
+    it('copies text values once and refuses the same file', () => {
+      const from = makeFile();
+      const to = makeFile();
+      const a = insertTag();
+      applyTag(from, a);
+      const v = Number(
+        db
+          .prepare("INSERT INTO file_tag_values (file_id, tag_id, kind) VALUES (?, ?, 'text')")
+          .run(from, a).lastInsertRowid,
+      );
+      db.prepare('INSERT INTO file_tag_value_text (value_id, text_value) VALUES (?, ?)').run(
+        v,
+        'hello',
+      );
+      copyFileData(db, from, to);
+      copyFileData(db, from, to);
+      const n = (f: number) =>
+        (
+          db.prepare('SELECT COUNT(*) AS n FROM file_tag_values WHERE file_id = ?').get(f) as {
+            n: number;
+          }
+        ).n;
+      expect(n(to)).toBe(1);
+      expect(n(from)).toBe(1);
+      expect(() => copyFileData(db, from, from)).toThrow();
+    });
+  });
+
+  describe('deleteFile', () => {
+    it('decreases file_count for each tag instance and deletes the row', () => {
+      const f = makeFile();
+      const other = makeFile();
+      const a = insertTag();
+      const b = insertTag();
+      applyTag(f, a);
+      applyTag(f, b);
+      applyTag(other, b);
+      deleteFile(db, f);
+      expect(fileCount(a)).toBe(0);
+      expect(fileCount(b)).toBe(1);
+      expect(db.prepare('SELECT 1 FROM files WHERE file_id = ?').get(f)).toBeUndefined();
+      expect(tagsOf(f)).toEqual([]);
+    });
+  });
+
+  describe('deleteFileIfEmpty', () => {
+    it('keeps a file with a location and deletes one without', () => {
+      const kept = seedFile(db, { libraryId, path: 'k.png' });
+      const empty = makeFile();
+      expect(deleteFileIfEmpty(db, kept)).toBe(false);
+      expect(deleteFileIfEmpty(db, empty)).toBe(true);
+      expect(db.prepare('SELECT 1 FROM files WHERE file_id = ?').get(kept)).toBeDefined();
+      expect(db.prepare('SELECT 1 FROM files WHERE file_id = ?').get(empty)).toBeUndefined();
     });
   });
 });

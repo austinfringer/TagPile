@@ -1,9 +1,8 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createFile, createLocation } from '../db/file_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import { addCandidate, getGroup, isRejected, mergeFiles } from '../db/merge_operations.ts';
-import { createTestApp, loginTestUser } from '../test/helpers.ts';
+import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
 
 describe('library merge routes', () => {
   const { app, db } = createTestApp();
@@ -41,12 +40,23 @@ describe('library merge routes', () => {
     db.exec('DELETE FROM locations; DELETE FROM files;');
     f = [];
     for (let i = 0; i < 4; i++) {
-      const id = createFile(db, `hash-${i}`, 10 + i);
-      createLocation(db, `f${i}.png`, libA, id);
-      f.push(id);
+      f.push(
+        seedFile(db, {
+          libraryId: libA,
+          path: `f${i}.png`,
+          hash: `hash-${i}`,
+          size: 10 + i,
+          metadata: null,
+        }),
+      );
     }
-    fileB = createFile(db, 'hash-b', 5);
-    createLocation(db, 'other.png', libB, fileB);
+    fileB = seedFile(db, {
+      libraryId: libB,
+      path: 'other.png',
+      hash: 'hash-b',
+      size: 5,
+      metadata: null,
+    });
   });
 
   describe('POST /merges', () => {

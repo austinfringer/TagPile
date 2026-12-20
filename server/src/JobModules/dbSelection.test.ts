@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as Path from 'node:path';
 import type { Db } from '../db/index.ts';
-import { createFile, createLocation } from '../db/file_operations.ts';
 import { createLibrary } from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile, seedLocation } from '../test/helpers.ts';
 import { DbSelectionWalker } from './dbSelection.ts';
 import type { JobSelection } from './selection.ts';
 
@@ -24,9 +23,7 @@ describe('DbSelectionWalker', () => {
 
   const add = (path: string, missing = false, hash = `h-${path}`) => {
     const stored = Path.join(...path.split('/'));
-    const id = createFile(db, hash, 1);
-    createLocation(db, stored, lib, id);
-    if (missing) db.prepare('UPDATE locations SET missing = 1 WHERE path = ?').run(stored);
+    const id = seedFile(db, { libraryId: lib, path: stored, hash, metadata: null, missing });
     ids[path] = id;
     return id;
   };
@@ -74,7 +71,7 @@ describe('DbSelectionWalker', () => {
 
   it('dedupes files across locations, roots and fileIds', () => {
     const id = add('a/1.png', false, 'same');
-    createLocation(db, Path.join('a', '2.png'), lib, id);
+    seedLocation(db, id, { libraryId: lib, path: Path.join('a', '2.png'), metadata: null });
     const { entries } = run(sel({ directories: ['a'], fileIds: [id] }));
     expect(entries).toHaveLength(1);
   });

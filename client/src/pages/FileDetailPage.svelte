@@ -261,17 +261,6 @@
             <dd>{formatDateTime(location.modified_at)}</dd>
             <dt>Last seen</dt>
             <dd>{formatDateTime(location.last_seen)}</dd>
-            <dt>Previous content</dt>
-            <dd>
-              {#if location.previous_file_id !== null}
-                {@const previous = location.previous_file_id}
-                <button type="button" class="link" onclick={() => navigate(`/files/${previous}`)}>
-                  File #{previous}
-                </button>
-              {:else}
-                —
-              {/if}
-            </dd>
           </dl>
         </article>
       {/each}

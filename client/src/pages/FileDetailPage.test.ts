@@ -33,7 +33,6 @@ function detail(overrides: Partial<FileDetail['file']> = {}): FileDetail {
         path: 'photos/sunset.jpg',
         last_seen: 1_700_000_000_000,
         missing: 0,
-        previous_file_id: 7,
         extension: 'jpg',
         type: 'image',
         created_at: 1_600_000_000_000,
@@ -46,7 +45,6 @@ function detail(overrides: Partial<FileDetail['file']> = {}): FileDetail {
         path: 'old/copy.jpg',
         last_seen: 1_700_000_000_000,
         missing: 1,
-        previous_file_id: null,
         extension: 'jpg',
         type: 'image',
         created_at: null,
@@ -188,7 +186,6 @@ describe('FileDetailPage', () => {
     ).toBeInTheDocument();
     expect(within(locations).getByText('Present')).toBeInTheDocument();
     expect(within(locations).getByText('Missing')).toBeInTheDocument();
-    expect(within(locations).getByRole('button', { name: 'File #7' })).toBeInTheDocument();
   });
 
   it('groups the tags under their nearest category through plain parents', async () => {

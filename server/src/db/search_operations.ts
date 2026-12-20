@@ -614,7 +614,7 @@ function locationCondition(ctx: Ctx, condSql: string, condParams: SqlValue[]): C
 function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFilter): Compiled {
   if (name === 'size') {
     const { op, value } = metadataCompare(filter, parseSize, 'size');
-    return { sql: `files.size ${op} ?`, params: [value] };
+    return locationCondition(ctx, `l.size ${op} ?`, [value]);
   }
   if (name === 'created_at' || name === 'modified_at') {
     const { op, value } = metadataCompare(
@@ -702,7 +702,9 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
   for (const sort of parsed.sorts) {
     const dir = sort.descending ? 'DESC' : 'ASC';
     if (sort.field === 'size') {
-      orderBy.push(`files.size ${dir}`);
+      orderBy.push(
+        `(SELECT MAX(sl.size) FROM locations sl WHERE sl.file_id = files.file_id) ${dir}`,
+      );
       continue;
     }
     //The key reads the locations of `files.file_id` only: for a group, that is the primary.
@@ -724,9 +726,7 @@ export function search(
   { limit, offset, count = true }: SearchOptions = {},
 ): SearchResult {
   const compiled = compileSearch(db, query, libraryId);
-  const whereParts = [
-    'EXISTS (SELECT 1 FROM locations vl WHERE vl.file_id = files.file_id AND vl.library_id = ?)',
-  ];
+  const whereParts = ['files.library_id = ?'];
   const params: SqlValue[] = [libraryId];
   if (compiled.merged) {
     //A member shows only through its primary.
@@ -742,11 +742,10 @@ export function search(
   const orderParams = compiled.orderParams;
 
   const where = whereParts.join(' AND ');
-  //With no set terms, every file of the library matches. The (library_id, file_id) index
-  //counts them without a pass over `files`.
+  //With no set terms, every file of the library matches. The (library_id) index counts them.
   const countSql =
     compiled.where === null && !compiled.merged
-      ? 'SELECT COUNT(DISTINCT file_id) AS total FROM locations WHERE library_id = ?'
+      ? 'SELECT COUNT(*) AS total FROM files WHERE library_id = ?'
       : `SELECT COUNT(*) AS total FROM files WHERE ${where}`;
   const total = count ? (db.prepare(countSql).get(...params) as { total: number }).total : null;
 
@@ -775,12 +774,10 @@ export function tagCountsForQuery(db: Db, query: string, libraryId: number): Tag
   //Members hold no tags, so they cannot change a count. With merges the query still skips them.
   const files =
     compiled.where === null
-      ? { sql: 'SELECT file_id FROM locations WHERE library_id = ?', params: [libraryId] }
+      ? { sql: 'SELECT file_id FROM files WHERE library_id = ?', params: [libraryId] }
       : {
           sql: `SELECT files.file_id FROM files
-            WHERE EXISTS (SELECT 1 FROM locations vl
-              WHERE vl.file_id = files.file_id AND vl.library_id = ?)
-            AND ${compiled.where.sql}`,
+            WHERE files.library_id = ? AND ${compiled.where.sql}`,
           params: [libraryId, ...compiled.where.params],
         };
   const rows = db

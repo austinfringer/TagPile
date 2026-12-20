@@ -1,6 +1,6 @@
 import type { Db } from './index.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
-import { extensionFromPath, fileHasLocationInLibrary } from './file_operations.ts';
+import { copyFileData, extensionFromPath, fileHasLocationInLibrary } from './file_operations.ts';
 import { getFingerprint } from './fingerprint_operations.ts';
 import { inClause } from './library_operations.ts';
 
@@ -46,135 +46,15 @@ function assertDifferent(fromFileId: number, toFileId: number): void {
   if (fromFileId === toFileId) throw new ValidationError('The source and target file are the same');
 }
 
-type ValueRow = { value_id: number; tag_id: number; kind: string };
-
-/** Copies the tags, values, and exemplars of `libraryId` from one file to another. The source
- *  keeps its rows. `tags.file_count` grows only for an instance the insert adds. */
+/** Wrapper for the old signature. T02-09 removes it. */
 export function copyLibraryFileData(
   db: Db,
   libraryId: number,
   fromFileId: number,
   toFileId: number,
 ): void {
-  assertDifferent(fromFileId, toFileId);
-  db.transaction(() => {
-    const insertInstance = db.prepare(
-      'INSERT OR IGNORE INTO file_tag_relationships (file_id, tag_id) VALUES (?, ?)',
-    );
-    const bump = db.prepare('UPDATE tags SET file_count = file_count + 1 WHERE tag_id = ?');
-    const ensureInstance = (tagId: number) => {
-      if (insertInstance.run(toFileId, tagId).changes > 0) bump.run(tagId);
-    };
-
-    //1. Instances.
-    const tagIds = db
-      .prepare(
-        `SELECT ftr.tag_id FROM file_tag_relationships ftr
-         JOIN tags t ON t.tag_id = ftr.tag_id
-         WHERE ftr.file_id = ? AND t.library_id = ?`,
-      )
-      .all(fromFileId, libraryId) as { tag_id: number }[];
-    for (const { tag_id } of tagIds) ensureInstance(tag_id);
-
-    //2. Values. Skip a value that `to` has already.
-    const values = db
-      .prepare(
-        `SELECT v.value_id, v.tag_id, v.kind FROM file_tag_values v
-         JOIN tags t ON t.tag_id = v.tag_id
-         WHERE v.file_id = ? AND t.library_id = ?
-         ORDER BY v.value_id`,
-      )
-      .all(fromFileId, libraryId) as ValueRow[];
-    const newValue = db.prepare(
-      'INSERT INTO file_tag_values (file_id, tag_id, kind) VALUES (?, ?, ?)',
-    );
-    for (const v of values) {
-      let exists: unknown;
-      let insertPayload: (valueId: number) => void;
-      if (v.kind === 'text') {
-        const p = db
-          .prepare('SELECT text_value FROM file_tag_value_text WHERE value_id = ?')
-          .get(v.value_id) as { text_value: string };
-        exists = db
-          .prepare(
-            `SELECT 1 FROM file_tag_values w JOIN file_tag_value_text p ON p.value_id = w.value_id
-             WHERE w.file_id = ? AND w.tag_id = ? AND w.kind = 'text' AND p.text_value = ?`,
-          )
-          .get(toFileId, v.tag_id, p.text_value);
-        insertPayload = (id) =>
-          db
-            .prepare('INSERT INTO file_tag_value_text (value_id, text_value) VALUES (?, ?)')
-            .run(id, p.text_value);
-      } else if (v.kind === 'number') {
-        const p = db
-          .prepare('SELECT num_value FROM file_tag_value_number WHERE value_id = ?')
-          .get(v.value_id) as { num_value: number };
-        exists = db
-          .prepare(
-            `SELECT 1 FROM file_tag_values w JOIN file_tag_value_number p ON p.value_id = w.value_id
-             WHERE w.file_id = ? AND w.tag_id = ? AND w.kind = 'number' AND p.num_value = ?`,
-          )
-          .get(toFileId, v.tag_id, p.num_value);
-        insertPayload = (id) =>
-          db
-            .prepare('INSERT INTO file_tag_value_number (value_id, num_value) VALUES (?, ?)')
-            .run(id, p.num_value);
-      } else if (v.kind === 'anchor') {
-        const p = db
-          .prepare(
-            'SELECT t_start, t_end, rx, ry, rw, rh FROM file_tag_value_anchor WHERE value_id = ?',
-          )
-          .get(v.value_id) as Record<string, number | null>;
-        exists = db
-          .prepare(
-            `SELECT 1 FROM file_tag_values w JOIN file_tag_value_anchor p ON p.value_id = w.value_id
-             WHERE w.file_id = ? AND w.tag_id = ? AND w.kind = 'anchor'
-               AND p.t_start IS ? AND p.t_end IS ? AND p.rx IS ? AND p.ry IS ?
-               AND p.rw IS ? AND p.rh IS ?`,
-          )
-          .get(toFileId, v.tag_id, p.t_start, p.t_end, p.rx, p.ry, p.rw, p.rh);
-        insertPayload = (id) =>
-          db
-            .prepare(
-              `INSERT INTO file_tag_value_anchor (value_id, t_start, t_end, rx, ry, rw, rh)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(id, p.t_start, p.t_end, p.rx, p.ry, p.rw, p.rh);
-      } else if (v.kind === 'tag') {
-        const p = db
-          .prepare('SELECT ref_tag_id FROM file_tag_value_tag WHERE value_id = ?')
-          .get(v.value_id) as { ref_tag_id: number };
-        exists = db
-          .prepare(
-            `SELECT 1 FROM file_tag_values w JOIN file_tag_value_tag p ON p.value_id = w.value_id
-             WHERE w.file_id = ? AND w.tag_id = ? AND w.kind = 'tag' AND p.ref_tag_id = ?`,
-          )
-          .get(toFileId, v.tag_id, p.ref_tag_id);
-        insertPayload = (id) => {
-          //The payload has a foreign key to the instance on `to`.
-          ensureInstance(p.ref_tag_id);
-          db.prepare(
-            'INSERT INTO file_tag_value_tag (value_id, file_id, ref_tag_id) VALUES (?, ?, ?)',
-          ).run(id, toFileId, p.ref_tag_id);
-        };
-      } else {
-        continue;
-      }
-      if (exists) continue;
-      const id = Number(newValue.run(toFileId, v.tag_id, v.kind).lastInsertRowid);
-      insertPayload(id);
-    }
-
-    //3. Exemplars. A row of `to` wins.
-    db.prepare(
-      `INSERT OR IGNORE INTO tag_exemplars
-         (tag_id, file_id, polarity, description, position, created_by, created_at, updated_at)
-       SELECT e.tag_id, ?, e.polarity, e.description, e.position, e.created_by, e.created_at, ?
-       FROM tag_exemplars e
-       JOIN tags t ON t.tag_id = e.tag_id
-       WHERE e.file_id = ? AND t.library_id = ?`,
-    ).run(toFileId, new Date().toISOString(), fromFileId, libraryId);
-  })();
+  void libraryId;
+  copyFileData(db, fromFileId, toFileId);
 }
 
 /** Moves the tags, values, and exemplars of `libraryId` from one file to another. */
@@ -218,10 +98,10 @@ export function moveLibraryFileData(
 }
 
 /** The best file to keep as primary: the largest `width * height` (no fingerprint counts as 0),
- *  then the largest `files.size`, then the lowest `file_id`. */
+ *  then the largest location size, then the lowest `file_id`. */
 export function chooseDefaultPrimary(db: Db, fileIds: readonly number[]): number {
   if (fileIds.length === 0) throw new ValidationError('No files to choose from');
-  const sizeOf = db.prepare('SELECT size FROM files WHERE file_id = ?');
+  const sizeOf = db.prepare('SELECT MAX(size) AS size FROM locations WHERE file_id = ?');
   let best: { id: number; area: number; size: number } | null = null;
   for (const id of fileIds) {
     const fp = getFingerprint(db, id);
@@ -458,8 +338,9 @@ export function getGroup(db: Db, libraryId: number, fileId: number): FileGroup |
   if (merged.length === 0) return null;
   const entries = [{ file_id: primary, distance: null as number | null }, ...merged];
   const members = entries.map((e): FileGroupMember => {
-    const file = db.prepare('SELECT size FROM files WHERE file_id = ?').get(e.file_id) as
-      { size: number } | undefined;
+    const file = db
+      .prepare('SELECT MAX(size) AS size FROM locations WHERE file_id = ?')
+      .get(e.file_id) as { size: number } | undefined;
     const fp = getFingerprint(db, e.file_id);
     const locs = db
       .prepare(

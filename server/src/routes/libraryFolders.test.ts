@@ -1,14 +1,13 @@
 import Path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
 import { mergeFiles } from '../db/merge_operations.ts';
 import * as libOps from '../db/library_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import { openDatabase } from '../db/index.ts';
 import { createServices } from '../services/index.ts';
 import { PreviewService, type PreviewGenerator } from '../services/previewService.ts';
-import { createTestApp, createTestDb, loginTestUser } from '../test/helpers.ts';
+import { createTestApp, createTestDb, loginTestUser, seedFile } from '../test/helpers.ts';
 
 describe('library folder routes', () => {
   const { app, db } = createTestApp();
@@ -43,12 +42,15 @@ describe('library folder routes', () => {
     ids = {};
     for (const api of ['photos/a.png', 'photos/b.jpg', 'photos/old/c.png', 'docs/d.txt', 'e.png']) {
       const stored = Path.join(...api.split('/'));
-      const id = createFile(db, `hash-${api}`, 10);
-      createLocation(db, stored, libA, id, locationMetadata(stored, 0, 0));
-      ids[api] = id;
+      ids[api] = seedFile(db, { libraryId: libA, path: stored, hash: `hash-${api}`, size: 10 });
     }
-    fileB = createFile(db, 'hash-b', 5);
-    createLocation(db, 'other.png', libB, fileB);
+    fileB = seedFile(db, {
+      libraryId: libB,
+      path: 'other.png',
+      hash: 'hash-b',
+      size: 5,
+      metadata: null,
+    });
     cat = tagOps.createTag(db, { alias: 'cat', libraryId: libA });
     tagOps.tagFile(db, ids['photos/old/c.png']!, cat, libA);
   });
@@ -282,9 +284,7 @@ describe('default folder previews', () => {
     libOps.addMember(db, libraryId, user.user.id, 'owner');
     const add = (api: string) => {
       const stored = Path.join(...api.split('/'));
-      const id = createFile(db, `hash-${api}`, 10);
-      createLocation(db, stored, libraryId, id, locationMetadata(stored, 0, 0));
-      return id;
+      return seedFile(db, { libraryId, path: stored, hash: `hash-${api}`, size: 10 });
     };
     add('d/a.png');
     const text = add('d/b.txt');

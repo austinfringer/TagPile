@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTestDb, namesFrom } from '../test/helpers.ts';
+import {
+  createTestDb,
+  namesFrom,
+  seedFile,
+  seedLocation,
+  seedOrphanFile,
+} from '../test/helpers.ts';
 import * as fileOps from './file_operations.ts';
 import {
   childDirectoryNames,
@@ -40,16 +46,20 @@ describe('folder_operations', () => {
       size = 1,
     }: { fileId?: number; missing?: boolean; size?: number } = {},
   ) => {
-    const id = fileId ?? fileOps.createFile(db, `hash${nextHash++}`, size);
-    const locationId = fileOps.createLocation(
-      db,
-      path,
+    const hash = fileId === undefined ? `hash${nextHash++}` : undefined;
+    const seed = {
       libraryId,
-      id,
-      fileOps.locationMetadata(path, 1000 + nextHash, 2000 + nextHash),
-    );
-    if (missing) fileOps.updateLocationMissing(db, locationId);
-    return id;
+      path,
+      hash,
+      size,
+      missing,
+      metadata: fileOps.locationMetadata(path, 1000 + nextHash, 2000 + nextHash),
+    };
+    if (fileId !== undefined) {
+      seedLocation(db, fileId, seed);
+      return fileId;
+    }
+    return seedFile(db, seed);
   };
 
   const list = (dir: string, options = {}) =>
@@ -201,13 +211,12 @@ describe('folder_operations', () => {
 
     it('sorts the directories by their latest change, with no time last', () => {
       const at = (path: string, modified: number | null) =>
-        fileOps.createLocation(
-          db,
-          path,
+        seedFile(db, {
           libraryId,
-          fileOps.createFile(db, `hash${nextHash++}`, 1),
-          fileOps.locationMetadata(path, 1, modified),
-        );
+          path,
+          hash: `hash${nextHash++}`,
+          metadata: fileOps.locationMetadata(path, 1, modified),
+        });
       at('old/a.png', 10);
       at('new/a.png', 5);
       at('new/b.png', 50);
@@ -306,7 +315,11 @@ describe('folder_operations', () => {
 
     it('leaves out a pin whose file has no location in the library', () => {
       const a = add('p/a.png');
-      const elsewhere = fileOps.createFile(db, 'elsewhere', 1);
+      const elsewhere = seedOrphanFile(
+        db,
+        libOps.createLibrary(db, 'elsewhere-lib', '/data/elsewhere'),
+        'elsewhere',
+      );
       setFolderPreviews(db, libraryId, 'p', [elsewhere, a]);
       expect(list('').entries[0]).toMatchObject({ pinned: true, previewFileIds: [a] });
       setFolderPreviews(db, libraryId, 'p', [elsewhere]);
@@ -316,8 +329,7 @@ describe('folder_operations', () => {
     it('does not show another library', () => {
       add('a/x.png');
       const other = libOps.createLibrary(db, 'other', '/data/other');
-      const id = fileOps.createFile(db, 'other-hash', 1);
-      fileOps.createLocation(db, 'b/y.png', other, id);
+      seedFile(db, { libraryId: other, path: 'b/y.png', hash: 'other-hash', metadata: null });
       expect(names(list('').entries)).toEqual(['d:a']);
     });
 
@@ -364,7 +376,7 @@ describe('folder_operations', () => {
     it('gives the totals of the matching locations', () => {
       const cat = tagOps.createTag(db, { alias: 'cat', libraryId });
       const x = add('a/x.png', { size: 10 });
-      add('a/copy.png', { fileId: x });
+      add('a/copy.png', { fileId: x, size: 7 });
       add('a/b/y.png', { size: 5, missing: true });
       add('a/c/z.txt', { size: 1 });
       add('other.png', { size: 100 });
@@ -378,7 +390,7 @@ describe('folder_operations', () => {
         directFileCount: 2,
         directoryCount: 2,
         missingCount: 1,
-        totalSize: 26,
+        totalSize: 23,
         pinnedFileIds: [],
         previewFileIds: [x, x],
       });
@@ -390,7 +402,7 @@ describe('folder_operations', () => {
       ).toMatchObject({
         fileCount: 2,
         directoryCount: 0,
-        totalSize: 20,
+        totalSize: 17,
       });
       expect(folderInfo(db, libraryId, '', { query: '', previewExtensions }, '/')).toMatchObject({
         path: '',

@@ -6,9 +6,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import type { Db } from '../db/index.ts';
 import type { JobCallbacks } from '../services/jobManager.ts';
-import { createTestDb } from '../test/helpers.ts';
+import { createTestDb, seedFile } from '../test/helpers.ts';
 import { createLibrary } from '../db/library_operations.ts';
-import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
 import { getFingerprint } from '../db/fingerprint_operations.ts';
 import { hammingDistance } from '../services/fingerprint/phash.ts';
 import { listPendingCandidates, rejectCandidate } from '../db/merge_operations.ts';
@@ -69,11 +68,7 @@ describe('SimilarImagesModule', () => {
   function addFile(libraryId: number, root: string, path: string, bytes: Buffer): number {
     writeFileSync(join(root, path), bytes);
     const hash = createHash('sha256').update(bytes).digest('hex');
-    const known = db.prepare('SELECT file_id FROM files WHERE file_hash = ?').get(hash) as
-      { file_id: number } | undefined;
-    const fileId = known?.file_id ?? createFile(db, hash, bytes.length);
-    createLocation(db, path, libraryId, fileId, locationMetadata(path, 0, 0));
-    return fileId;
+    return seedFile(db, { libraryId, path, hash, size: bytes.length });
   }
 
   const module = () => new SimilarImagesModule({ previewService: previews });
@@ -243,7 +238,7 @@ describe('SimilarImagesModule', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM similar_candidates').get()).toEqual(before);
   });
 
-  it('merges in library B a file that a run in library A fingerprinted', async () => {
+  it('merges in library B without using a fingerprint of library A', async () => {
     addFile(libA, rootA, 'a.png', png);
     const inB = addFile(libB, rootB, 'a.png', png);
     addFile(libB, rootB, 'b.jpg', jpeg);
@@ -251,7 +246,8 @@ describe('SimilarImagesModule', () => {
     expect(first).toMatchObject({ fingerprinted: 1, merged: 0 });
     expect(merges(libB)).toHaveLength(0);
     const second = await runDone(options(libB));
-    expect(second).toMatchObject({ alreadyFingerprinted: 1, fingerprinted: 1, merged: 1 });
+    //Library B has its own file for the same bytes, so the run hashes both of its files.
+    expect(second).toMatchObject({ alreadyFingerprinted: 0, fingerprinted: 2, merged: 1 });
     expect(merges(libB)).toHaveLength(1);
     expect(merges(libA)).toHaveLength(0);
     expect([merges(libB)[0]!.file_id, merges(libB)[0]!.primary_file_id]).toContain(inB);

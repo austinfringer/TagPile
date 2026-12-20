@@ -5,14 +5,14 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as libOps from '../db/library_operations.ts';
-import { createFile, createLocation, locationMetadata } from '../db/file_operations.ts';
-import { createTestApp, loginTestUser } from '../test/helpers.ts';
+import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/helpers.ts';
 
 type TestFile = { fileId: number; path: string; bytes: Buffer };
 
 describe('preview routes', () => {
   const { app, db } = createTestApp();
   let alice: string; //owner of A
+  let libraryA: number;
   let rootA: string;
   let rootB: string;
   let large: TestFile; //800x600 -> resized webp preview
@@ -42,6 +42,7 @@ describe('preview routes', () => {
     rootB = mkdtempSync(join(tmpdir(), 'tagpile-previews-b-'));
     const libA = libOps.createLibrary(db, 'A', rootA);
     const libB = libOps.createLibrary(db, 'B', rootB);
+    libraryA = libA;
     libOps.addMember(db, libA, a.user.id, 'owner');
     libOps.addMember(db, libB, b.user.id, 'owner');
 
@@ -73,8 +74,12 @@ describe('preview routes', () => {
     const addFile = (root: string, libraryId: number, path: string): TestFile => {
       const bytes = buffers[path as keyof typeof buffers];
       writeFileSync(join(root, path), bytes);
-      const fileId = createFile(db, `hash-${path}`, bytes.length);
-      createLocation(db, path, libraryId, fileId, locationMetadata(path, 0, 0));
+      const fileId = seedFile(db, {
+        libraryId,
+        path,
+        hash: `hash-${path}`,
+        size: bytes.length,
+      });
       return { fileId, path, bytes };
     };
 
@@ -118,6 +123,23 @@ describe('preview routes', () => {
       expect(meta.format).toBe('webp');
       expect(meta.width).toBe(256);
       expect(meta.height).toBe(256);
+    });
+
+    it('shows the preview of the cover location of a file', async () => {
+      const cover = seedLocation(db, small.fileId, {
+        libraryId: libraryA,
+        path: 'cover.png',
+        hash: 'hash-cover.png',
+      });
+      writeFileSync(join(rootA, 'cover.png'), large.bytes);
+      db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(
+        cover,
+        small.fileId,
+      );
+      const res = await getBinary(`/api/previews/${small.fileId}`);
+      expect(res.headers['content-type']).toBe('image/webp');
+      db.prepare('UPDATE files SET cover_location_id = NULL WHERE file_id = ?').run(small.fileId);
+      db.prepare('DELETE FROM locations WHERE location_id = ?').run(cover);
     });
 
     it('serves a small image unchanged, with its original content type', async () => {

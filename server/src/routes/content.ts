@@ -7,7 +7,7 @@ import { inClause, isWithin, normalizeRootPath } from '../db/library_operations.
 
 export type ContentLocation = { fullPath: string; extension: string; size: number };
 
-type Key = { fileId: number } | { fileHash: string };
+type Key = { fileId: number } | { locationId: number } | { contentHash: string };
 
 /**
  * Finds a readable copy of a file: a non-missing location in one of `libraryIds` that is a
@@ -22,16 +22,24 @@ export async function findContent(
 ): Promise<ContentLocation | null> {
   if (libraryIds.length === 0) return null;
   const { sql, params } = inClause(libraryIds);
-  const [where, value] =
-    'fileId' in key ? ['l.file_id = ?', key.fileId] : ['f.file_hash = ?', key.fileHash];
+  //A file shows its cover first, then its present locations by path (PLAN 3.4).
+  const [where, value, order] =
+    'fileId' in key
+      ? [
+          'l.file_id = ?',
+          key.fileId,
+          `(l.location_id = (SELECT cover_location_id FROM files WHERE file_id = l.file_id)) DESC, l.path`,
+        ]
+      : 'locationId' in key
+        ? ['l.location_id = ?', key.locationId, 'l.location_id']
+        : ['l.content_hash = ?', key.contentHash, 'l.location_id'];
   const candidates = db
     .prepare(
       `SELECT l.path, l.extension, lib.root_path
        FROM locations l
-       JOIN files f ON f.file_id = l.file_id
        JOIN libraries lib ON lib.library_id = l.library_id
        WHERE ${where} AND l.missing = 0 AND l.library_id IN (${sql})
-       ORDER BY l.location_id`,
+       ORDER BY ${order}`,
     )
     .all(value, ...params) as { path: string; extension: string | null; root_path: string }[];
 
