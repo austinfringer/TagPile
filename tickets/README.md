@@ -1,6 +1,9 @@
 # Tickets
 
-This directory holds the implementation tickets for similar image detection. The plan is in `01-similar-images/PLAN.md`.
+This directory holds the implementation tickets. Each sub-plan has a `PLAN.md`:
+
+- `01-similar-images/`: similar image detection (implemented).
+- `02-file-groups/`: files as per-library groups of locations (replaces the groups of 01).
 
 ## Layout
 
