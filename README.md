@@ -179,36 +179,34 @@ The **Similar images** job finds copies of a picture. It finds re-encoded files,
 
 The job compares the pictures of the library with two distances. Each distance counts the bits that differ between two picture fingerprints (0 to 7):
 
-- **Merge at distance** (default 2): a picture at or below this distance joins the group of the picture it matches.
+- **Merge at distance** (default 2): a picture at or below this distance joins the file of the picture it matches.
 - **Review up to distance** (default 6): a picture above the merge distance, up to this distance, becomes a candidate for review.
 
 Clear **Merge automatically** to merge nothing. Then every match up to the review distance becomes a candidate, and you decide each one.
 
 The job compares two pictures only when their width-to-height ratios match within 2%.
 
-A group has one primary file and its copies. The primary keeps the tags, and the copies show the tags of the primary. A group belongs to one library. The same file can be in a group in one library and alone in another.
+A group is one file with several locations. The file belongs to one library. It keeps the tags, values, and exemplars. Its locations that have the same bytes form one **cluster**. A file with more than one cluster holds near-match copies. The **cover** is the location that shows the file in search, tiles, and the viewer. Nothing links across libraries: the same bytes in two libraries are two files.
 
 To review candidates, open the job page and use **Candidates to review**:
 
-- **Merge** joins the two groups.
+- **Merge** joins the two files into one.
 - **Not similar** keeps the two files apart. The job does not propose the pair again.
 
 **Rapid review** (the lightning button) shows one pair at a time, side by side, with the arrow keys:
 
-- **Left** or **Right**: merge the pair, and make the left or right file the primary.
+- **Left** or **Right**: merge the pair, and make the left or right picture the cover.
 - **Down**: not a match. The job does not propose the pair again.
 - **Up**: skip. The pair stays pending.
 - **Esc**: close.
 
-On a file page, **Similar files** lists the group of the file. **Make primary** makes a copy the primary of the group. **Detach** removes a copy from the group. The copy gets the tags of the primary, and the job does not propose it again.
+On a file page, **Locations** lists each cluster of the file with its paths, size, and pixel size. **Make cover** makes a cluster the cover. **Detach** moves a cluster to a new file. The new file gets a copy of the tags, and the job does not propose the pair again.
 
-In search, a group counts as one file. A tile of a primary shows `×N`, where N counts the primary and its copies. In the folder view, a tile of a copy shows `≈`.
+In search, a file counts one time. A tile of a file with more than one cluster shows `×N`, where N counts the clusters. In the folder view, a tile shows `≈` when its file has more than one cluster. In the viewer, the strip **Versions of this file** shows one picture for each cluster.
 
-The API route `GET /api/files/:id` covers all libraries and shows the tags of the file itself. A copy shows no tags there. Use `GET /api/libraries/:libraryId/files/:fileId` to see the tags of its group.
+When the content at a path changes, the location moves to the file of the new content, and the tags are copied. The similar-images job can merge the files again.
 
-### Limits
-
-- If the content at the path of a primary changes, and the old file is still in another library, the group can disappear from search in this library. A user can fix it with **Make primary** on a copy that has a location in this library.
+The API route `GET /api/libraries/:libraryId/files/:fileId` shows the tags of the file and its locations.
 
 ## Development
 

@@ -30,7 +30,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The tags of a file (the Tag page inspector, the file page, and the viewer) show under their nearest category, with the full category path as the heading.
 - The Browse and Tag pages remember their last query and folder.
 - `sort:` commands also order the folders in the folder view, by total size or by time.
-- Similar images: the Similar images job finds re-encoded, re-exported, resized, and re-uploaded copies of a picture. Copies join a group with one primary, which keeps the tags. Review candidates on the job page with Merge or Reject. The file page has a "Similar files" section with Make primary and Detach. Tiles show a `×N` badge for a group and a `≈` badge for a copy, and the viewer shows the copies of an image. New routes for groups and candidates are in `docs/TagSearchAPI.md`. Migration `0008_similar_images`.
+- Similar images: the Similar images job finds re-encoded, re-exported, resized, and re-uploaded copies of a picture. Files belong to one library and can hold near-match copies; the similar-images job merges them. A file has a cover location. Review candidates on the job page with Merge or Reject. The file page has a "Locations" section with Make cover and Detach. Tiles show a `×N` badge for a file with near-match copies and a `≈` badge in the folder view, and the viewer shows the versions of an image. New routes for merges, covers, and candidates are in `docs/TagSearchAPI.md`. Migrations `0008_file_groups` and `0009_drop_legacy`.
 
 ### Changed
 

@@ -137,7 +137,7 @@ Rules:
 - **Chained `:` splits into pairs.** `a:b:c` is `a:b b:c`. Because there is one instance per `(file, tag)`, the split is exact: the `b` instance in both pairs is the same row.
 - **Parents are transitive, components are not.** `character` matches a file tagged only `mario`. `mario` does not match a file tagged only `overalls`; a component is a separate instance that happens to point back at `mario`.
 
-A file group (see "Similar images" in the README) shows as one file in search: the primary, and no copy. A group matches a query when any of its files matches. Location metadata terms (`created_at`, `modified_at`, `type`, and `extension`) match when any file of the group has such a location in the library. `size` reads the primary only.
+A file with several locations (see "Similar images" in the README) shows as one file in search. Location metadata terms (`created_at`, `modified_at`, `type`, `extension`, and `size`) match when any location of the file matches. `sort:size` orders by the largest location.
 
 ## Implementation notes
 

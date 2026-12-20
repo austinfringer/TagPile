@@ -4,13 +4,13 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 
 ## Phases
 
-| Phase | Tickets      | Status      | Commit  |
-| ----- | ------------ | ----------- | ------- |
-| A     | T02-01 to 04 | done        | 758bdcf |
-| B     | T02-05 to 09 | done        | (this)  |
-| C     | T02-10       | in progress |         |
-| D     | T02-11 to 15 | in progress |         |
-| E     | T02-16, 17   | in progress |         |
+| Phase | Tickets      | Status | Commit  |
+| ----- | ------------ | ------ | ------- |
+| A     | T02-01 to 04 | done   | 758bdcf |
+| B     | T02-05 to 09 | done   | 4697592 |
+| C     | T02-10       | done   | 09f7c2c |
+| D     | T02-11 to 15 | done   | 298db2f |
+| E     | T02-16, 17   | done   | (this)  |
 
 ## Ticket log
 
@@ -29,8 +29,11 @@ Branch: `Similar-image-detection`. The 01 log is in git history (commit 219041d 
 - T02-13 done (Sonnet). `lib/files/clusters.ts`; Locations by cluster with Make cover and Detach. The page now reads `canTagFiles` from `fetchLibraries()`. Rows no longer show type, extension, created, and modified dates (open question for the user).
 - T02-14 done (Sonnet). Viewer prop `startLocationId`; strip "Versions of this file" from `fetchFile` + `clusterLocations`; `[` and `]` step clusters. The viewer still takes `fileIds`, so only the opened slide uses its location; other folder slides show the cover.
 - T02-15 done (Haiku). Rapid review shows and preloads cover location content; help text says "cover". Review list unchanged (no keep-this-one choice).
+- T02-16 done (Sonnet). `e2e/tests/similar-images.spec.ts`: merge (×2, ≈, Locations, Make cover, strip, Detach), save over, move, rapid review. Full E2E suite 11/11, run twice. No app bugs found.
+- T02-17 done (Sonnet). AGENTS.md (Database, testing, Similar images, Data model, client line), README, `docs/tags.md`, `docs/TagSearchAPI.md`, CHANGELOG. Sub-plan 02 is done.
 
 ## Notes and deviations
 
 - (Fixed in T02-05) Risk until T02-09 drops `file_merges`: `file_merges.primary_file_id` has no cascade, so a save over that empties a primary that still has members fails with a foreign key error. Old group data is gone after the migration, so only groups made after it can hit this.
-- Between Phase B and Phase D the client does not match the API (`group`, `memberCount`, `primaryFileId`). Unit tests mock the API, so `npm run ci` passes; the app breaks at runtime until T02-11 to T02-15.
+- (Fixed in Phase D) Between Phase B and Phase D the client does not match the API (`group`, `memberCount`, `primaryFileId`). Unit tests mock the API, so `npm run ci` passes; the app breaks at runtime until T02-11 to T02-15.
+- Open question for the user: the file page rows no longer show type, extension, created, and modified dates (T02-13).

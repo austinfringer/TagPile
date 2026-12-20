@@ -68,7 +68,7 @@ An unknown folder gets `404 { error: 'Folder not found' }` (except for `complete
 `FolderEntry` is one of:
 
 - `{ kind: 'directory', path, name, fileCount, missingCount, previewFileIds, pinned }`. `fileCount` and `missingCount` are recursive.
-- `{ kind: 'file', locationId, path, name, missing, file: FileSummary, primaryFileId }`. `primaryFileId` is the primary of the file of this location, or `null` when the file is not a member of a group. `missing` is the state of this location. `file.path`, `file.name`, and `file.missing` also come from this location.
+- `{ kind: 'file', locationId, path, name, missing, file: FileSummary, variantCount }`. `variantCount` is the number of distinct content hashes of the file of this location. `missing` is the state of this location. `file.path`, `file.name`, and `file.missing` also come from this location.
 
 `FolderInfo` = `{ path, name, fileCount, directFileCount, directoryCount, missingCount, totalSize, earliestCreated, latestModified, pinnedFileIds, previewFileIds }`. `totalSize` adds the file size one time for each location. `earliestCreated` and `latestModified` are epoch milliseconds or `null`.
 
