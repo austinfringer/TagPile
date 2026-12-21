@@ -125,6 +125,56 @@ describe('library merge routes', () => {
     });
   });
 
+  describe('undo', () => {
+    const statusOf = (a: number, b: number) =>
+      (
+        db
+          .prepare('SELECT status FROM similar_candidates WHERE file_a = ? AND file_b = ?')
+          .get(Math.min(a, b), Math.max(a, b)) as { status: string } | undefined
+      )?.status;
+
+    it('undoes a pair merge: the file, its location, and the candidates come back', async () => {
+      addCandidate(db, libA, f[0]!, f[1]!, 2);
+      addCandidate(db, libA, f[1]!, f[2]!, 3);
+      const cover = locationsOf(f[0]!)[0]!;
+      const merged = await send('post', `/similar-candidates/${f[0]}/${f[1]}/merge`, {
+        coverLocationId: cover,
+      });
+      expect(merged.status).toBe(200);
+      expect(typeof merged.body.undoId).toBe('string');
+      expect(statusOf(f[0]!, f[2]!)).toBe('pending');
+      expect(statusOf(f[0]!, f[1]!)).toBeUndefined();
+
+      const undone = await send('post', `/similar-candidates/undo/${merged.body.undoId}`);
+      expect(undone.status).toBe(200);
+      expect(undone.body.fileId).toBe(f[0]);
+      expect(fileOf(locationsOf(f[1]!)[0]!)).toBe(f[1]);
+      expect(statusOf(f[0]!, f[1]!)).toBe('pending');
+      expect(statusOf(f[1]!, f[2]!)).toBe('pending');
+      expect(statusOf(f[0]!, f[2]!)).toBeUndefined();
+      //The snapshot is used once.
+      expect((await send('post', `/similar-candidates/undo/${merged.body.undoId}`)).status).toBe(
+        404,
+      );
+    });
+
+    it('gives 404 for an unknown undo id and 403 for a viewer', async () => {
+      expect((await send('post', '/similar-candidates/undo/nope')).status).toBe(404);
+      expect((await send('post', '/similar-candidates/undo/nope', undefined, carol)).status).toBe(
+        403,
+      );
+    });
+
+    it('sets a rejected pair back to pending', async () => {
+      addCandidate(db, libA, f[0]!, f[1]!, 2);
+      await send('post', `/similar-candidates/${f[0]}/${f[1]}/reject`);
+      expect(statusOf(f[0]!, f[1]!)).toBe('rejected');
+      expect((await send('post', `/similar-candidates/${f[1]}/${f[0]}/unreject`)).status).toBe(204);
+      expect(statusOf(f[0]!, f[1]!)).toBe('pending');
+      expect((await send('post', `/similar-candidates/${f[0]}/${f[1]}/unreject`)).status).toBe(404);
+    });
+  });
+
   describe('removed routes', () => {
     it('answers 404', async () => {
       expect((await send('put', `/merges/${f[0]}/primary`)).status).toBe(404);

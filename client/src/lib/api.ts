@@ -1536,12 +1536,18 @@ export async function fetchSimilarCandidates(
   libraryId: number,
   limit?: number,
   offset?: number,
+  /** Pairs to leave out, as `fileA-fileB` keys. The total leaves them out too. */
+  exclude?: readonly string[],
   fetchFn: typeof fetch = fetch,
 ): Promise<{ total: number; candidates: SimilarCandidate[] }> {
   return apiRequest<{ total: number; candidates: SimilarCandidate[] }>(
     fetchFn,
     'fetch similar candidates',
-    withQuery(libraryPath(libraryId, 'similar-candidates'), { limit, offset }),
+    withQuery(libraryPath(libraryId, 'similar-candidates'), {
+      limit,
+      offset,
+      exclude: exclude?.length ? exclude.join(',') : undefined,
+    }),
   );
 }
 
@@ -1553,8 +1559,8 @@ export async function mergeCandidate(
   fileB: number,
   coverLocationId?: number,
   fetchFn: typeof fetch = fetch,
-): Promise<{ fileId: number }> {
-  return apiRequest<{ fileId: number }>(
+): Promise<{ fileId: number; undoId?: string }> {
+  return apiRequest<{ fileId: number; undoId?: string }>(
     fetchFn,
     'merge candidate',
     libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'merge'),
@@ -1573,6 +1579,35 @@ export async function rejectCandidate(
     fetchFn,
     'reject candidate',
     libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'reject'),
+    'POST',
+  );
+}
+
+/** Undoes a pair merge made by `mergeCandidate`. Gives the id of the file that was kept. */
+export async function undoMerge(
+  libraryId: number,
+  undoId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ fileId: number }> {
+  return apiRequest<{ fileId: number }>(
+    fetchFn,
+    'undo merge',
+    libraryPath(libraryId, 'similar-candidates', 'undo', undoId),
+    'POST',
+  );
+}
+
+/** Sets a rejected pair back to pending. */
+export async function unrejectCandidate(
+  libraryId: number,
+  fileA: number,
+  fileB: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'unreject candidate',
+    libraryPath(libraryId, 'similar-candidates', fileA, fileB, 'unreject'),
     'POST',
   );
 }

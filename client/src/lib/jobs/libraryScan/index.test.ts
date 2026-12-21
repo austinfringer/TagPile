@@ -87,6 +87,7 @@ describe('library-scan job type', () => {
         entriesSkipped: 2,
       },
       libraries,
+      elapsedMs: 60_000,
     });
     expect(counters).toEqual([
       { label: 'Files scanned', value: 1284 },
@@ -97,6 +98,7 @@ describe('library-scan job type', () => {
       { label: 'Missing locations', value: 0 },
       { label: 'Entries ignored', value: 5 },
       { label: 'Links and special files skipped', value: 2 },
+      { label: 'Process rate', value: '1,284 files/min' },
     ]);
   });
 
@@ -107,7 +109,8 @@ describe('library-scan job type', () => {
       statusData: null,
       libraries,
     });
-    expect(counters.every((c) => c.value === 0)).toBe(true);
+    expect(counters.slice(0, -1).every((c) => c.value === 0)).toBe(true);
+    expect(counters.at(-1)).toEqual({ label: 'Process rate', value: '–' });
   });
 
   it('returns nothing for unregistered types', () => {

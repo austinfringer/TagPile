@@ -66,6 +66,23 @@ export function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
+/** How long a job has run, in ms. An active job runs to now; a finished job to its end
+ *  time (a halted or failed job may have no `completedAt`, so `updatedAt` stands in).
+ *  Null for a job that has not started. */
+export function jobElapsedMs(job: JobSummary, now: number = Date.now()): number | null {
+  if (!job.startedAt) return null;
+  const start = new Date(job.startedAt).getTime();
+  const end = isActiveJob(job) ? now : new Date(job.completedAt ?? job.updatedAt).getTime();
+  return Math.max(0, end - start);
+}
+
+/** "12.5 files/min". A dash until the job has run for a second. */
+export function formatProcessRate(processed: number, elapsedMs: number | null): string {
+  if (elapsedMs === null || elapsedMs < 1000) return '–';
+  const rate = processed / (elapsedMs / 60000);
+  return `${rate < 10 ? rate.toFixed(1) : Math.round(rate).toLocaleString()} files/min`;
+}
+
 /** The "Message: ..." line under a job's title. */
 export function jobMessage(job: JobSummary): string {
   if (job.status === 'complete' && job.startedAt && job.completedAt) {

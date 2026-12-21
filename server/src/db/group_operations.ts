@@ -18,8 +18,21 @@ function order(a: number, b: number): [number, number] {
   return a < b ? [a, b] : [b, a];
 }
 
+/** Distance between the shown locations of two files, or null when either has no pHash. */
+function shownDistance(db: Db, fileA: number, fileB: number): number | null {
+  const shown = getShownLocations(db, [fileA, fileB]);
+  const a = shown.get(fileA);
+  const b = shown.get(fileB);
+  if (!a || !b) return null;
+  if (a.phash_hi === null || a.phash_lo === null) return null;
+  if (b.phash_hi === null || b.phash_lo === null) return null;
+  return hammingDistance({ hi: a.phash_hi, lo: a.phash_lo }, { hi: b.phash_hi, lo: b.phash_lo });
+}
+
 /** Moves the candidate rows of `from` to `to`. Drops a row that pairs `to` with itself. When
- *  `to` has the pair already, `rejected` wins over `pending`. */
+ *  `to` has the pair already, `rejected` wins over `pending`. A moved row gets the distance
+ *  between the shown locations of `to` and the other file, because the old distance was for
+ *  `from`. When a pHash is missing, the row keeps its old distance. */
 function moveCandidates(db: Db, libraryId: number, from: number, to: number): void {
   const rows = db
     .prepare(
@@ -46,7 +59,8 @@ function moveCandidates(db: Db, libraryId: number, from: number, to: number): vo
     const other = row.file_a === from ? row.file_b : row.file_a;
     if (other === to) continue;
     const [a, b] = order(to, other);
-    insert.run(libraryId, a, b, row.distance, row.status, row.created_at);
+    const distance = shownDistance(db, to, other) ?? row.distance;
+    insert.run(libraryId, a, b, distance, row.status, row.created_at);
   }
 }
 
@@ -90,18 +104,19 @@ export function mergeFiles(
       survivor = counts.id;
     }
 
+    //The cover is set first, so moved candidates compare with the new canonical picture.
+    if (options.coverLocationId !== undefined) {
+      db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(
+        options.coverLocationId,
+        survivor,
+      );
+    }
     for (const other of ids) {
       if (other === survivor) continue;
       copyFileData(db, other, survivor);
       db.prepare('UPDATE locations SET file_id = ? WHERE file_id = ?').run(survivor, other);
       moveCandidates(db, libraryId, other, survivor);
       deleteFile(db, other);
-    }
-    if (options.coverLocationId !== undefined) {
-      db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(
-        options.coverLocationId,
-        survivor,
-      );
     }
     return survivor;
   })();
@@ -142,17 +157,7 @@ export function detachLocation(db: Db, libraryId: number, locationId: number): n
        WHERE file_id = ? AND cover_location_id IN (SELECT location_id FROM locations WHERE file_id = ?)`,
     ).run(oldId, newId);
 
-    const shown = getShownLocations(db, [oldId, newId]);
-    const a = shown.get(oldId);
-    const b = shown.get(newId);
-    const known = (l: typeof a) => l && l.phash_hi !== null && l.phash_lo !== null;
-    const distance =
-      a && b && known(a) && known(b)
-        ? hammingDistance(
-            { hi: a.phash_hi!, lo: a.phash_lo! },
-            { hi: b.phash_hi!, lo: b.phash_lo! },
-          )
-        : 0;
+    const distance = shownDistance(db, oldId, newId) ?? 0;
     const [x, y] = order(oldId, newId);
     db.prepare(
       `INSERT INTO similar_candidates (library_id, file_a, file_b, distance, status, created_at)
@@ -204,6 +209,18 @@ export function rejectCandidate(db: Db, libraryId: number, fileA: number, fileB:
   if (info.changes === 0) throw new NotFoundError('Candidate not found');
 }
 
+/** Sets a rejected pair back to pending. Throws NotFoundError when the pair is not rejected. */
+export function unrejectCandidate(db: Db, libraryId: number, fileA: number, fileB: number): void {
+  const [a, b] = order(fileA, fileB);
+  const info = db
+    .prepare(
+      `UPDATE similar_candidates SET status = 'pending'
+       WHERE library_id = ? AND file_a = ? AND file_b = ? AND status = 'rejected'`,
+    )
+    .run(libraryId, a, b);
+  if (info.changes === 0) throw new NotFoundError('Candidate not found');
+}
+
 export function candidateStatus(
   db: Db,
   libraryId: number,
@@ -219,26 +236,39 @@ export function candidateStatus(
   return row ? row.status : null;
 }
 
+/** Lists pending candidates by distance. `exclude` is a list of pairs to leave out, for a
+ *  reviewer who skipped them. The total leaves them out too. */
 export function listPendingCandidates(
   db: Db,
   libraryId: number,
   limit: number,
   offset: number,
+  exclude: readonly (readonly [number, number])[] = [],
 ): { total: number; rows: CandidateRow[] } {
+  const pairs = exclude.map(([x, y]) => order(x, y));
+  const skip = pairs.length
+    ? ` AND (file_a, file_b) NOT IN (VALUES ${pairs.map(() => '(?, ?)').join(', ')})`
+    : '';
+  const skipParams = pairs.flat();
   const total = (
     db
       .prepare(
-        `SELECT COUNT(*) AS n FROM similar_candidates WHERE library_id = ? AND status = 'pending'`,
+        `SELECT COUNT(*) AS n FROM similar_candidates
+         WHERE library_id = ? AND status = 'pending'${skip}`,
       )
-      .get(libraryId) as { n: number }
+      .get(libraryId, ...skipParams) as { n: number }
   ).n;
   const rows = db
     .prepare(
       `SELECT file_a, file_b, distance FROM similar_candidates
-       WHERE library_id = ? AND status = 'pending'
+       WHERE library_id = ? AND status = 'pending'${skip}
        ORDER BY distance, file_a, file_b LIMIT ? OFFSET ?`,
     )
-    .all(libraryId, limit, offset) as { file_a: number; file_b: number; distance: number }[];
+    .all(libraryId, ...skipParams, limit, offset) as {
+    file_a: number;
+    file_b: number;
+    distance: number;
+  }[];
   return {
     total,
     rows: rows.map((r) => ({ fileA: r.file_a, fileB: r.file_b, distance: r.distance })),

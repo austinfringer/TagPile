@@ -12,6 +12,7 @@
   import {
     isActiveJob,
     jobCounters,
+    jobElapsedMs,
     jobLabel,
     jobMessage,
     jobSubtitle,
@@ -103,7 +104,7 @@
       </header>
       <p class="message">Message: {jobMessage(job)}</p>
       <div class="counters">
-        {#each jobCounters( { type: job.type, options: job.options, statusData: job.statusData, libraries } ) as counter (counter.label)}
+        {#each jobCounters( { type: job.type, options: job.options, statusData: job.statusData, libraries, elapsedMs: jobElapsedMs(job) } ) as counter (counter.label)}
           <div class="counter">
             <p class="counter-label">{counter.label}</p>
             <p class="counter-value">

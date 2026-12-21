@@ -20,6 +20,7 @@
   import QuickTagModal from '../lib/tag/QuickTagModal.svelte';
   import TagGraphModal from '../lib/tagGraph/TagGraphModal.svelte';
   import TagGraphView from '../lib/tagGraph/TagGraphView.svelte';
+  import { recall, remember } from '../lib/sessionState';
   import { browseView, type CategoryPath } from '../lib/tagGraph/browse';
   import TagBrowser from '../lib/tagGraph/TagBrowser.svelte';
   import TagManageInspector from '../lib/tagGraph/TagManageInspector.svelte';
@@ -83,14 +84,36 @@
     return match ? Number(match[1]) : null;
   });
 
-  let focusId = $state<number | null>(null);
-  let depth = $state(2);
-  let showComponents = $state(true);
-  let showRelated = $state(true);
-  let graphOpen = $state(false);
-  let query = $state('');
+  /** The view stays in memory when the user goes to another page and comes back. */
+  const MEMORY_KEY = 'manage-tags';
+  const saved = recall(MEMORY_KEY, {
+    focusId: null as number | null,
+    depth: 2,
+    showComponents: true,
+    showRelated: true,
+    graphOpen: false,
+    query: '',
+    category: [] as CategoryPath,
+  });
+  let focusId = $state<number | null>(saved.focusId);
+  let depth = $state(saved.depth);
+  let showComponents = $state(saved.showComponents);
+  let showRelated = $state(saved.showRelated);
+  let graphOpen = $state(saved.graphOpen);
+  let query = $state(saved.query);
   /** The page opens on the full tree ("/"), with the categories closed. */
-  let category = $state<CategoryPath>([]);
+  let category = $state<CategoryPath>(saved.category);
+  $effect(() => {
+    remember(MEMORY_KEY, {
+      focusId,
+      depth,
+      showComponents,
+      showRelated,
+      graphOpen,
+      query,
+      category: $state.snapshot(category) as CategoryPath,
+    });
+  });
   let browser = $state<TagBrowser>();
 
   const selected = $derived(

@@ -1071,6 +1071,7 @@ type Counters = {
   invalidToolCalls: number;
   turnLimitReached: number;
   requestErrors: number;
+  filesProcessed: number; //Files whose processing ended, for any reason
   skippedNotImage: number;
   unreadableImages: number;
   filesNotInLibrary: number;
@@ -1128,6 +1129,7 @@ class LlmJob implements Job {
     invalidToolCalls: 0,
     turnLimitReached: 0,
     requestErrors: 0,
+    filesProcessed: 0,
     skippedNotImage: 0,
     unreadableImages: 0,
     filesNotInLibrary: 0,
@@ -1202,6 +1204,7 @@ class LlmJob implements Job {
       .catch((error) => this.fail(error))
       .finally(() => {
         this.inFlight--;
+        this.counters.filesProcessed++;
         if (this.parked) {
           this.parked = false;
           this.advance();

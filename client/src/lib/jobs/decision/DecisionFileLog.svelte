@@ -1,6 +1,6 @@
 <script lang="ts">
   import { previewSource } from '../../previews.svelte';
-  import { navigate } from '../../router.svelte';
+  import { openInNewTab } from '../../router.svelte';
   import VerdictPill from './VerdictPill.svelte';
   import {
     VERDICT_LABELS,
@@ -48,7 +48,7 @@
       data-file-name={log.path}
       onclick={(event) => {
         event.preventDefault();
-        navigate(`/files/${log.fileId}`);
+        openInNewTab(`/files/${log.fileId}`);
       }}
     >
       View file

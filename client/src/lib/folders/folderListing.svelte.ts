@@ -5,6 +5,7 @@
 
 import { untrack } from 'svelte';
 import { ApiError, listFolder, type FileSummary, type FolderListing } from '../api';
+import { loadPageState, savePageState } from '../pageState';
 
 export interface FolderListingOptions {
   /** The library to list, or null while there is none. */
@@ -21,6 +22,9 @@ export interface FolderListingOptions {
   onFiles?: (files: FileSummary[]) => void;
   /** Called with the path when the server says the folder does not exist. */
   onMissingFolder?: (path: string) => void;
+  /** Stores the page under this page key (`lib/pageState.ts`) and starts on it when the
+   *  stored page belongs to the same folder. */
+  stateKey?: string;
   /** For tests. */
   fetch?: typeof fetch;
 }
@@ -41,7 +45,8 @@ export interface FolderListingState {
 }
 
 export function createFolderListing(options: FolderListingOptions): FolderListingState {
-  let page = $state(0);
+  const savedPage = options.stateKey ? loadPageState(options.stateKey).folderPage : undefined;
+  let page = $state(savedPage && savedPage.path === untrack(options.path) ? savedPage.page : 0);
   let results = $state<FolderListing | null>(null);
   let error = $state<string | null>(null);
   /** Incremented to load the page again. */
@@ -62,6 +67,12 @@ export function createFolderListing(options: FolderListingOptions): FolderListin
       previousQuery = q;
       previousPageSize = size;
       page = 0;
+    }
+  });
+
+  $effect(() => {
+    if (options.stateKey && options.enabled?.() !== false) {
+      savePageState(options.stateKey, { folderPage: { path: options.path(), page } });
     }
   });
 

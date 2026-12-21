@@ -1,7 +1,7 @@
 <script lang="ts">
   import { logout } from './api';
   import Icon from './Icon.svelte';
-  import { currentPath, navigate } from './router.svelte';
+  import { currentPath, currentSearch, navigate } from './router.svelte';
   import type { IconName } from './icons';
 
   interface NavItem {
@@ -25,8 +25,28 @@
   }
 
   function isActive(item: NavItem): boolean {
-    const path = currentPath();
+    return inSection(item, currentPath());
+  }
+
+  function inSection(item: NavItem, path: string): boolean {
     return path === item.path || (item.path !== '/' && path.startsWith(`${item.path}/`));
+  }
+
+  /** The last location (path and query) of each section, so that a click on a section goes
+   *  back to where the user left it. It lives in memory only. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain memory, not read in a template
+  const lastLocation = new Map<string, string>();
+
+  $effect(() => {
+    const path = currentPath();
+    const here = path + currentSearch();
+    const section = items.find((item) => inSection(item, path));
+    if (section) lastLocation.set(section.path, here);
+  });
+
+  function open(item: NavItem) {
+    // A click on the active section goes to its start.
+    navigate(isActive(item) ? item.path : (lastLocation.get(item.path) ?? item.path));
   }
 </script>
 
@@ -37,7 +57,7 @@
       class="ribbon-item"
       class:active={isActive(item)}
       aria-current={isActive(item) ? 'page' : undefined}
-      onclick={() => navigate(item.path)}
+      onclick={() => open(item)}
     >
       <Icon name={item.icon} />
       <span>{item.label}</span>

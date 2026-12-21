@@ -55,6 +55,8 @@ import {
   locationContentUrl,
   locationPreviewUrl,
   fetchSimilarCandidates,
+  undoMerge,
+  unrejectCandidate,
   mergeCandidate,
   rejectCandidate,
 } from './api';
@@ -901,15 +903,37 @@ describe('merge and similar image calls', () => {
     const payload = { total: 1, candidates: [] };
     const fetchFn = mockFetch(200, payload);
 
-    await expect(fetchSimilarCandidates(2, 20, 40, fetchFn)).resolves.toEqual(payload);
+    await expect(fetchSimilarCandidates(2, 20, 40, undefined, fetchFn)).resolves.toEqual(payload);
     expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates?limit=20&offset=40');
   });
 
   it('fetchSimilarCandidates sends no query when limit and offset are not given', async () => {
     const fetchFn = mockFetch(200, { total: 0, candidates: [] });
 
-    await fetchSimilarCandidates(2, undefined, undefined, fetchFn);
+    await fetchSimilarCandidates(2, undefined, undefined, undefined, fetchFn);
     expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates');
+  });
+
+  it('fetchSimilarCandidates sends the excluded pairs', async () => {
+    const fetchFn = mockFetch(200, { total: 0, candidates: [] });
+
+    await fetchSimilarCandidates(2, 5, 0, ['1-2', '3-4'], fetchFn);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/libraries/2/similar-candidates?limit=5&offset=0&exclude=1-2%2C3-4',
+    );
+  });
+
+  it('undoMerge and unrejectCandidate POST to their paths', async () => {
+    const fetchFn = mockFetch(200, { fileId: 3 });
+    await expect(undoMerge(2, 'abc', fetchFn)).resolves.toEqual({ fileId: 3 });
+    expect(fetchFn).toHaveBeenCalledWith('/api/libraries/2/similar-candidates/undo/abc', {
+      method: 'POST',
+    });
+    const noBody = noContent();
+    await unrejectCandidate(2, 3, 9, noBody);
+    expect(noBody).toHaveBeenCalledWith('/api/libraries/2/similar-candidates/3/9/unreject', {
+      method: 'POST',
+    });
   });
 
   it('mergeCandidate POSTs to the pair merge path without a body when no cover is given', async () => {

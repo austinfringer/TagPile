@@ -16,6 +16,17 @@ describe('pageState', () => {
     expect(loadPageState('browse')).toEqual({ query: 'cat', path: null });
   });
 
+  it('keeps the grid page and the folder page', () => {
+    savePageState('tag', { page: 3, folderPage: { path: 'a', page: 2 } });
+    expect(loadPageState('tag')).toEqual({
+      query: '',
+      page: 3,
+      folderPage: { path: 'a', page: 2 },
+    });
+    localStorage.setItem('tagpile.page.tag', JSON.stringify({ page: -1, folderPage: { path: 1 } }));
+    expect(loadPageState('tag')).toEqual({ query: '' });
+  });
+
   it('keeps each page separate', () => {
     savePageState('browse', { query: 'cat' });
     savePageState('tag', { query: 'dog' });

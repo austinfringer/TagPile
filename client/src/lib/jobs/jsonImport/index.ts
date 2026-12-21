@@ -86,6 +86,7 @@ registerJobType('json-import', {
     if (ignored > 0) parts.push(`Ignore list: ${ignored} patterns`);
     return parts.join(' / ');
   },
+  processedKey: 'jsonFilesFound',
   counters(ctx) {
     return IMPORT_COUNTERS.map(({ key, label }) => ({
       label,

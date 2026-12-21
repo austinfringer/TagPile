@@ -9,7 +9,7 @@ import {
   type ExemplarPolarity,
 } from '../api';
 import { loadSelectionAutomations, selectionAutomations } from '../automations.svelte';
-import { currentPath, navigate } from '../router.svelte';
+import { currentPath, openInNewTab } from '../router.svelte';
 import { clientSelection, selectionIds } from '../selection.svelte';
 import { clearTagStore } from '../tagStore.svelte';
 import { showToast } from '../toast.svelte';
@@ -369,9 +369,9 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
       label: 'Edit Tag',
       onSelect: () => openStub({ kind: 'edit-tag', tagId, tagName }),
     });
-    specific.push({ label: 'View Tag', onSelect: () => navigate(`/tags/${tagId}`) });
+    specific.push({ label: 'View Tag', onSelect: () => openInNewTab(`/tags/${tagId}`) });
   } else if (target.kind === 'file') {
-    specific.push({ label: 'View File', onSelect: () => navigate(`/files/${target.fileId}`) });
+    specific.push({ label: 'View File', onSelect: () => openInNewTab(`/files/${target.fileId}`) });
     specific.push({
       label: 'Exemplar of…',
       onSelect: () =>

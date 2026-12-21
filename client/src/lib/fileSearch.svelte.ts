@@ -4,6 +4,7 @@
 
 import { untrack } from 'svelte';
 import { searchFiles, type FileSummary } from './api';
+import { loadPageState, savePageState } from './pageState';
 
 export interface FileSearchOptions {
   /** The library to search, or null while there is none. */
@@ -16,6 +17,8 @@ export interface FileSearchOptions {
   enabled?: () => boolean;
   /** Receives the files of each loaded page. */
   onFiles?: (files: FileSummary[]) => void;
+  /** Stores the page under this page key (`lib/pageState.ts`) and starts on it. */
+  stateKey?: string;
 }
 
 export interface FileSearch {
@@ -32,7 +35,7 @@ export interface FileSearch {
 }
 
 export function createFileSearch(options: FileSearchOptions): FileSearch {
-  let page = $state(0);
+  let page = $state(options.stateKey ? (loadPageState(options.stateKey).page ?? 0) : 0);
   let results = $state<{ total: number; files: FileSummary[] } | null>(null);
   let error = $state<string | null>(null);
   /** The total of the last counted search, kept so that a page change does not count again. */
@@ -53,6 +56,10 @@ export function createFileSearch(options: FileSearchOptions): FileSearch {
       previousPageSize = size;
       page = 0;
     }
+  });
+
+  $effect(() => {
+    if (options.stateKey) savePageState(options.stateKey, { page });
   });
 
   $effect(() => {

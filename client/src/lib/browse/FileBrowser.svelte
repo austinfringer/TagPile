@@ -134,6 +134,8 @@
     query: () => searchQuery,
     pageSize: () => pageSize,
     enabled: () => folders.mode === 'grid',
+    // svelte-ignore state_referenced_locally
+    stateKey,
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },

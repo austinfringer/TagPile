@@ -119,6 +119,7 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
     query: options.query,
     pageSize: options.pageSize,
     enabled: () => mode === 'folders',
+    stateKey: options.stateKey,
     onFiles: (files) => options.onFiles?.(files),
     // A folder that is gone: go to its parent without a history entry.
     onMissingFolder: (missing) => setQueryParam('path', parentPath(missing), { replace: true }),

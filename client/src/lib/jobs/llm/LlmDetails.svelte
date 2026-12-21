@@ -4,7 +4,7 @@
   import { createTag, fetchTagGraph } from '../../api';
   import { notifyRelationshipChanged } from '../../contextmenu/contextmenu.svelte';
   import { ensurePreviews, previewSource } from '../../previews.svelte';
-  import { navigate } from '../../router.svelte';
+  import { openInNewTab } from '../../router.svelte';
   import WikiContent from '../../tag/WikiContent.svelte';
   import { buildWikiTagLookup, type WikiTagLookup } from '../../tag/wiki';
   import { showToast } from '../../toast.svelte';
@@ -168,7 +168,7 @@
             </span>
             <span class="action">
               {#if tagId !== undefined}
-                <Button label="Open tag" onclick={() => navigate(`/tags/${tagId}`)} />
+                <Button label="Open tag" onclick={() => openInNewTab(`/tags/${tagId}`)} />
               {:else if libraryId !== null}
                 <Button
                   label={importing === recommendation.name ? 'Importing…' : 'Import'}
@@ -188,7 +188,7 @@
                 data-context="file"
                 data-file-id={file.fileId}
                 data-file-name={file.path}
-                onclick={() => navigate(`/files/${file.fileId}`)}
+                onclick={() => openInNewTab(`/files/${file.fileId}`)}
               >
                 {file.path}
               </button>
@@ -217,7 +217,7 @@
             data-context="file"
             data-file-id={file.fileId}
             data-file-name={file.path}
-            onclick={() => navigate(`/files/${file.fileId}`)}
+            onclick={() => openInNewTab(`/files/${file.fileId}`)}
             title="View file"
           >
             <span class="thumb small">

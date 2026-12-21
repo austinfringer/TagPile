@@ -1,6 +1,6 @@
 <script lang="ts">
   import { previewSource } from '../../previews.svelte';
-  import { navigate } from '../../router.svelte';
+  import { openInNewTab } from '../../router.svelte';
   import LlmTurn from './LlmTurn.svelte';
   import OutcomePill from './OutcomePill.svelte';
   import { appliedTags, turnOf, type AppliedEntry, type FileLog } from './exchangeView';
@@ -62,7 +62,7 @@
       data-file-name={log.path}
       onclick={(event) => {
         event.preventDefault();
-        navigate(`/files/${log.fileId}`);
+        openInNewTab(`/files/${log.fileId}`);
       }}
     >
       View file

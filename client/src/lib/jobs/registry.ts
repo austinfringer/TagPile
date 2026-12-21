@@ -6,6 +6,7 @@ import type {
   LibrarySummary,
   SelectionSupport,
 } from '../api';
+import { formatProcessRate } from './present';
 
 /** A single stat tile on a job card / detail page. */
 export interface JobCounter {
@@ -21,6 +22,8 @@ export interface JobTypeContext {
   statusData: JobStatusData | null;
   /** Libraries the user can see, for resolving ids to names. */
   libraries: LibrarySummary[];
+  /** How long the job has run, in ms (to now for an active job); null before it starts. */
+  elapsedMs?: number | null;
 }
 
 /** Props for a job type's options form. The form reports the job-specific options,
@@ -53,6 +56,8 @@ export interface JobTypeDefinition {
   describe(ctx: JobTypeContext): string;
   /** Stat tiles from the job's status data. */
   counters(ctx: JobTypeContext): JobCounter[];
+  /** The key in the job's status data that counts the files the job has processed. */
+  processedKey: string;
   /** Which selection kinds the job accepts; must match the server module. */
   selection: SelectionSupport;
   /** The widest visibility whose members can all run this job with these options. */
@@ -104,5 +109,17 @@ export function jobSubtitle(ctx: JobTypeContext & { type: string }): string {
 }
 
 export function jobCounters(ctx: JobTypeContext & { type: string }): JobCounter[] {
-  return jobTypeDefinition(ctx.type)?.counters(ctx) ?? [];
+  const definition = jobTypeDefinition(ctx.type);
+  if (!definition) return [];
+  const processed = ctx.statusData?.[definition.processedKey];
+  return [
+    ...definition.counters(ctx),
+    {
+      label: 'Process rate',
+      value: formatProcessRate(
+        typeof processed === 'number' ? processed : 0,
+        ctx.elapsedMs ?? null,
+      ),
+    },
+  ];
 }

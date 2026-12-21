@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ensurePreviews, previewSource } from '../../previews.svelte';
-  import { navigate } from '../../router.svelte';
+  import { openInNewTab } from '../../router.svelte';
   import type { JobStatusData } from '../../api';
   import type { JobDetailsProps } from '../registry';
   import DecisionFileLog from './DecisionFileLog.svelte';
@@ -92,7 +92,7 @@
             data-context="file"
             data-file-id={file.fileId}
             data-file-name={file.path}
-            onclick={() => navigate(`/files/${file.fileId}`)}
+            onclick={() => openInNewTab(`/files/${file.fileId}`)}
             title="View file"
           >
             <span class="thumb">

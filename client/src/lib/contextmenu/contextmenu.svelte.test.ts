@@ -44,8 +44,10 @@ describe('entriesFor', () => {
     const view = entries[0];
     expect(view).not.toBe('separator');
     if (view !== 'separator') {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
       view.onSelect();
-      expect(window.location.pathname).toBe('/files/7');
+      expect(open).toHaveBeenCalledWith('/files/7', '_blank', 'noopener');
+      open.mockRestore();
     }
   });
 

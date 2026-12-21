@@ -133,8 +133,10 @@ A merged file is one file with several locations. Each id in a request must be a
 - `POST /merges` with `{ fileIds, coverLocationId? }` (2 to 50 distinct positive integers) merges the files into one. It replies `200 { fileId }`. `400` when a cover is not a location of the files.
 - `PUT /files/:fileId/cover` with `{ locationId }` sets the shown location. `204`. `400` when the location is not a location of the file.
 - `POST /locations/:locationId/detach` moves the locations with the same content hash to a new file with a copy of the tags, and rejects the pair. `200 { fileId }` (the new file). `400` when the file has one version only. `404` when the location is not in the library.
-- `GET /similar-candidates?limit=&offset=` replies `{ total, candidates: { fileA: FileSummary, fileB: FileSummary, distance }[] }`. It lists pending pairs by distance, then ids. `limit` defaults to 50 and has a maximum of 200.
+- `GET /similar-candidates?limit=&offset=&exclude=` replies `{ total, candidates: { fileA: FileSummary, fileB: FileSummary, distance }[] }`. It lists pending pairs by distance, then ids. `limit` defaults to 50 and has a maximum of 200. `exclude` is a list such as `1-2,3-4` (at most 500 pairs). The list and `total` leave these pairs out. A merge moves the candidates of the folded-in file to the survivor with a new distance, and a rejected pair moves with it.
 - `POST /similar-candidates/:fileA/:fileB/merge` merges a pending pair (the ids can be in any order). Optional body `{ coverLocationId }`. `200 { fileId }`. `400` when the cover is not a location of the pair. `404` when no pending row exists.
+- A merge reply also has `undoId`. `POST /similar-candidates/undo/:undoId` restores the files, their data, locations, covers, and candidate rows from before the merge. `200 { fileId }` (the kept file). `404` when the server no longer holds the snapshot (it keeps the last 100 in memory and loses them on restart). The undo drops changes made to the kept file after the merge.
+- `POST /similar-candidates/:fileA/:fileB/unreject` sets a rejected pair back to pending. `204`. `404` when the pair is not rejected.
 - `POST /similar-candidates/:fileA/:fileB/reject` rejects a pending pair. `204`. `404` when no pending row exists. The job does not add a rejected pair again.
 
 ## Not done yet

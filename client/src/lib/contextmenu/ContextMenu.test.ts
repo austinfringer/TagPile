@@ -105,8 +105,10 @@ describe('ContextMenu', () => {
     await fireEvent.contextMenu(host.firstElementChild!);
     expect(menuLabels()).toEqual(['View File', 'Exemplar of…', 'Copy', 'Paste', 'Select All']);
 
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     await fireEvent.click(screen.getByRole('menuitem', { name: 'View File' }));
-    expect(window.location.pathname).toBe('/files/8');
+    expect(open).toHaveBeenCalledWith('/files/8', '_blank', 'noopener');
+    open.mockRestore();
     expect(screen.queryByRole('menu')).toBeNull();
   });
 

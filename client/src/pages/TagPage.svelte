@@ -28,6 +28,7 @@
   import { showToast } from '../lib/toast.svelte';
   import { createFileSearch } from '../lib/fileSearch.svelte';
   import { loadPageState, savePageState } from '../lib/pageState';
+  import { recall, remember } from '../lib/sessionState';
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
@@ -106,10 +107,14 @@
   // ---- File search: the omnisearch box drives the center grid ----
 
   /** Entries per grid page, chosen from the dropdown under the search bar. */
-  let pageSize = $state(24);
+  let pageSize = $state(recall('tag-page-size', 24));
 
   /** Grid tile size, chosen from the dropdown under the search bar. */
-  let tileSize = $state<TileSize>('medium');
+  let tileSize = $state<TileSize>(recall<TileSize>('tag-tile-size', 'medium'));
+  $effect(() => {
+    remember('tag-page-size', pageSize);
+    remember('tag-tile-size', tileSize);
+  });
 
   /** The page keeps its query and folder in `localStorage` for the next visit. */
   const STATE_KEY = 'tag';
@@ -134,6 +139,7 @@
     query: () => searchQuery,
     pageSize: () => pageSize,
     enabled: () => folders.mode === 'grid',
+    stateKey: STATE_KEY,
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
     },

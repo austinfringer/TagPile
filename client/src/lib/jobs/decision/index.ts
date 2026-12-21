@@ -58,6 +58,7 @@ registerJobType('decision', {
     if (ignored > 0) parts.push(`Ignore list: ${ignored} patterns`);
     return parts.join(' / ');
   },
+  processedKey: 'filesProcessed',
   counters(ctx) {
     const value = (key: string) =>
       typeof ctx.statusData?.[key] === 'number' ? (ctx.statusData[key] as number) : 0;

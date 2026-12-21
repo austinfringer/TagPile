@@ -4,12 +4,15 @@
 import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { filesInLibrary, getFileSummaries } from '../db/file_operations.ts';
+import { randomUUID } from 'node:crypto';
 import {
   detachLocation,
   listPendingCandidates,
   mergeFiles,
   rejectCandidate,
+  unrejectCandidate,
 } from '../db/group_operations.ts';
+import { restoreFiles, snapshotFiles, type FilesSnapshot } from '../db/merge_undo.ts';
 import { requireCapability, scopeOf } from './libraryScope.ts';
 import { isPositiveInt, parseId, parseQueryInt, sendError, userIdOf } from './util.ts';
 
@@ -17,11 +20,32 @@ export const MIN_MERGE_FILES = 2;
 export const MAX_MERGE_FILES = 50;
 export const DEFAULT_CANDIDATE_LIMIT = 50;
 export const MAX_CANDIDATE_LIMIT = 200;
+export const MAX_EXCLUDED_PAIRS = 500;
+/** The server keeps this many merge snapshots for undo; the oldest go first. */
+export const MAX_UNDO_SNAPSHOTS = 100;
+
+/** Parses `1-2,3-4` into pairs of distinct positive ids. Returns null for bad input. */
+function parseExclude(value: unknown): [number, number][] | null {
+  if (value === undefined || value === '') return [];
+  if (typeof value !== 'string') return null;
+  const parts = value.split(',');
+  if (parts.length > MAX_EXCLUDED_PAIRS) return null;
+  const pairs: [number, number][] = [];
+  for (const part of parts) {
+    const m = /^(\d{1,15})-(\d{1,15})$/.exec(part);
+    if (!m) return null;
+    pairs.push([Number(m[1]), Number(m[2])]);
+  }
+  return pairs;
+}
 
 export function libraryMergesRouter({ db }: { db: Db }) {
   const router = Router({ mergeParams: true });
   const canRead = requireCapability('can_read');
   const canTag = requireCapability('can_tag_files');
+
+  //Snapshots of pair merges, in memory. A restart drops them, and then an undo replies 404.
+  const undoStore = new Map<string, { libraryId: number; snapshot: FilesSnapshot }>();
 
   const libraryIdOf = (res: Response) => scopeOf(res).library.library_id;
 
@@ -93,8 +117,20 @@ export function libraryMergesRouter({ db }: { db: Db }) {
     if (limit === null || offset === null) {
       return res.status(400).json({ error: 'limit and offset must be non-negative integers' });
     }
+    const exclude = parseExclude(req.query.exclude);
+    if (exclude === null) {
+      return res.status(400).json({
+        error: `exclude must be up to ${MAX_EXCLUDED_PAIRS} pairs such as 1-2,3-4`,
+      });
+    }
     const libraryId = libraryIdOf(res);
-    const { total, rows } = listPendingCandidates(db, libraryId, Math.max(limit, 1), offset);
+    const { total, rows } = listPendingCandidates(
+      db,
+      libraryId,
+      Math.max(limit, 1),
+      offset,
+      exclude,
+    );
     const summaries = new Map(
       getFileSummaries(db, [...new Set(rows.flatMap((r) => [r.fileA, r.fileB]))], libraryId).map(
         (s) => [s.fileId, s],
@@ -124,12 +160,18 @@ export function libraryMergesRouter({ db }: { db: Db }) {
       return res.status(400).json({ error: 'coverLocationId must be a positive integer' });
     }
     try {
+      const snapshot = snapshotFiles(db, libraryId, pair);
       const fileId = mergeFiles(db, libraryId, pair, {
         coverLocationId,
         distance: row.distance,
         userId: userIdOf(req),
       });
-      res.json({ fileId });
+      const undoId = randomUUID();
+      undoStore.set(undoId, { libraryId, snapshot });
+      while (undoStore.size > MAX_UNDO_SNAPSHOTS) {
+        undoStore.delete(undoStore.keys().next().value as string);
+      }
+      res.json({ fileId, undoId });
     } catch (err) {
       sendError(res, err);
     }
@@ -140,6 +182,32 @@ export function libraryMergesRouter({ db }: { db: Db }) {
     if (!pair) return;
     try {
       rejectCandidate(db, libraryIdOf(res), pair[0], pair[1]);
+      res.status(204).end();
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  router.post('/similar-candidates/undo/:undoId', canTag, (req, res) => {
+    const libraryId = libraryIdOf(res);
+    const entry = undoStore.get(String(req.params.undoId));
+    if (!entry || entry.libraryId !== libraryId) {
+      return res.status(404).json({ error: 'This merge cannot be undone any more' });
+    }
+    try {
+      const fileId = restoreFiles(db, entry.snapshot);
+      undoStore.delete(String(req.params.undoId));
+      res.json({ fileId });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  router.post('/similar-candidates/:fileA/:fileB/unreject', canTag, (req, res) => {
+    const pair = resolvePair(req, res);
+    if (!pair) return;
+    try {
+      unrejectCandidate(db, libraryIdOf(res), pair[0], pair[1]);
       res.status(204).end();
     } catch (err) {
       sendError(res, err);

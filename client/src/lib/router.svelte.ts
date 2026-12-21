@@ -20,6 +20,11 @@ export function currentPath(): string {
   return path;
 }
 
+/** The query string of the current page, with the leading `?`, or ''. */
+export function currentSearch(): string {
+  return search;
+}
+
 /** Number of in-app navigations that led to the current history entry. */
 const depth = () => (window.history.state as { depth?: number } | null)?.depth ?? 0;
 
@@ -64,4 +69,9 @@ export function setQueryParam(
 export function goBack(fallback: string): void {
   if (depth() > 0) window.history.back();
   else navigate(fallback);
+}
+
+/** Opens an app path in a new browser tab. */
+export function openInNewTab(to: string): void {
+  window.open(to, '_blank', 'noopener');
 }

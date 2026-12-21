@@ -2,6 +2,13 @@
   //Rapid review: one candidate pair at a time, decided with the arrow keys.
   //The smaller file is always on the left. Left or Right merges the pair and keeps that
   //side's cover picture. Down marks the pair as not similar. Up skips the pair; it stays pending for later.
+  //A merge or a rejection changes other pairs on the server (a pair of a merged file moves to the
+  //survivor, a rejection moves with it). So after each of them the queue is fetched again, and
+  //the review never shows a pair that the server no longer holds.
+  //Z undoes the last decision (up to 10): a merge is restored on the server, a rejection goes back
+  //to pending, a skip returns to the queue, and the undone pair shows again.
+  //A "Canon" badge marks a file that already holds more than one version: it is the canonical
+  //file of its group, and the other side is folded into it.
   //Backslash switches to the overlay view: both images on one canvas, with bright color where they differ.
   import { onMount } from 'svelte';
   import {
@@ -10,6 +17,8 @@
     locationContentUrl,
     mergeCandidate,
     rejectCandidate,
+    undoMerge,
+    unrejectCandidate,
     type SimilarCandidate,
   } from '../../api';
   import { formatBytes } from '../../format';
@@ -20,16 +29,26 @@
 
   let { libraryId, onClose }: { libraryId: number; onClose: (changed: boolean) => void } = $props();
 
-  const PAGE_SIZE = 50;
+  //A small page: the queue is fetched again after each merge or rejection.
+  const PAGE_SIZE = 4;
+  const MAX_HISTORY = 10;
 
   type Action = 'left' | 'right' | 'reject' | 'skip';
+  type Done = {
+    kind: 'merge' | 'reject' | 'skip';
+    pair: SimilarCandidate;
+    /** Set for a merge: the server's handle for the undo. */
+    undoId?: string;
+  };
 
   let queue = $state<SimilarCandidate[]>([]);
   let total = $state(0);
-  //Skipped pairs stay pending at the front of the server's list, so the next page starts
-  //after them.
-  let skipped = $state(0);
+  //Keys (`fileA-fileB`, smaller id first) of the pairs skipped in this session. The server
+  //leaves them out of the list and the total.
+  let skippedKeys = $state<string[]>([]);
   let decided = $state(0);
+  //The last decisions, newest last.
+  let history = $state<Done[]>([]);
   let loading = $state(true);
   let busy = $state(false);
   let changed = false;
@@ -48,15 +67,20 @@
         : ([current.fileA, current.fileB] as const)
       : null,
   );
-  const remaining = $derived(Math.max(0, total - skipped));
+  const skipped = $derived(skippedKeys.length);
+  const remaining = $derived(total);
+
+  const pairKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
   async function load() {
     loading = true;
     try {
-      const page = await fetchSimilarCandidates(libraryId, PAGE_SIZE, skipped);
+      const page = await fetchSimilarCandidates(libraryId, PAGE_SIZE, 0, skippedKeys);
       total = page.total;
       queue = page.candidates;
     } catch (error) {
+      //A stale queue could show a pair that is gone, so show none.
+      queue = [];
       showToast(error instanceof Error ? error.message : 'Could not load candidates', 'error');
     } finally {
       loading = false;
@@ -128,12 +152,53 @@
     if (queue.length === 0) await load();
   }
 
+  function remember(entry: Done) {
+    history = [...history, entry].slice(-MAX_HISTORY);
+  }
+
+  async function undo() {
+    const entry = history[history.length - 1];
+    if (!entry || busy) return;
+    busy = true;
+    const { pair } = entry;
+    try {
+      if (entry.kind === 'merge') {
+        if (!entry.undoId) throw new Error('This merge cannot be undone');
+        await undoMerge(libraryId, entry.undoId);
+        decided = Math.max(0, decided - 1);
+      } else if (entry.kind === 'reject') {
+        await unrejectCandidate(libraryId, pair.fileA.fileId, pair.fileB.fileId);
+        decided = Math.max(0, decided - 1);
+      } else {
+        const key = pairKey(pair.fileA.fileId, pair.fileB.fileId);
+        skippedKeys = skippedKeys.filter((k) => k !== key);
+      }
+    } catch (error) {
+      //404: the server no longer holds the pair or the merge. The entry cannot work again.
+      if (error instanceof ApiError && (error.status === 404 || error.status === 400)) {
+        history = history.slice(0, -1);
+      }
+      showToast(error instanceof Error ? error.message : 'Could not undo', 'error');
+      busy = false;
+      return;
+    }
+    history = history.slice(0, -1);
+    await load();
+    //Show the undone pair first, then the rest.
+    const key = pairKey(pair.fileA.fileId, pair.fileB.fileId);
+    queue = [pair, ...queue.filter((p) => pairKey(p.fileA.fileId, p.fileB.fileId) !== key)];
+    busy = false;
+  }
+
   async function decide(action: Action) {
     const pair = current;
     const order = sides;
     if (!pair || !order || busy) return;
     if (action === 'skip') {
-      skipped++;
+      //A skip changes nothing on the server, so the queue stays valid.
+      skippedKeys = [...skippedKeys, pairKey(pair.fileA.fileId, pair.fileB.fileId)];
+      remember({ kind: 'skip', pair });
+      total = Math.max(0, total - 1);
       await advance();
       return;
     }
@@ -141,26 +206,28 @@
     const a = pair.fileA.fileId;
     const b = pair.fileB.fileId;
     try {
-      if (action === 'reject') await rejectCandidate(libraryId, a, b);
-      else {
+      if (action === 'reject') {
+        await rejectCandidate(libraryId, a, b);
+        remember({ kind: 'reject', pair });
+      } else {
         //The chosen side's cover becomes the cover of the merged file.
         const cover = order[action === 'left' ? 0 : 1].coverLocationId;
-        await mergeCandidate(libraryId, a, b, cover);
+        const merged = await mergeCandidate(libraryId, a, b, cover);
+        remember({ kind: 'merge', pair, undoId: merged.undoId });
       }
       changed = true;
       decided++;
-      total = Math.max(0, total - 1);
     } catch (error) {
-      //404: an earlier merge already joined the two files, so the pair is gone.
+      //404: the pair is gone (another merge joined the files, or another session decided it).
+      //The fetch below shows the pairs that remain.
       if (!(error instanceof ApiError && error.status === 404)) {
         showToast(error instanceof Error ? error.message : 'The action failed', 'error');
         busy = false;
         return;
       }
-      total = Math.max(0, total - 1);
     }
+    await load();
     busy = false;
-    await advance();
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -170,6 +237,11 @@
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'z' || event.key === 'Z') {
+      event.preventDefault();
+      void undo();
+      return;
+    }
     if (event.key === '\\') {
       event.preventDefault();
       overlayMode = !overlayMode;
@@ -230,12 +302,48 @@
     </button>
   </header>
 
+  {#snippet canonBadge(file: SimilarCandidate['fileA'])}
+    <span class="badges">
+      {#if file.variantCount > 1}
+        <span class="canon" title="Already holds {file.variantCount} versions">Canon</span>
+      {/if}
+    </span>
+  {/snippet}
+
+  {#snippet details(file: SimilarCandidate['fileA'], side: number)}
+    <div class="details">
+      <span class="side-label">{side === 0 ? 'Left' : 'Right'}</span>
+      <span class="name" title={file.path}>{file.name}</span>
+      <span class="meta">
+        {#if sizes[file.fileId]}
+          {sizes[file.fileId]!.width} × {sizes[file.fileId]!.height} ·
+        {/if}
+        {file.extension ?? '?'} · {formatBytes(file.size)}{file.variantCount > 1
+          ? ` · ${file.variantCount} versions`
+          : ''}
+      </span>
+      <span class="path" title={file.path}>{file.path}</span>
+    </div>
+  {/snippet}
+
   {#if current && sides}
     {#if overlayMode}
       <div class="overlay" aria-busy={busy}>
-        <div class="frame">
-          <canvas bind:this={diffCanvas} aria-label="Overlay of both images, color shows divergence"
-          ></canvas>
+        <div class="stage">
+          {#each sides as file, side (side)}
+            {#if side === 1}
+              <div class="frame">
+                <canvas
+                  bind:this={diffCanvas}
+                  aria-label="Overlay of both images, color shows divergence"
+                ></canvas>
+              </div>
+            {/if}
+            <div class="aside" class:left={side === 0} class:right={side === 1}>
+              {@render canonBadge(file)}
+              {@render details(file, side)}
+            </div>
+          {/each}
         </div>
         <p class="hint">
           {diffError ||
@@ -246,6 +354,7 @@
     <div class="pair" class:hidden={overlayMode} aria-busy={busy}>
       {#each sides as file, side (side)}
         <figure class="side">
+          {@render canonBadge(file)}
           <div class="frame">
             <img
               src={locationContentUrl(file.coverLocationId)}
@@ -254,17 +363,7 @@
             />
           </div>
           <figcaption>
-            <span class="side-label">{side === 0 ? 'Left' : 'Right'}</span>
-            <span class="name" title={file.path}>{file.name}</span>
-            <span class="meta">
-              {#if sizes[file.fileId]}
-                {sizes[file.fileId]!.width} × {sizes[file.fileId]!.height} ·
-              {/if}
-              {file.extension ?? '?'} · {formatBytes(file.size)}{file.variantCount > 1
-                ? ` · ${file.variantCount} versions`
-                : ''}
-            </span>
-            <span class="path" title={file.path}>{file.path}</span>
+            {@render details(file, side)}
           </figcaption>
         </figure>
       {/each}
@@ -291,6 +390,16 @@
     >
       <span class="cap">\</span>
       Overlay
+    </button>
+    <button
+      type="button"
+      class="key"
+      title="Undo the last decision (Z)"
+      disabled={history.length === 0 || busy}
+      onclick={undo}
+    >
+      <span class="cap">Z</span>
+      Undo
     </button>
     {#each KEYS as key (key.action)}
       <button
@@ -371,11 +480,40 @@
     }
 
     .frame {
+      flex: 1;
+      min-width: 0;
+
       canvas {
         max-width: 100%;
         max-height: 100%;
         object-fit: contain;
       }
+    }
+  }
+
+  //Image in the middle; each file's badge and data sit beside it, next to the image.
+  .stage {
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    min-height: 0;
+  }
+
+  .aside {
+    display: flex;
+    flex: 0 0 220px;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+
+    &.left {
+      align-items: flex-end;
+      text-align: right;
+    }
+
+    &.right {
+      align-items: flex-start;
+      text-align: left;
     }
   }
 
@@ -425,6 +563,35 @@
     font-size: 11px;
     color: $color-text-dim;
     text-transform: uppercase;
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  //The row keeps its height with no badge, so the images stay level.
+  .badges {
+    display: flex;
+    align-items: center;
+    min-height: 22px;
+  }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+  }
+
+  .canon {
+    padding: 2px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #eaffef;
+    background: #1f8a46;
   }
 
   .name {

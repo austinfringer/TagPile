@@ -3,7 +3,9 @@ import type { JobSummary } from '../api';
 import {
   describeSelection,
   formatDuration,
+  formatProcessRate,
   isActiveJob,
+  jobElapsedMs,
   jobMessage,
   selectionIgnoreCount,
   statusLabel,
@@ -106,5 +108,45 @@ describe('selectionIgnoreCount', () => {
       }),
     ).toBe(1);
     expect(selectionIgnoreCount({ ignorePaths: ['legacy', 'ignored'] })).toBe(2);
+  });
+});
+
+describe('formatProcessRate', () => {
+  it('shows files per minute', () => {
+    expect(formatProcessRate(30, 60_000)).toBe('30 files/min');
+    expect(formatProcessRate(5, 120_000)).toBe('2.5 files/min');
+    expect(formatProcessRate(1500, 60_000)).toBe('1,500 files/min');
+  });
+
+  it('shows a dash before the job has run for a second', () => {
+    expect(formatProcessRate(3, null)).toBe('–');
+    expect(formatProcessRate(3, 500)).toBe('–');
+  });
+});
+
+describe('jobElapsedMs', () => {
+  const base = {
+    startedAt: '2026-01-01T00:00:00.000Z',
+    completedAt: null,
+    updatedAt: '2026-01-01T00:00:30.000Z',
+  };
+  const now = Date.parse('2026-01-01T00:01:00.000Z');
+
+  it('runs to now for an active job', () => {
+    expect(jobElapsedMs({ ...baseJob, ...base, status: 'running' }, now)).toBe(60_000);
+  });
+
+  it('stops at the end time of a finished job', () => {
+    expect(
+      jobElapsedMs(
+        { ...baseJob, ...base, status: 'complete', completedAt: '2026-01-01T00:00:10.000Z' },
+        now,
+      ),
+    ).toBe(10_000);
+    expect(jobElapsedMs({ ...baseJob, ...base, status: 'halted' }, now)).toBe(30_000);
+  });
+
+  it('is null for a job that has not started', () => {
+    expect(jobElapsedMs({ ...baseJob, status: 'queued', startedAt: null }, now)).toBeNull();
   });
 });

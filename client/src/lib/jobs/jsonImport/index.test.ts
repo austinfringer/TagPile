@@ -149,6 +149,7 @@ describe('json-import job type', () => {
       { label: 'Entries ignored', value: 0 },
       { label: 'Files without sidecar', value: 2 },
       { label: 'Files not found', value: 1 },
+      { label: 'Process rate', value: '–' },
     ]);
   });
 
@@ -159,7 +160,8 @@ describe('json-import job type', () => {
       statusData: null,
       libraries,
     });
-    expect(counters).toHaveLength(13);
-    expect(counters.every((c) => c.value === 0)).toBe(true);
+    expect(counters).toHaveLength(14);
+    expect(counters.slice(0, -1).every((c) => c.value === 0)).toBe(true);
+    expect(counters.at(-1)).toEqual({ label: 'Process rate', value: '–' });
   });
 });

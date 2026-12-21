@@ -19,7 +19,7 @@
     type LibrarySummary,
   } from '../lib/api';
   import Tabs from '../lib/Tabs.svelte';
-  import { jobCounters, jobLabel, jobSubtitle } from '../lib/jobs';
+  import { jobCounters, jobElapsedMs, jobLabel, jobSubtitle } from '../lib/jobs';
   import AutomationModal from '../lib/jobs/AutomationModal.svelte';
   import { navigate, queryParam, setQueryParam } from '../lib/router.svelte';
   import { showToast } from '../lib/toast.svelte';
@@ -112,6 +112,7 @@
       options: job.options,
       statusData: job.statusData,
       libraries,
+      elapsedMs: jobElapsedMs(job),
     });
   }
 

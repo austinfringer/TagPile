@@ -111,6 +111,54 @@ describe('group_operations', () => {
       expect(count('SELECT COUNT(*) n FROM similar_candidates')).toBe(0);
     });
 
+    it('moves B-C to the canonical file after a merge, whichever side is the cover', () => {
+      const [a, b, c] = files;
+      addCandidate(db, lib, a, b, 2);
+      addCandidate(db, lib, b, c, 3);
+      expect(mergeFiles(db, lib, [a, b], { coverLocationId: locs[0] })).toBe(a);
+      expect(listPendingCandidates(db, lib, 10, 0).rows).toEqual([
+        { fileA: a, fileB: c, distance: 3 },
+      ]);
+    });
+
+    it('moves B-C to B when the user chooses B as the new canonical file', () => {
+      const [a, b, c] = files;
+      addCandidate(db, lib, a, b, 2);
+      addCandidate(db, lib, b, c, 3);
+      expect(mergeFiles(db, lib, [a, b], { coverLocationId: locs[1] })).toBe(b);
+      expect(listPendingCandidates(db, lib, 10, 0).rows).toEqual([
+        { fileA: b, fileB: c, distance: 3 },
+      ]);
+    });
+
+    it('blocks 1-3 after 2-3 was rejected and 1-2 merges', () => {
+      const [a, b, c] = files;
+      addCandidate(db, lib, a, b, 2);
+      addCandidate(db, lib, a, c, 4);
+      addCandidate(db, lib, b, c, 5);
+      rejectCandidate(db, lib, b, c);
+      mergeFiles(db, lib, [a, b], { coverLocationId: locs[0] });
+      expect(candidateStatus(db, lib, a, c)).toBe('rejected');
+      expect(listPendingCandidates(db, lib, 10, 0).total).toBe(0);
+    });
+
+    it('gives a moved candidate the distance of the canonical file', () => {
+      const [a, b, c] = files;
+      const setHash = (loc: number, hi: number, lo: number) =>
+        db
+          .prepare('UPDATE locations SET phash_hi = ?, phash_lo = ? WHERE location_id = ?')
+          .run(hi, lo, loc);
+      setHash(locs[0], 0, 0);
+      setHash(locs[1], 0, 0b11);
+      setHash(locs[2], 0, 0b1111);
+      addCandidate(db, lib, a, b, 2);
+      addCandidate(db, lib, b, c, 2);
+      mergeFiles(db, lib, [a, b], { coverLocationId: locs[0] });
+      expect(listPendingCandidates(db, lib, 10, 0).rows).toEqual([
+        { fileA: a, fileB: c, distance: 4 },
+      ]);
+    });
+
     it('throws for fewer than 2 ids, another library, or a foreign cover', () => {
       const foreign = seedFile(db, { libraryId: other, path: 'x.png', metadata: null });
       expect(() => mergeFiles(db, lib, [files[0]])).toThrow(ValidationError);
@@ -208,6 +256,19 @@ describe('group_operations', () => {
       rejectCandidate(db, lib, b, a);
       expect(listPendingCandidates(db, lib, 10, 0).total).toBe(1);
       expect(() => rejectCandidate(db, lib, b, a)).toThrow(NotFoundError);
+    });
+
+    it('leaves out the excluded pairs from the rows and the total', () => {
+      const [a, b, c] = files;
+      addCandidate(db, lib, a, b, 1);
+      addCandidate(db, lib, a, c, 2);
+      addCandidate(db, lib, b, c, 3);
+      const page = listPendingCandidates(db, lib, 10, 0, [
+        [b, a],
+        [c, b],
+      ]);
+      expect(page.total).toBe(1);
+      expect(page.rows).toEqual([{ fileA: a, fileB: c, distance: 2 }]);
     });
   });
 });

@@ -39,6 +39,7 @@ registerJobType('library-scan', {
     if (ignored > 0) parts.push(`Ignore list: ${ignored} patterns`);
     return parts.join(' / ');
   },
+  processedKey: 'filesScanned',
   counters(ctx) {
     return SCAN_COUNTERS.map(({ key, label }) => ({
       label,
