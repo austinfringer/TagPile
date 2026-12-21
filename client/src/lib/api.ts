@@ -1493,13 +1493,14 @@ export async function mergeFiles(
   fileIds: number[],
   coverLocationId?: number,
   fetchFn: typeof fetch = fetch,
+  survivor?: 'largest',
 ): Promise<{ fileId: number }> {
   return apiRequest<{ fileId: number }>(
     fetchFn,
     'merge files',
     libraryPath(libraryId, 'merges'),
     'POST',
-    { fileIds, coverLocationId },
+    { fileIds, coverLocationId, survivor },
   );
 }
 

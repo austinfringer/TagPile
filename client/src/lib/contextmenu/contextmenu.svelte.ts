@@ -1,5 +1,6 @@
 import {
   fetchLibraries,
+  mergeFiles,
   removeExemplar,
   removeTag,
   runAutomation,
@@ -10,7 +11,7 @@ import {
 } from '../api';
 import { loadSelectionAutomations, selectionAutomations } from '../automations.svelte';
 import { currentPath, openInNewTab } from '../router.svelte';
-import { clientSelection, selectionIds } from '../selection.svelte';
+import { clearSelection, clientSelection, selectionIds } from '../selection.svelte';
 import { clearTagStore } from '../tagStore.svelte';
 import { showToast } from '../toast.svelte';
 
@@ -306,6 +307,18 @@ export function automationsEntry(): ContextMenuItem | null {
   };
 }
 
+async function mergeSelection(fileIds: number[]) {
+  try {
+    const libraryId = await resolveLibraryId();
+    await mergeFiles(libraryId, fileIds, undefined, fetch, 'largest');
+    clearSelection();
+    notifyRelationshipChanged();
+    showToast(`Merged ${plural(fileIds.length, 'file')} into the largest`, 'success');
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : String(e), 'error');
+  }
+}
+
 async function setPreview(context: FolderContext, fileIds: number[]) {
   try {
     await setFolderPreviews(context.libraryId, context.path, fileIds);
@@ -399,6 +412,11 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
       label: 'Open folder',
       onSelect: () => (context ? context.navigate(target.path) : undefined),
     });
+  }
+  const path = currentPath();
+  const mergeIds = [...selectionIds()];
+  if (mergeIds.length >= 2 && (path === '/' || path === '/tag')) {
+    specific.push({ label: 'Merge', onSelect: () => void mergeSelection(mergeIds) });
   }
   if (automations) specific.push(automations);
   const global: ContextMenuItem[] = [

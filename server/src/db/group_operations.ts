@@ -8,6 +8,9 @@ export type CandidateRow = { fileA: number; fileB: number; distance: number };
 
 export type MergeOptions = {
   coverLocationId?: number;
+  /** `'largest'` keeps the file whose shown location has the largest size (lowest id on a tie).
+   *  The survivor keeps its own cover. It does not combine with `coverLocationId`. */
+  survivor?: 'largest';
   /** Kept for later logging. It needs no column. */
   distance?: number | null;
   /** Kept for later logging. It needs no column. */
@@ -92,6 +95,13 @@ export function mergeFiles(
         throw new ValidationError('The cover location is not a location of these files');
       }
       survivor = loc.file_id;
+    } else if (options.survivor === 'largest') {
+      const shown = getShownLocations(db, ids);
+      survivor = ids.reduce((best, id) => {
+        const size = shown.get(id)?.size ?? -1;
+        const bestSize = shown.get(best)?.size ?? -1;
+        return size > bestSize || (size === bestSize && id < best) ? id : best;
+      });
     } else {
       const counts = db
         .prepare(

@@ -70,6 +70,19 @@ describe('group_operations', () => {
       expect(fileCount(t2)).toBe(1);
     });
 
+    it("survivor 'largest' keeps the biggest file, its cover, and moves all locations", () => {
+      db.prepare('UPDATE locations SET size = ? WHERE location_id = ?').run(500, locs[0]);
+      db.prepare('UPDATE locations SET size = ? WHERE location_id = ?').run(100, locs[1]);
+      db.prepare('UPDATE locations SET size = ? WHERE location_id = ?').run(200, locs[2]);
+      tagOps.tagFile(db, files[1], t1, lib);
+      const survivor = mergeFiles(db, lib, files, { survivor: 'largest' });
+      expect(survivor).toBe(files[0]);
+      expect(count('SELECT COUNT(*) n FROM locations WHERE file_id = ?', survivor)).toBe(3);
+      expect(
+        count('SELECT COUNT(*) n FROM file_tag_relationships WHERE file_id = ?', survivor),
+      ).toBe(1);
+    });
+
     it('picks the file with the most tag instances, then the lowest id', () => {
       tagOps.tagFile(db, files[2], t1, lib);
       expect(mergeFiles(db, lib, [files[0], files[2]])).toBe(files[2]);

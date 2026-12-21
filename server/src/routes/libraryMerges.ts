@@ -71,10 +71,16 @@ export function libraryMergesRouter({ db }: { db: Db }) {
   };
 
   router.post('/merges', canTag, (req, res) => {
-    const { fileIds, coverLocationId } = (req.body ?? {}) as {
+    const { fileIds, coverLocationId, survivor } = (req.body ?? {}) as {
       fileIds?: unknown;
       coverLocationId?: unknown;
+      survivor?: unknown;
     };
+    if (survivor !== undefined && (survivor !== 'largest' || coverLocationId !== undefined)) {
+      return res
+        .status(400)
+        .json({ error: "survivor must be 'largest' and cannot be used with coverLocationId" });
+    }
     if (
       !Array.isArray(fileIds) ||
       fileIds.length < MIN_MERGE_FILES ||
@@ -93,6 +99,7 @@ export function libraryMergesRouter({ db }: { db: Db }) {
     try {
       const fileId = mergeFiles(db, libraryIdOf(res), fileIds as number[], {
         coverLocationId,
+        survivor: survivor as 'largest' | undefined,
         userId: userIdOf(req),
       });
       res.json({ fileId });
