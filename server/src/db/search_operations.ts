@@ -1,6 +1,8 @@
 import type { Db } from './index.ts';
 import { inClause } from './library_operations.ts';
 import { resolveTagColors } from './tag_colors.ts';
+import Path from 'node:path';
+import { childRange, parseApiPath, toApiPath, toStoredPath } from './folder_paths.ts';
 
 /** Thrown when a query string does not parse (see docs/tags.md for the query language). */
 export class SearchSyntaxError extends Error {
@@ -17,7 +19,7 @@ export type Specifier =
   | { type: 'path'; segments: string[] } // `mario`, `pet/mario`
   | { type: 'metadata'; name: MetadataField }; // reserved: size, type, extension, ...
 
-export type MetadataField = 'size' | 'type' | 'extension' | 'created_at' | 'modified_at';
+export type MetadataField = 'size' | 'type' | 'extension' | 'created_at' | 'modified_at' | 'dir';
 
 export type ValueFilter =
   | { type: 'any' } // `cat:*`
@@ -122,7 +124,7 @@ function tokenize(input: string): Token[] {
 //Parser
 
 const COMMAND_NAMES = new Set(['sort', 'group_by']);
-const METADATA_FIELDS = new Set(['size', 'type', 'extension', 'created_at', 'modified_at']);
+const METADATA_FIELDS = new Set(['size', 'type', 'extension', 'created_at', 'modified_at', 'dir']);
 const VALUE_KINDS = new Set(['text', 'number', 'tag', 'anchor']);
 const SORT_FIELDS = new Set(['size', 'created_at', 'modified_at']);
 const JUXTAPOSITION_END_KEYWORDS = new Set(['and', 'or']);
@@ -601,6 +603,20 @@ function locationCondition(ctx: Ctx, condSql: string, condParams: SqlValue[]): C
   };
 }
 
+/** `dir:a/b` matches a file with a location anywhere below the directory `a/b`, in a
+ *  subdirectory too. This is a range scan on `locations (library_id, path)`. */
+function compileDirectory(ctx: Ctx, filter: ValueFilter): Compiled {
+  if (filter.type !== 'value' || filter.substring || filter.tagOnly) {
+    throw new SearchSyntaxError('"dir" needs a directory path, such as dir:photos/2024');
+  }
+  const api = parseApiPath(filter.text);
+  if (api === null) throw new SearchSyntaxError(`Invalid directory path "${filter.text}"`);
+  const { lo, hi } = childRange(toStoredPath(api));
+  return hi === null
+    ? locationCondition(ctx, 'l.path >= ?', [lo])
+    : locationCondition(ctx, 'l.path >= ? AND l.path < ?', [lo, hi]);
+}
+
 function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFilter): Compiled {
   if (name === 'size') {
     const { op, value } = metadataCompare(filter, parseSize, 'size');
@@ -614,6 +630,7 @@ function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFil
     );
     return locationCondition(ctx, `l.${name} ${op} ?`, [value]);
   }
+  if (name === 'dir') return compileDirectory(ctx, filter);
   if (filter.type !== 'value' || filter.substring) {
     throw new SearchSyntaxError(
       `"${name}" needs a value, such as ${name}:${name === 'type' ? 'image' : 'png'}`,
@@ -793,7 +810,7 @@ export function tagCountsForFiles(
 //quote as a partial quoted word, so a half-typed query never throws. parseQuery keeps the
 //strict tokenizer.
 
-export type CompletionKind = 'tag' | 'metadata' | 'command' | 'keyword' | 'valueKind';
+export type CompletionKind = 'tag' | 'metadata' | 'command' | 'keyword' | 'valueKind' | 'directory';
 
 export type Completion = {
   /** Text to put in place of `partial.slice(from, to)`, already quoted when needed. */
@@ -987,6 +1004,50 @@ function locationValueCompletions(
   return rows.map((r): Completion => ({ text: quoteWord(r.value, false), kind: 'keyword' }));
 }
 
+/** Completes a directory path. The word is the directory typed so far: everything before the last
+ *  `/` is a directory that exists, and the rest is the start of a subdirectory name. Offers the
+ *  subdirectorys that start with it, as full paths. A completion ends with `/` so the user can
+ *  go one level deeper; a quoted completion has no `/`, because the caret would then be
+ *  after the closing quote. */
+function directoryCompletions(
+  ctx: Ctx,
+  word: { text: string; quoted: boolean },
+  limit: number,
+): Completion[] {
+  const typed = parseApiPath(word.text);
+  if (typed === null) return [];
+  //A trailing `/` means "list inside this directory"; otherwise the last segment is a prefix.
+  const listInside = /[\\/]$/.test(word.text);
+  const cut = typed.lastIndexOf('/');
+  const dir = listInside ? typed : cut >= 0 ? typed.slice(0, cut) : '';
+  const prefix = listInside ? '' : typed.slice(cut + 1);
+  const storedDir = toStoredPath(dir);
+  const range = childRange(storedDir);
+  const sep = Path.sep;
+  //Byte order: U+10FFFF is above any other character, so this bound keeps only paths that
+  //start with the prefix (and is case-sensitive, like the `dir:` term).
+  const lo = range.lo + prefix;
+  const hi = range.lo + prefix + '\u{10FFFF}';
+  const rows = ctx.db
+    .prepare(
+      `SELECT DISTINCT substr(sub, 1, instr(sub, ?) - 1) AS seg
+       FROM (SELECT substr(path, ?) AS sub FROM locations
+             WHERE library_id = ? AND path >= ? AND path < ?)
+       WHERE instr(sub, ?) > 0
+       ORDER BY seg LIMIT ?`,
+    )
+    .all(sep, range.offset, ctx.libraryId, lo, hi, sep, limit) as { seg: string }[];
+  const base = dir === '' ? '' : `${dir}/`;
+  return rows.map((r): Completion => {
+    const full = base + toApiPath(r.seg);
+    const text = quoteWord(full, false);
+    return {
+      text: text === full ? `${full}/` : text,
+      kind: 'directory',
+    };
+  });
+}
+
 /** Completes the last token of `partial`, which must end at the end of the string. The
  *  context comes from the token before it: `?` (value kind), `:` (value, sort field, or
  *  metadata value), or anything else (specifier: tag, metadata field, command, keyword). */
@@ -1045,6 +1106,7 @@ export function autocomplete(
     if (name === 'extension') {
       return done(locationValueCompletions(ctx, 'extension', lower.replace(/^\.+/, ''), limit));
     }
+    if (name === 'dir') return done(directoryCompletions(ctx, word, limit));
     if (name !== null && METADATA_FIELDS.has(name)) return done([]);
 
     if (!word.quoted && (word.text === '*' || /^[<>=]/.test(word.text))) return done([]);

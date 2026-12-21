@@ -338,6 +338,26 @@ describe('search_operations', () => {
       expect(run('extension:txt')).toEqual([png, txt].sort());
     });
 
+    it('filters by directory, subdirectories included', () => {
+      const inA = makeFile('photos/2024/a.png');
+      const inB = makeFile('photos/b.png');
+      const other = makeFile('photosets/c.png');
+      const quoted = makeFile('my docs/d.txt');
+      expect(run('dir:photos')).toEqual([inA, inB].sort());
+      expect(run('dir:photos/')).toEqual([inA, inB].sort());
+      expect(run('dir:photos/2024')).toEqual([inA]);
+      expect(run('dir:photosets')).toEqual([other]);
+      expect(run('dir:"my docs"')).toEqual([quoted]);
+      expect(run('not dir:photos dir:photosets')).toEqual([other]);
+      expect(run('dir:nothing')).toEqual([]);
+    });
+
+    it('rejects malformed directory terms', () => {
+      expect(() => run('dir:~photos')).toThrow(/directory path/);
+      expect(() => run('dir:>1')).toThrow(/directory path/);
+      expect(() => run('dir:../x')).toThrow(/Invalid directory path/);
+    });
+
     it('rejects malformed metadata terms', () => {
       expect(() => run('size')).toThrow(/needs a filter/);
       expect(() => run('size:big')).toThrow(/Invalid size value/);
@@ -723,6 +743,27 @@ describe('search_operations', () => {
         expect(texts('extension:.pn')).toEqual(['png']);
         expect(complete('size:').completions).toEqual([]);
       });
+    });
+
+    it('completes directories after "dir:"', () => {
+      makeFile('photos/2024/a.png');
+      makeFile('photos/2025/b.png');
+      makeFile('photos/c.png');
+      makeFile('pets/d.png');
+      makeFile('my docs/e.txt');
+      makeFile('top.png');
+      expect(texts('dir:')).toEqual(['"my docs"', 'pets/', 'photos/']);
+      expect(complete('dir:ph')).toMatchObject({ from: 4 });
+      expect(texts('dir:ph')).toEqual(['photos/']);
+      expect(texts('dir:photos/')).toEqual(['photos/2024/', 'photos/2025/']);
+      expect(texts('dir:photos/2024')).toEqual(['photos/2024/']);
+      expect(texts('dir:photos/x')).toEqual([]);
+      expect(texts('dir:"my')).toEqual(['"my docs"']);
+      expect(complete('dir:"my')).toMatchObject({ from: 4 });
+    });
+
+    it('offers the dir keyword', () => {
+      expect(texts('di')).toContain('dir');
     });
 
     it('completes sort fields after "sort:"', () => {

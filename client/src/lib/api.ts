@@ -605,7 +605,7 @@ export type BatchOp =
   | { op: 'addValue'; tagId: number; value: NewFileValue }
   | { op: 'clearValues'; tagId: number };
 
-export type CompletionKind = 'tag' | 'metadata' | 'command' | 'keyword' | 'valueKind';
+export type CompletionKind = 'tag' | 'metadata' | 'command' | 'keyword' | 'valueKind' | 'directory';
 
 export interface Completion {
   text: string;
