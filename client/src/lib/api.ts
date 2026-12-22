@@ -492,15 +492,27 @@ export interface FileSummary {
   coverLocationId: number;
 }
 
+/** An entry of a search with `sets`: one file, or a set of 2 or more matching files (the
+ *  first is the cover). */
+export type SearchEntry =
+  | { kind: 'file'; file: FileSummary }
+  | { kind: 'set'; setId: number; name: string; files: FileSummary[] };
+
 export interface FileSearchResult {
-  /** Number of matching files on all pages. Null when the search skipped the count. */
+  /** Number of matching files on all pages (entries when `sets` is on). Null when the
+   *  search skipped the count. */
   total: number | null;
+  /** The files of the page, with the files of each set. */
   files: FileSummary[];
+  /** Present when the search asked for `sets`. */
+  entries?: SearchEntry[];
 }
 
 export interface FileSearchOptions extends PageOptions {
   /** Set to false to skip the count of all matches, when the total is already known. */
   count?: boolean;
+  /** Collapse the sets: the page holds entries. */
+  sets?: boolean;
 }
 
 /** A root-relative path in a library. Named to avoid the DOM `Location` global.
@@ -636,6 +648,7 @@ export async function searchFiles(
     limit: options.limit,
     offset: options.offset,
     count: options.count === false ? 0 : undefined,
+    sets: options.sets ? 1 : undefined,
   });
   return apiRequest<FileSearchResult>(fetchFn, 'search files', url);
 }
@@ -806,7 +819,18 @@ export type FileEntry = {
   variantCount: number;
 };
 
-export type FolderEntry = DirectoryEntry | FileEntry;
+/** The direct files of a folder in one set. Only the locations in the folder are members;
+ *  the first is the cover. */
+export type SetEntry = {
+  kind: 'set';
+  setId: number;
+  name: string;
+  /** `set:<id>`, a key that no path has. */
+  path: string;
+  members: FileEntry[];
+};
+
+export type FolderEntry = DirectoryEntry | FileEntry | SetEntry;
 
 export interface FolderListing {
   path: string;
@@ -839,7 +863,7 @@ export interface ClientSelection {
 export async function listFolder(
   libraryId: number,
   path: string,
-  options: { q?: string; limit?: number; offset?: number } = {},
+  options: { q?: string; limit?: number; offset?: number; sets?: boolean } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<FolderListing> {
   const url = withQuery(libraryPath(libraryId, 'folders'), {
@@ -847,6 +871,7 @@ export async function listFolder(
     q: options.q,
     limit: options.limit,
     offset: options.offset,
+    sets: options.sets ? 1 : undefined,
   });
   return apiRequest<FolderListing>(fetchFn, 'list folder', url);
 }
@@ -1502,6 +1527,92 @@ export async function mergeFiles(
     'POST',
     { fileIds, coverLocationId, survivor },
   );
+}
+
+// ---- Sets -----------------------------------------------------------------
+
+export interface FileSetInfo {
+  setId: number;
+  name: string;
+  fileIds: number[];
+}
+
+/** Creates a set of 2 or more files. */
+export async function createFileSet(
+  libraryId: number,
+  fileIds: number[],
+  name?: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ setId: number }> {
+  return apiRequest<{ setId: number }>(
+    fetchFn,
+    'create set',
+    libraryPath(libraryId, 'sets'),
+    'POST',
+    { fileIds, name },
+  );
+}
+
+export async function addFilesToSet(
+  libraryId: number,
+  setId: number,
+  fileIds: number[],
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'add files to set',
+    libraryPath(libraryId, 'sets', setId, 'members'),
+    'POST',
+    { fileIds },
+  );
+}
+
+export async function removeFilesFromSet(
+  libraryId: number,
+  setId: number,
+  fileIds: number[],
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(
+    fetchFn,
+    'remove files from set',
+    libraryPath(libraryId, 'sets', setId, 'members'),
+    'DELETE',
+    { fileIds },
+  );
+}
+
+export async function renameFileSet(
+  libraryId: number,
+  setId: number,
+  name: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(fetchFn, 'rename set', libraryPath(libraryId, 'sets', setId), 'PATCH', {
+    name,
+  });
+}
+
+export async function deleteFileSet(
+  libraryId: number,
+  setId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  await apiRequest<void>(fetchFn, 'delete set', libraryPath(libraryId, 'sets', setId), 'DELETE');
+}
+
+export async function fetchFileSets(
+  libraryId: number,
+  fileId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<FileSetInfo[]> {
+  const res = await apiRequest<{ sets: FileSetInfo[] }>(
+    fetchFn,
+    'fetch sets of file',
+    libraryPath(libraryId, 'files', fileId, 'sets'),
+  );
+  return res.sets;
 }
 
 export async function setCover(

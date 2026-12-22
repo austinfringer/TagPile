@@ -5,6 +5,7 @@
 
 import { untrack } from 'svelte';
 import { ApiError, listFolder, type FileSummary, type FolderListing } from '../api';
+import { setsStamp } from '../setsStamp.svelte';
 import { loadPageState, savePageState } from '../pageState';
 
 export interface FolderListingOptions {
@@ -16,6 +17,8 @@ export interface FolderListingOptions {
   query: () => string;
   /** Entries per page. */
   pageSize: () => number;
+  /** Collapse the sets of the folder into set entries. */
+  sets?: boolean;
   /** False pauses loading, for a page that is not in folder mode. */
   enabled?: () => boolean;
   /** Receives the files of each loaded page. */
@@ -84,13 +87,19 @@ export function createFolderListing(options: FolderListingOptions): FolderListin
     const size = options.pageSize();
     const enabled = options.enabled ? options.enabled() : true;
     void refresh;
+    void setsStamp();
     if (libraryId === null) {
       results = null;
       return;
     }
     if (!enabled) return;
     const id = ++request;
-    listFolder(libraryId, path, { q, limit: size, offset: current * size }, options.fetch)
+    listFolder(
+      libraryId,
+      path,
+      { q, limit: size, offset: current * size, sets: options.sets },
+      options.fetch,
+    )
       .then((listing) => {
         if (id !== request) return;
         if (listing.entries.length === 0 && current > 0 && listing.total > 0) {
@@ -104,6 +113,8 @@ export function createFolderListing(options: FolderListingOptions): FolderListin
         for (const entry of listing.entries) {
           if (entry.kind === 'file') {
             files.push(entry.file);
+          } else if (entry.kind === 'set') {
+            for (const member of entry.members) files.push(member.file);
           }
         }
         options.onFiles?.(files);

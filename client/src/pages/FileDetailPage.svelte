@@ -1,12 +1,16 @@
 <script lang="ts">
   import {
+    deleteFileSet,
     detachLocation,
     fetchFile,
+    fetchFileSets,
+    removeFilesFromSet,
     fetchLibraries,
     fileContentUrl,
     locationPreviewUrl,
     setCover,
     type FileDetail,
+    type FileSetInfo,
     type FileDetailLocation,
   } from '../lib/api';
   import { viewerKind } from '../lib/browse/viewers';
@@ -21,6 +25,7 @@
   import { ensurePreviews, previewSource } from '../lib/previews.svelte';
   import { goBack, navigate } from '../lib/router.svelte';
   import FileTagList from '../lib/tag/FileTagList.svelte';
+  import { notifySetsChanged, setsStamp } from '../lib/setsStamp.svelte';
   import { showToast } from '../lib/toast.svelte';
   import { tagStore } from '../lib/tagStore.svelte';
 
@@ -106,6 +111,48 @@
       cancelled = true;
     };
   });
+
+  /** The sets that hold this file. */
+  let fileSets = $state<FileSetInfo[]>([]);
+
+  $effect(() => {
+    const lib = loadedLibraryId;
+    const fId = fileId;
+    setsStamp();
+    relationshipStamp();
+    if (lib === null) return;
+    let cancelled = false;
+    fetchFileSets(lib, fId)
+      .then((sets) => {
+        if (!cancelled) fileSets = sets;
+      })
+      .catch(() => {
+        if (!cancelled) fileSets = [];
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  const leaveSet = (set: FileSetInfo) => {
+    const lib = loadedLibraryId;
+    if (lib === null) return;
+    return runChange(async () => {
+      await removeFilesFromSet(lib, set.setId, [fileId]);
+      notifySetsChanged();
+    });
+  };
+
+  const dissolveSet = (set: FileSetInfo) => {
+    const lib = loadedLibraryId;
+    if (lib === null) return;
+    const label = set.name || `set ${set.setId}`;
+    if (!window.confirm(`Dissolve "${label}"? The ${set.fileIds.length} files stay.`)) return;
+    return runChange(async () => {
+      await deleteFileSet(lib, set.setId);
+      notifySetsChanged();
+    });
+  };
 
   const firstPresent = (cluster: LocationCluster) => cluster.locations.find((l) => !l.missing);
 
@@ -255,6 +302,47 @@
         </section>
       </aside>
     </div>
+
+    {#if fileSets.length > 0}
+      <section class="panel" aria-label="Sets">
+        <h2 class="section-title">Sets ({fileSets.length})</h2>
+        {#each fileSets as set (set.setId)}
+          <article class="set-row" aria-label="Set">
+            <div class="set-body">
+              <div class="set-name">{set.name || `Set ${set.setId}`}</div>
+              <div class="set-members">
+                {set.fileIds.length} files:
+                {#each set.fileIds as memberId (memberId)}
+                  {#if memberId === fileId}
+                    <span class="status">This file</span>
+                  {:else}
+                    <a
+                      href={`/files/${memberId}`}
+                      onclick={(e) => {
+                        e.preventDefault();
+                        navigate(`/files/${memberId}`);
+                      }}
+                    >
+                      #{memberId}
+                    </a>
+                  {/if}
+                {/each}
+              </div>
+            </div>
+            {#if canTag}
+              <div class="cluster-actions">
+                <button type="button" disabled={busy} onclick={() => leaveSet(set)}>
+                  Detach from set
+                </button>
+                <button type="button" disabled={busy} onclick={() => dissolveSet(set)}>
+                  Dissolve set
+                </button>
+              </div>
+            {/if}
+          </article>
+        {/each}
+      </section>
+    {/if}
 
     <section class="panel" aria-label="Locations">
       <h2 class="section-title">Locations ({detail.locations.length})</h2>
@@ -574,6 +662,25 @@
     flex: none;
     flex-direction: column;
     gap: 6px;
+  }
+
+  .set-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+
+  .set-name {
+    font-weight: 600;
+  }
+
+  .set-members {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    color: $color-text-dim;
   }
 
   .placeholder,

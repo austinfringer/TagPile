@@ -623,4 +623,24 @@ export const migrations: Migration[] = [
       CREATE INDEX idx_locations_content ON locations (library_id, content_hash);
     `,
   },
+  {
+    name: '0010_file_sets',
+    sql: `
+      -- A set links files that are variants of one original. Each file keeps its own tags.
+      CREATE TABLE file_sets (
+        set_id INTEGER PRIMARY KEY,
+        library_id INTEGER NOT NULL REFERENCES libraries (library_id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX idx_file_sets_library ON file_sets (library_id);
+
+      CREATE TABLE file_set_members (
+        set_id INTEGER NOT NULL REFERENCES file_sets (set_id) ON DELETE CASCADE,
+        file_id INTEGER NOT NULL REFERENCES files (file_id) ON DELETE CASCADE,
+        PRIMARY KEY (set_id, file_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_file_set_members_file ON file_set_members (file_id);
+    `,
+  },
 ];

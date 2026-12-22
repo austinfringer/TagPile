@@ -93,6 +93,13 @@ export function select(fileId: number, event?: MouseEvent): void {
   }
 }
 
+/** Selects the files of a set. Ctrl keeps the rest of the selection; otherwise the files
+ *  replace it. */
+export function selectMany(fileIds: number[], event?: MouseEvent): void {
+  if (!event?.ctrlKey) clearSelection();
+  addToSelection(fileIds);
+}
+
 /** Like `select`, for a directory path. */
 export function selectDirectory(path: string, event?: MouseEvent): void {
   if (!event?.ctrlKey) {

@@ -11,6 +11,7 @@ import Path from 'node:path';
 import { getFileSummaries, type FileSummary } from './file_operations.ts';
 import { baseName, childRange, toApiPath } from './folder_paths.ts';
 import type { Db } from './index.ts';
+import { groupBySets, libraryHasSets, setIdsByFile, setNames } from './set_operations.ts';
 import {
   compileSearch,
   type CompiledSearch,
@@ -53,7 +54,19 @@ export type FileEntry = {
   variantCount: number;
 };
 
-export type FolderEntry = DirectoryEntry | FileEntry;
+/** The direct files of a folder that belong to one set (2 or more different files in the
+ *  folder). The members are the files in the folder, then the other matching files of the set
+ *  (each with its own shown location). The first member is the cover. */
+export type SetEntry = {
+  kind: 'set';
+  setId: number;
+  name: string;
+  /** `set:<id>`, a key that no file or directory path has. */
+  path: string;
+  members: FileEntry[];
+};
+
+export type FolderEntry = DirectoryEntry | FileEntry | SetEntry;
 
 export type FolderListing = {
   /** Directories plus direct files, ignoring limit and offset. */
@@ -85,6 +98,8 @@ export type FolderInfo = {
 export type PreviewOptions = { previewExtensions: readonly string[] };
 
 export type ListFolderOptions = PreviewOptions & {
+  /** Collapse the direct files that share a set into set entries. */
+  sets?: boolean;
   query?: string;
   limit?: number;
   offset?: number;
@@ -372,6 +387,17 @@ function defaultPreviews(
   return rows.map((r) => r.file_id);
 }
 
+/** True when one file has 2 or more matching locations directly in the folder. */
+function hasRepeatedDirectFile(db: Db, scope: Scope): boolean {
+  return (
+    db
+      .prepare(
+        `SELECT 1 FROM ${scope.from} AND ${DIRECT} GROUP BY l.file_id HAVING COUNT(*) > 1 LIMIT 1`,
+      )
+      .get(...scope.params, scope.named) !== undefined
+  );
+}
+
 /** One page of the entries of the stored directory `dir`: subdirectories, then direct files.
  *  Both go by the query's `sort:` commands, then by name (directories) or path (files). A
  *  directory sorts by the sum of its file sizes (`size`), its latest `modified_at`, or its
@@ -381,7 +407,7 @@ export function listFolder(
   db: Db,
   libraryId: number,
   dir: string,
-  { query = '', limit = 100, offset = 0, previewExtensions }: ListFolderOptions,
+  { query = '', limit = 100, offset = 0, previewExtensions, sets = false }: ListFolderOptions,
   sep: string = Path.sep,
 ): FolderListing {
   const scope = scopeOf(db, libraryId, dir, query, sep);
@@ -409,20 +435,25 @@ export function listFolder(
     };
   });
 
-  if (fileLimit > 0 && fileOffset < directFiles) {
+  //With sets in the library, the page needs all the direct files: a set shows as one entry.
+  //A file with several locations in this folder (merged duplicates) also shows as one entry.
+  const withSets =
+    sets && directFiles > 0 && (libraryHasSets(db, libraryId) || hasRepeatedDirectFile(db, scope));
+  let fileTotal = directFiles;
+  if (fileLimit > 0 && (withSets ? directFiles > 0 : fileOffset < directFiles)) {
     const { orderBy, orderParams } = scope.compiled;
     const plain = scope.compiled.where === null && orderBy.length === 0;
-    const rows = db
+    const paged = withSets ? '' : ' LIMIT ? OFFSET ?';
+    const found = db
       .prepare(
         `SELECT l.location_id, l.file_id, l.path, l.missing
          FROM ${plain ? scope.plainFrom : scope.from} AND ${DIRECT}
-         ORDER BY ${[...orderBy, 'l.path'].join(', ')} LIMIT ? OFFSET ?`,
+         ORDER BY ${[...orderBy, 'l.path'].join(', ')}${paged}`,
       )
       .all(
         ...(plain ? scope.plainParams : scope.params),
         ...orderParams,
-        fileLimit,
-        fileOffset,
+        ...(withSets ? [] : [fileLimit, fileOffset]),
         scope.named,
       ) as {
       location_id: number;
@@ -430,20 +461,61 @@ export function listFolder(
       path: string;
       missing: number;
     }[];
+    const seen = new Set<number>();
+    const rows = withSets
+      ? found.filter((r) => !seen.has(r.file_id) && seen.add(r.file_id))
+      : found;
+    const grouped = withSets
+      ? groupBySets(
+          rows,
+          (r) => r.file_id,
+          setIdsByFile(
+            db,
+            rows.map((r) => r.file_id),
+          ),
+        )
+      : rows.map((row) => ({ kind: 'item' as const, item: row }));
+    if (withSets) fileTotal = grouped.length;
+    const shown = withSets ? grouped.slice(fileOffset, fileOffset + fileLimit) : grouped;
+    //A set shows all its matching files, also those with no location in this folder. These
+    //files show with their own shown location. This does not follow the file system: it
+    //keeps the variants in one element.
+    const { where } = scope.compiled;
+    const matching = db.prepare(
+      `SELECT files.file_id FROM file_set_members m JOIN files ON files.file_id = m.file_id
+       WHERE m.set_id = ? AND files.library_id = ?${where === null ? '' : ` AND ${where.sql}`}
+       ORDER BY files.file_id`,
+    );
+    const outside = new Map<number, number[]>();
+    for (const g of shown) {
+      if (g.kind !== 'set') continue;
+      const inside = new Set(g.items.map((r) => r.file_id));
+      const ids = (
+        matching.all(g.setId, libraryId, ...(where?.params ?? [])) as { file_id: number }[]
+      )
+        .map((r) => r.file_id)
+        .filter((id) => !inside.has(id));
+      outside.set(g.setId, ids);
+    }
     const summaries = new Map(
       getFileSummaries(
         db,
-        rows.map((r) => r.file_id),
+        [
+          ...shown.flatMap((g) =>
+            g.kind === 'item' ? [g.item.file_id] : g.items.map((r) => r.file_id),
+          ),
+          ...[...outside.values()].flat(),
+        ],
         libraryId,
       ).map((s) => [s.fileId, s]),
     );
-    for (const row of rows) {
+    const toEntry = (row: (typeof rows)[number]): FileEntry | null => {
       const summary = summaries.get(row.file_id);
-      if (!summary) continue;
+      if (!summary) return null;
       const path = toApiPath(row.path, sep);
       const name = baseName(row.path, sep);
       const missing = row.missing !== 0;
-      entries.push({
+      return {
         kind: 'file',
         locationId: row.location_id,
         path,
@@ -451,11 +523,45 @@ export function listFolder(
         missing,
         file: { ...summary, path, name, missing },
         variantCount: summary.variantCount,
-      });
+      };
+    };
+    const labels = setNames(
+      db,
+      shown.flatMap((g) => (g.kind === 'set' ? [g.setId] : [])),
+    );
+    for (const g of shown) {
+      if (g.kind === 'item') {
+        const entry = toEntry(g.item);
+        if (entry) entries.push(entry);
+        continue;
+      }
+      const members = g.items.flatMap((row) => toEntry(row) ?? []);
+      for (const id of outside.get(g.setId) ?? []) {
+        const file = summaries.get(id);
+        if (!file) continue;
+        members.push({
+          kind: 'file',
+          locationId: file.coverLocationId,
+          path: file.path,
+          name: file.name,
+          missing: file.missing,
+          file,
+          variantCount: file.variantCount,
+        });
+      }
+      if (members.length > 0) {
+        entries.push({
+          kind: 'set',
+          setId: g.setId,
+          name: labels.get(g.setId) ?? '',
+          path: `set:${g.setId}`,
+          members,
+        });
+      }
     }
   }
 
-  return { total: names.length + directFiles, entries };
+  return { total: names.length + fileTotal, entries };
 }
 
 /** True for the root, and for a stored directory with at least one location below it. */

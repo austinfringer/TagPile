@@ -541,3 +541,90 @@ describe('folder context menu', () => {
     expect(find(entriesFor({ kind: 'generic' }), 'Automations')).toBeDefined();
   });
 });
+
+function setRows(entries: ReturnType<typeof entriesFor>): ContextMenuItem[] {
+  const menu = entries.find((e) => e !== 'separator' && e.label === 'Set') as
+    ContextMenuItem | undefined;
+  return (menu?.children ?? []).filter((c): c is ContextMenuItem => c !== 'separator');
+}
+
+describe('add to set entry', () => {
+  afterEach(() => {
+    clearSelection();
+    navigate('/');
+  });
+
+  it('adds only the selected files that the set lacks', async () => {
+    navigate('/');
+    setActiveLibraryId(1);
+    addToSelection([1, 2, 3]);
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const entries = entriesFor({ kind: 'generic' }, null, [
+      { setId: 9, name: 'Variants', fileIds: [1, 2] },
+    ]);
+    const item = setRows(entries).find((e) => e.label === 'Add to set');
+    expect(item?.disabled).toBeUndefined();
+    item?.onSelect();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain('/sets/9/members');
+    expect(JSON.parse(init.body as string)).toEqual({ fileIds: [3] });
+    vi.unstubAllGlobals();
+  });
+
+  it('offers a submenu when the files are in several sets', () => {
+    addToSelection([1, 2]);
+    const entries = entriesFor({ kind: 'generic' }, null, [
+      { setId: 1, name: 'A', fileIds: [1] },
+      { setId: 2, name: 'B', fileIds: [2] },
+    ]);
+    expect(setRows(entries).map((c) => c.label)).toEqual([
+      'Create set',
+      'Add to set: A',
+      'Add to set: B',
+      'Merge sets',
+    ]);
+  });
+
+  it('merges several sets into the largest and deletes the others', async () => {
+    navigate('/');
+    setActiveLibraryId(1);
+    addToSelection([1, 5]);
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const rows = setRows(
+      entriesFor({ kind: 'generic' }, null, [
+        { setId: 1, name: 'A', fileIds: [1, 2] },
+        { setId: 2, name: 'B', fileIds: [3, 4, 5] },
+        { setId: 3, name: 'C', fileIds: [6, 7] },
+      ]),
+    );
+    expect(setRows(entriesFor({ kind: 'generic' })).some((c) => c.label === 'Merge sets')).toBe(
+      false,
+    );
+    rows.find((c) => c.label === 'Merge sets')?.onSelect();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0]![0]).toContain('/sets/2/members');
+    expect(JSON.parse(calls[0]![1].body as string)).toEqual({ fileIds: [1, 2, 6, 7] });
+    expect(calls.slice(1).map(([u, i]) => `${i.method} ${u.split('/sets/')[1]}`)).toEqual([
+      'DELETE 1',
+      'DELETE 3',
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it('greys out Add to set when no set can take the files', () => {
+    addToSelection([1, 2]);
+    const none = setRows(entriesFor({ kind: 'generic' }));
+    expect(none.map((c) => [c.label, c.disabled])).toEqual([
+      ['Create set', false],
+      ['Add to set', true],
+    ]);
+    const full = setRows(
+      entriesFor({ kind: 'generic' }, null, [{ setId: 1, name: 'A', fileIds: [1, 2] }]),
+    );
+    expect(full.find((c) => c.label === 'Add to set')?.disabled).toBe(true);
+  });
+});

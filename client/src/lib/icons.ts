@@ -25,7 +25,8 @@ export type IconName =
   | 'arrow-right'
   | 'arrow-up'
   | 'arrow-down'
-  | 'bolt';
+  | 'bolt'
+  | 'square-2-stack';
 
 export const ICON_PATHS: Record<IconName, string[]> = {
   folder: [
@@ -80,5 +81,8 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   'arrow-right': ['M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3'],
   'arrow-up': ['M4.5 10.5L12 3m0 0l7.5 7.5M12 3v18'],
   'arrow-down': ['M19.5 13.5L12 21m0 0l-7.5-7.5M12 21V3'],
+  'square-2-stack': [
+    'M16.5 8.25V6a2.25 2.25 0 0 0-2.25-2.25H6A2.25 2.25 0 0 0 3.75 6v8.25A2.25 2.25 0 0 0 6 16.5h2.25m8.25-8.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-7.5A2.25 2.25 0 0 1 8.25 18v-1.5m8.25-8.25h-6a2.25 2.25 0 0 0-2.25 2.25v6',
+  ],
   bolt: ['M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z'],
 };

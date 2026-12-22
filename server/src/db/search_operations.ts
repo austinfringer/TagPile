@@ -19,7 +19,8 @@ export type Specifier =
   | { type: 'path'; segments: string[] } // `mario`, `pet/mario`
   | { type: 'metadata'; name: MetadataField }; // reserved: size, type, extension, ...
 
-export type MetadataField = 'size' | 'type' | 'extension' | 'created_at' | 'modified_at' | 'dir';
+export type MetadataField =
+  'size' | 'type' | 'extension' | 'created_at' | 'modified_at' | 'dir' | 'similar' | 'set';
 
 export type ValueFilter =
   | { type: 'any' } // `cat:*`
@@ -124,7 +125,16 @@ function tokenize(input: string): Token[] {
 //Parser
 
 const COMMAND_NAMES = new Set(['sort', 'group_by']);
-const METADATA_FIELDS = new Set(['size', 'type', 'extension', 'created_at', 'modified_at', 'dir']);
+const METADATA_FIELDS = new Set([
+  'size',
+  'type',
+  'extension',
+  'created_at',
+  'modified_at',
+  'dir',
+  'similar',
+  'set',
+]);
 const VALUE_KINDS = new Set(['text', 'number', 'tag', 'anchor']);
 const SORT_FIELDS = new Set(['size', 'created_at', 'modified_at']);
 const JUXTAPOSITION_END_KEYWORDS = new Set(['and', 'or']);
@@ -318,6 +328,10 @@ class Parser {
         throw new SearchSyntaxError(
           `"${specifier.name}" is file metadata, not a tag; "?kind" does not apply`,
         );
+      }
+      if (filters.length === 0 && (specifier.name === 'similar' || specifier.name === 'set')) {
+        //A bare `similar` or `set` means `similar:*` or `set:*`.
+        filters.push({ type: 'any' });
       }
       if (filters.length === 0) {
         throw new SearchSyntaxError(
@@ -617,6 +631,60 @@ function compileDirectory(ctx: Ctx, filter: ValueFilter): Compiled {
     : locationCondition(ctx, 'l.path >= ? AND l.path < ?', [lo, hi]);
 }
 
+function parseCount(text: string): number | null {
+  return /^\d+$/.test(text.trim()) ? Number(text) : null;
+}
+
+/** `similar:>0` (or `similar:*`) matches a file with similar entries: more than one cluster
+ *  of locations with the same content hash (see "Similar images"). The number is the count
+ *  of similar entries, which is the cluster count minus one. The subquery does not refer to
+ *  the outer `files` row. */
+function compileSimilar(ctx: Ctx, filter: ValueFilter): Compiled {
+  let op: string = '>';
+  let value = 0;
+  if (filter.type !== 'any') {
+    ({ op, value } = metadataCompare(filter, parseCount, 'similar (use a whole number)'));
+  }
+  const having = `COUNT(DISTINCT sl.content_hash) - 1 ${op} ?`;
+  //A file always has at least one cluster, so a count of 0 needs the files with one cluster.
+  return {
+    sql: `files.file_id IN (SELECT sl.file_id FROM locations sl WHERE sl.library_id = ?
+          GROUP BY sl.file_id HAVING ${having})`,
+    params: [ctx.libraryId, value],
+  };
+}
+
+/** `set:>0` (or `set:*`, or bare `set`) matches a file that shares a set with other files.
+ *  The number is the count of other files in the sets of the file. The subqueries do not
+ *  refer to the outer `files` row. */
+function compileSet(ctx: Ctx, filter: ValueFilter): Compiled {
+  let op: string = '>';
+  let value = 0;
+  if (filter.type !== 'any') {
+    ({ op, value } = metadataCompare(filter, parseCount, 'set (use a whole number)'));
+  }
+  //A file in no set has no row to group, so the test is on the count of 0: when 0 passes the
+  //comparison, the files that fail it are listed and the others match.
+  const zeroPasses = {
+    '<': 0 < value,
+    '<=': 0 <= value,
+    '>': 0 > value,
+    '>=': 0 >= value,
+    '=': value === 0,
+  }[op];
+  const pairs = `SELECT a.file_id FROM file_set_members a
+    JOIN file_sets s ON s.set_id = a.set_id AND s.library_id = ?
+    JOIN file_set_members b ON b.set_id = a.set_id AND b.file_id <> a.file_id
+    GROUP BY a.file_id`;
+  const having = `COUNT(DISTINCT b.file_id) ${op} ?`;
+  return zeroPasses
+    ? {
+        sql: `files.file_id NOT IN (${pairs} HAVING NOT (${having}))`,
+        params: [ctx.libraryId, value],
+      }
+    : { sql: `files.file_id IN (${pairs} HAVING ${having})`, params: [ctx.libraryId, value] };
+}
+
 function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFilter): Compiled {
   if (name === 'size') {
     const { op, value } = metadataCompare(filter, parseSize, 'size');
@@ -631,6 +699,8 @@ function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFil
     return locationCondition(ctx, `l.${name} ${op} ?`, [value]);
   }
   if (name === 'dir') return compileDirectory(ctx, filter);
+  if (name === 'similar') return compileSimilar(ctx, filter);
+  if (name === 'set') return compileSet(ctx, filter);
   if (filter.type !== 'value' || filter.substring) {
     throw new SearchSyntaxError(
       `"${name}" needs a value, such as ${name}:${name === 'type' ? 'image' : 'png'}`,
@@ -1107,6 +1177,13 @@ export function autocomplete(
       return done(locationValueCompletions(ctx, 'extension', lower.replace(/^\.+/, ''), limit));
     }
     if (name === 'dir') return done(directoryCompletions(ctx, word, limit));
+    if (name === 'similar' || name === 'set') {
+      return done(
+        ['*', '>0', '>1', '0']
+          .filter((v) => v.startsWith(word.text))
+          .map((v): Completion => ({ text: v, kind: 'keyword' })),
+      );
+    }
     if (name !== null && METADATA_FIELDS.has(name)) return done([]);
 
     if (!word.quoted && (word.text === '*' || /^[<>=]/.test(word.text))) return done([]);

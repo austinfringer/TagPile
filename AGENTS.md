@@ -111,6 +111,13 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
 - Each run matches every selected location in its library. Fingerprints never cross a library. The job checks candidates per pair of files (`pending` or `rejected`): a rejected pair blocks the match, and a pending pair stops a second candidate. With `autoMerge: false` the job merges nothing and every match up to `reviewDistance` is a candidate. The client review list has a rapid mode (`lib/jobs/similarImages/RapidReview.svelte`, arrow keys); its merge sends `coverLocationId` to choose the cover.
 - Jobs on database records take each file one time and read the shown location. Only json-import and similar-images use `eachLocation`.
 
+### Sets
+
+- A set (`file_sets`, `file_set_members`, `db/set_operations.ts`, routes in `routes/librarySets.ts`) links files of one library that are variants of one original. Each file keeps its own tags and can be in many sets. Sets differ from groups: a group is one file with many locations; a set links different files. Only a user makes a set (no job makes one).
+- Search (`GET /files?sets=1`) and folder listing (`GET /folders?sets=1`) collapse sets. `groupBySets` makes an entry of a set only when 2 or more different matching files are in it, at the place of its first match; the first match is the cover. A file in many such sets shows in each. A set shows in a folder when 2 or more of its files have a direct location there; the set entry then holds all its matching files (the files of the folder first, the others with their shown location), so it does not follow the file system. With sets on, the server reads all matches, then pages the entries; a library with no set skips this.
+- `lib/folders/FolderView.svelte` is the one tile view for the grid and folder modes (tiles, sets, selection, shift ranges). The grid passes search entries through `toGridEntries` (`lib/folders/gridEntries.ts`) with `tileMode="file"`. The Browse and Tag pages both ask for `sets` in both modes. A click on a folded set (`SetTile`, a cover with a set icon and count) unfolds it (`openSets`) and selects its files; a double-click anywhere on the pane (`SetPane`), tiles included, folds it. After a set write, call `notifySetsChanged()` (`lib/setsStamp.svelte.ts`).
+- Merge copies set membership to the survivor (`copyFileData`); merge undo restores it.
+
 ## Data model
 
 - A **library** is a workspace: one `root_path`, its own `library_members` (via `roles` with capability flags), and its own `tags`/`aliases`. Libraries may not nest; `library_operations.ts` rejects overlapping roots.

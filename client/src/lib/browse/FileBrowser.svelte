@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import Button from '../Button.svelte';
   import { type FileSummary, type LibrarySummary, type TagGraphNode } from '../api';
   import { quoteTagName, setSort, sortOf, termMarks, toggleTag } from './query';
   import { createFolderMode } from '../folders/folderMode.svelte';
   import FolderView from '../folders/FolderView.svelte';
+  import { toGridEntries } from '../folders/gridEntries';
   import PathBar from '../folders/PathBar.svelte';
   import SlideshowViewer from './SlideshowViewer.svelte';
   import { clearFolderContext, setFolderContext } from '../contextmenu/contextmenu.svelte';
@@ -13,15 +14,11 @@
   import {
     addToSelection,
     clearSelection,
-    isSelected,
-    mostRecentSelection,
-    select,
     selectedDirectories,
     selectionCount,
     selectionIds,
   } from '../selection.svelte';
   import FileSearchInput from '../tag/FileSearchInput.svelte';
-  import FileTile from '../tag/FileTile.svelte';
   import GridControls, { PAGE_SIZES, TILE_SIZES, type TileSize } from '../tag/GridControls.svelte';
   import TagPalette from '../tag/TagPalette.svelte';
   import { clearTagStore } from '../tagStore.svelte';
@@ -62,6 +59,7 @@
     files.reset();
     folders.reset();
     knownFiles.clear();
+    openSets.clear();
   });
 
   // ---- Tag shortcuts: the left panel shows the tag browser; a click changes the query ----
@@ -108,6 +106,8 @@
   let searchQuery = $state(savedQuery.trim());
   /** Every file summary seen so far, keyed by id; the viewer shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
+  /** The ids of the sets that the user unfolded. */
+  const openSets = new SvelteSet<number>();
 
   $effect(() => {
     const q = searchDraft.trim();
@@ -133,6 +133,7 @@
     libraryId: () => library.library_id,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    sets: true,
     enabled: () => folders.mode === 'grid',
     // svelte-ignore state_referenced_locally
     stateKey,
@@ -145,6 +146,7 @@
     libraryId: () => library.library_id,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    sets: true,
     // svelte-ignore state_referenced_locally
     stateKey,
     onFiles: (loaded) => {
@@ -182,7 +184,12 @@
     });
     return clearFolderContext;
   });
-  const pageFiles = $derived(folderMode ? folders.pageFiles : (files.results?.files ?? []));
+  /** The files of the page, each one time, in the order of the tiles. */
+  const pageFiles = $derived(
+    (folderMode ? folders.pageFiles : (files.results?.files ?? [])).filter(
+      (file, i, all) => all.findIndex((f) => f.fileId === file.fileId) === i,
+    ),
+  );
 
   const marks = $derived(termMarks(searchDraft));
   const markOf = (tag: TagGraphNode) => marks.get(quoteTagName(tag.name));
@@ -193,21 +200,6 @@
 
   /** The files that the full-screen viewer shows, or null when it is closed. */
   let viewer = $state<{ fileIds: number[]; startIndex: number; locationId?: number } | null>(null);
-
-  function onTileClick(file: FileSummary, event: MouseEvent) {
-    // The second click of a double-click opens the viewer; it does not change the selection.
-    if (event.detail > 1) return;
-    const ids = pageFiles.map((f) => f.fileId);
-    const anchor = mostRecentSelection();
-    const from = anchor === null ? -1 : ids.indexOf(anchor);
-    const to = ids.indexOf(file.fileId);
-    if (event.shiftKey && from >= 0) {
-      // Shift-click selects the range from the last selected file to this file.
-      addToSelection(from <= to ? ids.slice(from, to + 1) : ids.slice(to, from + 1).reverse());
-    } else {
-      select(file.fileId, event);
-    }
-  }
 
   function selectPage() {
     if (folderMode) folders.selectPage();
@@ -349,6 +341,7 @@
         <FolderView
           entries={folders.entries}
           {tileSize}
+          {openSets}
           onNavigate={folders.navigate}
           onOpenFile={viewPage}
         />
@@ -361,19 +354,14 @@
       {#if files.error}
         <p class="error">{files.error}</p>
       {/if}
-      <div class="grid">
-        {#each pageFiles as file (file.fileId)}
-          <FileTile
-            {file}
-            size={tileSize}
-            selected={isSelected(file.fileId)}
-            onclick={(event) => onTileClick(file, event)}
-            ondblclick={() => viewPage(file.fileId)}
-          />
-        {:else}
-          <p class="placeholder">No files match.</p>
-        {/each}
-      </div>
+      <FolderView
+        entries={toGridEntries(files.results.entries)}
+        {tileSize}
+        {openSets}
+        tileMode="file"
+        onNavigate={folders.navigate}
+        onOpenFile={(fileId) => viewPage(fileId)}
+      />
     {/if}
   </section>
 </div>
@@ -439,17 +427,6 @@
 
   .center > :global(.path-bar) {
     margin: 8px 16px 0;
-  }
-
-  .grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-content: flex-start;
-    flex: 1;
-    min-height: 0;
-    padding: 16px;
-    overflow-y: auto;
   }
 
   .placeholder {

@@ -330,7 +330,7 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
     const legacy = (db.pragma('table_info(files)') as { name: string }[]).map((c) => c.name);
     expect(legacy).toEqual(expect.arrayContaining(['file_hash', 'size']));
 
-    expect(runMigrations(db)).toEqual(['0009_drop_legacy']);
+    expect(runMigrations(db)).toEqual(namesFrom('0009_drop_legacy'));
     expectUpgraded(db);
     expectFinalSchema(db);
   });

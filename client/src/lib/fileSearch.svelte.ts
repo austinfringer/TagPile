@@ -3,7 +3,8 @@
  *  the library, the query, the page, or the page size changes. */
 
 import { untrack } from 'svelte';
-import { searchFiles, type FileSummary } from './api';
+import { searchFiles, type FileSummary, type SearchEntry } from './api';
+import { setsStamp } from './setsStamp.svelte';
 import { loadPageState, savePageState } from './pageState';
 
 export interface FileSearchOptions {
@@ -13,6 +14,8 @@ export interface FileSearchOptions {
   query: () => string;
   /** Entries per page. */
   pageSize: () => number;
+  /** Collapse the sets: `results.entries` holds files and sets. */
+  sets?: boolean;
   /** False pauses searching, for a page that is not in grid mode. */
   enabled?: () => boolean;
   /** Receives the files of each loaded page. */
@@ -25,7 +28,7 @@ export interface FileSearch {
   /** Zero-based index of the current page. */
   readonly page: number;
   /** The loaded page, or null before the first reply. */
-  readonly results: { total: number; files: FileSummary[] } | null;
+  readonly results: { total: number; files: FileSummary[]; entries: SearchEntry[] } | null;
   readonly error: string | null;
   /** Total page count, at least one so that a readout never shows 0. */
   readonly pageCount: number;
@@ -36,7 +39,9 @@ export interface FileSearch {
 
 export function createFileSearch(options: FileSearchOptions): FileSearch {
   let page = $state(options.stateKey ? (loadPageState(options.stateKey).page ?? 0) : 0);
-  let results = $state<{ total: number; files: FileSummary[] } | null>(null);
+  let results = $state<{ total: number; files: FileSummary[]; entries: SearchEntry[] } | null>(
+    null,
+  );
   let error = $state<string | null>(null);
   /** The total of the last counted search, kept so that a page change does not count again. */
   let knownTotal: { key: string; total: number } | null = null;
@@ -76,12 +81,13 @@ export function createFileSearch(options: FileSearchOptions): FileSearch {
     void recount;
     const id = ++request;
     // The server counts all matches only for a new search; other pages use the kept total.
-    const totalKey = `${libraryId}:${q}`;
+    const totalKey = `${libraryId}:${q}:${options.sets ? 1 : 0}:${setsStamp()}`;
     const keptTotal = knownTotal?.key === totalKey ? knownTotal.total : null;
     searchFiles(libraryId, q, {
       limit: size,
       offset: current * size,
       count: keptTotal === null,
+      sets: options.sets,
     })
       .then((res) => {
         if (id !== request) return;
@@ -101,7 +107,11 @@ export function createFileSearch(options: FileSearchOptions): FileSearch {
           }
         }
         knownTotal = { key: totalKey, total };
-        results = { total, files: res.files };
+        results = {
+          total,
+          files: res.files,
+          entries: res.entries ?? res.files.map((file) => ({ kind: 'file' as const, file })),
+        };
         error = null;
         options.onFiles?.(res.files);
       })

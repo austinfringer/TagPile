@@ -20,6 +20,7 @@ export type FilesSnapshot = {
     values: { row: Row; payload: Row | null }[];
     exemplars: Row[];
     previews: Row[];
+    sets: Row[];
   }[];
   candidates: Row[];
 };
@@ -66,6 +67,7 @@ export function snapshotFiles(
       values,
       exemplars: db.prepare('SELECT * FROM tag_exemplars WHERE file_id = ?').all(fileId) as Row[],
       previews: db.prepare('SELECT * FROM folder_previews WHERE file_id = ?').all(fileId) as Row[],
+      sets: db.prepare('SELECT * FROM file_set_members WHERE file_id = ?').all(fileId) as Row[],
     };
   });
   const candidates = db
@@ -117,6 +119,7 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
     db.prepare('DELETE FROM file_tag_relationships WHERE file_id = ?').run(survivor);
     db.prepare('DELETE FROM tag_exemplars WHERE file_id = ?').run(survivor);
     db.prepare('DELETE FROM folder_previews WHERE file_id = ?').run(survivor);
+    db.prepare('DELETE FROM file_set_members WHERE file_id = ?').run(survivor);
     db.prepare(
       `DELETE FROM similar_candidates WHERE library_id = ? AND (file_a IN (${sql}) OR file_b IN (${sql}))`,
     ).run(libraryId, ...params, ...params);
@@ -142,6 +145,7 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
       }
       for (const e of file.exemplars) insertRow(db, 'tag_exemplars', e);
       for (const p of file.previews) insertRow(db, 'folder_previews', p);
+      for (const m of file.sets) insertRow(db, 'file_set_members', m);
     }
     for (const c of snapshot.candidates) insertRow(db, 'similar_candidates', c);
 

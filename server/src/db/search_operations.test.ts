@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
 import { createTestDb, seedFile, seedLocation } from '../test/helpers.ts';
 import * as fileOps from './file_operations.ts';
+import * as setOps from './set_operations.ts';
 import * as libOps from './library_operations.ts';
 import * as tagOps from './tagging_operations.ts';
 import {
@@ -338,6 +339,49 @@ describe('search_operations', () => {
       expect(run('extension:txt')).toEqual([png, txt].sort());
     });
 
+    it('filters by the number of similar entries', () => {
+      const one = seedFile(db, { libraryId, path: 's/one.png', hash: 'h-one', metadata: null });
+      const two = makeFile('s/two.png');
+      const three = makeFile('s/three.png');
+      seedLocation(db, two, { libraryId, path: 's/two-b.png', hash: 'h-two-b' });
+      seedLocation(db, three, { libraryId, path: 's/three-b.png', hash: 'h-three-b' });
+      seedLocation(db, three, { libraryId, path: 's/three-c.png', hash: 'h-three-c' });
+      //Same content hash twice is one cluster, so it adds no similar entry.
+      seedLocation(db, one, {
+        libraryId,
+        path: 's/one-copy.png',
+        hash: 'h-one',
+      });
+      expect(run('similar:*')).toEqual([two, three].sort());
+      expect(run('similar:>0')).toEqual([two, three].sort());
+      expect(run('similar:>1')).toEqual([three]);
+      expect(run('similar:2')).toEqual([three]);
+      expect(run('similar:0 dir:s')).toEqual([one]);
+      expect(run('not similar:>0 dir:s')).toEqual([one]);
+      expect(() => run('similar:abc')).toThrow();
+      expect(run('similar')).toEqual([two, three].sort());
+      expect(run('not similar dir:s')).toEqual([one]);
+    });
+
+    it('filters by the number of other files in a set', () => {
+      const a = makeFile('t/a.png');
+      const b = makeFile('t/b.png');
+      const c = makeFile('t/c.png');
+      const d = makeFile('t/d.png');
+      const e = makeFile('t/e.png');
+      setOps.createSet(db, libraryId, [a, b, c]);
+      setOps.createSet(db, libraryId, [c, d]);
+      const members = [a, b, c, d].sort();
+      expect(run('set dir:t')).toEqual(members);
+      expect(run('set:* dir:t')).toEqual(members);
+      expect(run('set:>1 dir:t')).toEqual([a, b, c].sort());
+      expect(run('set:3 dir:t')).toEqual([c]);
+      expect(run('set:0 dir:t')).toEqual([e]);
+      expect(run('not set dir:t')).toEqual([e]);
+      expect(run('set:<2 dir:t')).toEqual([d, e].sort());
+      expect(() => run('set:abc')).toThrow();
+    });
+
     it('filters by directory, subdirectories included', () => {
       const inA = makeFile('photos/2024/a.png');
       const inB = makeFile('photos/b.png');
@@ -603,12 +647,17 @@ describe('search_operations', () => {
 
       it('offers metadata fields, commands, and keywords that match the prefix', () => {
         tag('sorbet');
-        expect(complete('s').completions.slice(0, 2)).toEqual([
+        expect(complete('s').completions.slice(0, 4)).toEqual([
           { text: 'size', kind: 'metadata' },
+          { text: 'similar', kind: 'metadata' },
+          { text: 'set', kind: 'metadata' },
           { text: 'sort:', kind: 'command' },
         ]);
         expect(tagTexts('s')).toEqual(['sorbet']);
         expect(texts('ty')).toEqual(['type']);
+        expect(texts('similar:')).toEqual(['*', '>0', '>1', '0']);
+        expect(texts('similar:>')).toEqual(['>0', '>1']);
+        expect(texts('set:')).toEqual(['*', '>0', '>1', '0']);
         expect(texts('gr')).toEqual(['group_by:']);
         expect(texts('o')).toEqual(['or']);
         expect(texts('cat N')).toEqual(['not']);

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SvelteSet } from 'svelte/reactivity';
 import type { DirectoryEntry, FileEntry, FolderEntry } from '../api';
 import { clearPreviews } from '../previews.svelte';
 import { clearSelection, selectedDirectories, selectionIds } from '../selection.svelte';
@@ -119,5 +120,31 @@ describe('FolderView', () => {
     expect(tile.getAttribute('data-file-id')).toBe('30');
     await fireEvent.click(tile);
     expect(selectionIds()).toEqual([30]);
+  });
+
+  it('shows a set as one tile; a click unfolds it and selects its files', async () => {
+    const openSets = new SvelteSet<number>();
+    const entries: FolderEntry[] = [
+      {
+        kind: 'set',
+        setId: 5,
+        name: 'shirts',
+        path: 'set:5',
+        members: [fileEntry(20, 'p.jpg'), fileEntry(21, 'q.jpg')],
+      },
+      fileEntry(22, 'r.jpg'),
+    ];
+    const { rerender } = render(FolderView, { entries, openSets, onNavigate: vi.fn() });
+    expect(screen.queryByRole('button', { name: /q\.jpg/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: /p\.jpg/ }));
+    expect(selectionIds()).toEqual([20, 21]);
+    expect(openSets.has(5)).toBe(true);
+    expect(await screen.findByRole('button', { name: /q\.jpg/ })).toBeTruthy();
+    // A double-click on a tile of the pane folds the set and does not open the file.
+    const onOpenFile = vi.fn();
+    await rerender({ entries, openSets, onNavigate: vi.fn(), onOpenFile });
+    await fireEvent.dblClick(screen.getByRole('button', { name: /q\.jpg/ }));
+    expect(onOpenFile).not.toHaveBeenCalled();
+    expect(openSets.has(5)).toBe(false);
   });
 });

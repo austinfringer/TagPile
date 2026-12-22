@@ -1,6 +1,12 @@
+import { SvelteMap } from 'svelte/reactivity';
 import {
+  addFilesToSet,
+  createFileSet,
+  deleteFileSet,
+  fetchFileSets,
   fetchLibraries,
   mergeFiles,
+  removeFilesFromSet,
   removeExemplar,
   removeTag,
   runAutomation,
@@ -8,10 +14,12 @@ import {
   type AutomationSummary,
   type ClientSelection,
   type ExemplarPolarity,
+  type FileSetInfo,
 } from '../api';
 import { loadSelectionAutomations, selectionAutomations } from '../automations.svelte';
 import { currentPath, openInNewTab } from '../router.svelte';
 import { clearSelection, clientSelection, selectionIds } from '../selection.svelte';
+import { notifySetsChanged } from '../setsStamp.svelte';
 import { clearTagStore } from '../tagStore.svelte';
 import { showToast } from '../toast.svelte';
 
@@ -211,6 +219,13 @@ export function contextTargetFrom(target: EventTarget | null): ContextTarget {
   return { kind: 'generic' };
 }
 
+/** The id of the set whose unfolded pane holds the element, or null. */
+function paneSetIdOf(target: EventTarget | null): number | null {
+  const pane = target instanceof Element ? target.closest<HTMLElement>('[data-set-id]') : null;
+  const id = pane ? Number(pane.dataset.setId) : NaN;
+  return Number.isNaN(id) ? null : id;
+}
+
 /** The text input or textarea that currently has focus, if any. */
 function editableFocus(): HTMLInputElement | HTMLTextAreaElement | null {
   const el = document.activeElement;
@@ -319,6 +334,32 @@ async function mergeSelection(fileIds: number[]) {
   }
 }
 
+async function runSetAction(action: (libraryId: number) => Promise<unknown>, done: string) {
+  try {
+    await action(await resolveLibraryId());
+    notifySetsChanged();
+    showToast(done, 'success');
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : String(e), 'error');
+  }
+}
+
+/** Moves every file of the other sets into the largest set, then deletes the other sets. */
+async function mergeSets(sets: FileSetInfo[]) {
+  const [largest, ...others] = [...sets].sort((a, b) => b.fileIds.length - a.fileIds.length);
+  if (!largest) return;
+  const missing = [...new Set(others.flatMap((s) => s.fileIds))].filter(
+    (id) => !largest.fileIds.includes(id),
+  );
+  await runSetAction(
+    async (libraryId) => {
+      if (missing.length > 0) await addFilesToSet(libraryId, largest.setId, missing);
+      for (const other of others) await deleteFileSet(libraryId, other.setId);
+    },
+    `Merged ${plural(sets.length, 'set')} into the largest`,
+  );
+}
+
 async function setPreview(context: FolderContext, fileIds: number[]) {
   try {
     await setFolderPreviews(context.libraryId, context.path, fileIds);
@@ -331,7 +372,13 @@ async function setPreview(context: FolderContext, fileIds: number[]) {
 
 /** The full entry list for a target: context-specific rows, a separator, then the
  *  always-available clipboard rows. */
-export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
+export function entriesFor(
+  target: ContextTarget,
+  /** The set whose pane holds the target, when there is one. */
+  paneSetId: number | null = null,
+  /** The sets that hold the selected files (loaded after the menu opens). */
+  selectionSets: FileSetInfo[] = [],
+): ContextMenuEntry[] {
   const specific: ContextMenuItem[] = [];
   const automations = automationsEntry();
   if (target.kind === 'tag') {
@@ -418,6 +465,68 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
   if (mergeIds.length >= 2 && (path === '/' || path === '/tag')) {
     specific.push({ label: 'Merge', onSelect: () => void mergeSelection(mergeIds) });
   }
+  if (mergeIds.length >= 1 && (path === '/' || path === '/tag')) {
+    const noop = () => {};
+    const children: ContextMenuItem[] = [
+      {
+        label: 'Create set',
+        disabled: mergeIds.length < 2,
+        onSelect: () =>
+          void runSetAction(
+            async (libraryId) => {
+              await createFileSet(libraryId, mergeIds);
+              clearSelection();
+            },
+            `Made a set of ${plural(mergeIds.length, 'file')}`,
+          ),
+      },
+    ];
+    // A submenu has one level, so each set is its own row.
+    const targets = selectionSets.flatMap((set) => {
+      const missing = mergeIds.filter((id) => !set.fileIds.includes(id));
+      return missing.length === 0 ? [] : [{ set, missing }];
+    });
+    if (targets.length === 0) {
+      children.push({ label: 'Add to set', disabled: true, onSelect: noop });
+    }
+    for (const { set, missing } of targets) {
+      children.push({
+        label:
+          targets.length === 1 ? 'Add to set' : `Add to set: ${set.name || `Set ${set.setId}`}`,
+        onSelect: () =>
+          void runSetAction(
+            (libraryId) => addFilesToSet(libraryId, set.setId, missing),
+            `Added ${plural(missing.length, 'file')} to the set`,
+          ),
+      });
+    }
+    if (selectionSets.length >= 2) {
+      children.push({ label: 'Merge sets', onSelect: () => void mergeSets(selectionSets) });
+    }
+    specific.push({ label: 'Set', onSelect: noop, children });
+  }
+  if (paneSetId !== null && path === '/') {
+    const setId = paneSetId;
+    const ids = mergeIds.length > 0 ? mergeIds : target.kind === 'file' ? [target.fileId] : [];
+    if (ids.length > 0) {
+      specific.push({
+        label: 'Add to this set',
+        onSelect: () =>
+          void runSetAction(
+            (libraryId) => addFilesToSet(libraryId, setId, ids),
+            `Added ${plural(ids.length, 'file')} to the set`,
+          ),
+      });
+      specific.push({
+        label: 'Remove from set',
+        onSelect: () =>
+          void runSetAction(
+            (libraryId) => removeFilesFromSet(libraryId, setId, ids),
+            `Removed ${plural(ids.length, 'file')} from the set`,
+          ),
+      });
+    }
+  }
   if (automations) specific.push(automations);
   const global: ContextMenuItem[] = [
     { label: 'Copy', disabled: !copyAvailable(), onSelect: copySelection },
@@ -431,6 +540,32 @@ export function entriesFor(target: ContextTarget): ContextMenuEntry[] {
   return specific.length > 0 ? [...specific, 'separator', ...global] : global;
 }
 
+/** Most selected files to check for sets when a menu opens. */
+const MAX_SET_LOOKUP = 100;
+
+/** Finds the sets of the selected files, then adds the "Add to set" rows to the open
+ *  menu. The rows stay greyed out when no selected file is in a set. */
+async function addSelectionSets(
+  opened: MenuState,
+  target: ContextTarget,
+  paneSetId: number | null,
+): Promise<void> {
+  const ids = [...selectionIds()];
+  const path = currentPath();
+  if (ids.length < 2 || ids.length > MAX_SET_LOOKUP || (path !== '/' && path !== '/tag')) return;
+  try {
+    const libraryId = await resolveLibraryId();
+    const found = new SvelteMap<number, FileSetInfo>();
+    for (const list of await Promise.all(ids.map((id) => fetchFileSets(libraryId, id)))) {
+      for (const set of list) found.set(set.setId, set);
+    }
+    if (found.size === 0 || menu !== opened) return;
+    menu = { ...opened, entries: entriesFor(target, paneSetId, [...found.values()]) };
+  } catch {
+    // The entry is optional: leave the menu as it is.
+  }
+}
+
 /** Handle a `contextmenu` event. Returns false when the native menu should appear
  *  (Ctrl held, giving the user a way around the custom menu). */
 export function openContextMenu(event: MouseEvent): boolean {
@@ -439,7 +574,8 @@ export function openContextMenu(event: MouseEvent): boolean {
   menu = {
     x: event.clientX,
     y: event.clientY,
-    entries: entriesFor(contextTargetFrom(event.target)),
+    entries: entriesFor(contextTargetFrom(event.target), paneSetIdOf(event.target)),
   };
+  void addSelectionSets(menu, contextTargetFrom(event.target), paneSetIdOf(event.target));
   return true;
 }

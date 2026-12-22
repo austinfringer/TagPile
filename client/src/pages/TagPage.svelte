@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import {
     batchUpdateFiles,
     batchUpdateSelection,
@@ -18,9 +18,7 @@
   import {
     clearSelection,
     clientSelection,
-    isSelected,
     mostRecentEntry,
-    select,
     selectedDirectories,
     selectionCount,
     selectionIds,
@@ -32,6 +30,7 @@
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
+  import { toGridEntries } from '../lib/folders/gridEntries';
   import PathBar from '../lib/folders/PathBar.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
   import {
@@ -42,7 +41,6 @@
   } from '../lib/contextmenu/contextmenu.svelte';
   import Button from '../lib/Button.svelte';
   import FileSearchInput from '../lib/tag/FileSearchInput.svelte';
-  import FileTile from '../lib/tag/FileTile.svelte';
   import GridControls, { type TileSize } from '../lib/tag/GridControls.svelte';
   import { setSort, sortOf } from '../lib/browse/query';
   import QuickApplyBar from '../lib/tag/QuickApplyBar.svelte';
@@ -89,6 +87,7 @@
     files.reset();
     folders.reset();
     knownFiles.clear();
+    openSets.clear();
   });
 
   // ---- Tag vocabulary: the tag browser in the left panel + a tag info map for display ----
@@ -127,6 +126,8 @@
   });
   /** Every file summary seen so far, keyed by id; the deck shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
+  /** The ids of the sets that the user unfolded in the folder view. */
+  const openSets = new SvelteSet<number>();
 
   $effect(() => {
     const q = searchDraft.trim();
@@ -138,6 +139,7 @@
     libraryId: () => library?.library_id ?? null,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    sets: true,
     enabled: () => folders.mode === 'grid',
     stateKey: STATE_KEY,
     onFiles: (loaded) => {
@@ -149,6 +151,7 @@
     libraryId: () => library?.library_id ?? null,
     query: () => searchQuery,
     pageSize: () => pageSize,
+    sets: true,
     stateKey: STATE_KEY,
     onFiles: (loaded) => {
       for (const file of loaded) knownFiles.set(file.fileId, file);
@@ -453,7 +456,12 @@
           {#if folders.listing.error}
             <p class="error">{folders.listing.error}</p>
           {/if}
-          <FolderView entries={folders.entries} {tileSize} onNavigate={folders.navigate} />
+          <FolderView
+            entries={folders.entries}
+            {tileSize}
+            {openSets}
+            onNavigate={folders.navigate}
+          />
         {/if}
       {:else if files.error && files.results === null}
         <p class="error">{files.error}</p>
@@ -463,18 +471,13 @@
         {#if files.error}
           <p class="error">{files.error}</p>
         {/if}
-        <div class="grid">
-          {#each files.results.files as file (file.fileId)}
-            <FileTile
-              {file}
-              size={tileSize}
-              selected={isSelected(file.fileId)}
-              onclick={(event) => select(file.fileId, event as MouseEvent)}
-            />
-          {:else}
-            <p class="placeholder">No files match.</p>
-          {/each}
-        </div>
+        <FolderView
+          entries={toGridEntries(files.results.entries)}
+          {tileSize}
+          {openSets}
+          tileMode="file"
+          onNavigate={folders.navigate}
+        />
       {/if}
     </section>
 
@@ -559,17 +562,6 @@
   .readout {
     font-size: 12px;
     color: $color-text-dim;
-  }
-
-  .grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-content: flex-start;
-    flex: 1;
-    min-height: 0;
-    padding: 16px;
-    overflow-y: auto;
   }
 
   .placeholder {

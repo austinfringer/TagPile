@@ -12,7 +12,7 @@ A selector is made of a **specifier** (which tag or metadata field) and an optio
 
 ### File metadata
 
-Reserved names map to file metadata: `created_at`, `modified_at`, `size`, `type`, `extension`, and `dir`. They need a value or a comparison: `type:image`, `size:>100MB`, `created_at:>2023-01-01`. `dir:photos/2024` matches files with a location in that directory or in a subdirectory (quote a path with spaces: `dir:"my docs"`). `sort:` takes `size`, `created_at`, or `modified_at` (`sort:-size` for descending). `group_by` is not supported yet.
+Reserved names map to file metadata: `created_at`, `modified_at`, `size`, `type`, `extension`, `dir`, `similar`, and `set`. They need a value or a comparison: `type:image`, `size:>100MB`, `created_at:>2023-01-01`. `dir:photos/2024` matches files with a location in that directory or in a subdirectory (quote a path with spaces: `dir:"my docs"`). `similar` counts the similar entries of a file: its clusters of locations with the same content hash, minus one. A bare `similar` (the same as `similar:*` or `similar:>0`) finds files with similar entries, `similar:>=2` finds files with two or more, and `similar:0` finds files with none. `set` works the same way for sets (see "Sets"): it counts the other files in the sets of a file. A bare `set` finds files that share a set with at least one other file, `set:>=2` finds files with two or more set mates, and `set:0` finds files with none. `sort:` takes `size`, `created_at`, or `modified_at` (`sort:-size` for descending). `group_by` is not supported yet.
 
 ## Data model
 

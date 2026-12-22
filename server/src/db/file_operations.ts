@@ -113,6 +113,12 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
       if (insertInstance.run(toFileId, tagId).changes > 0) bump.run(tagId);
     };
 
+    //0. Sets: the target joins the sets of the source.
+    db.prepare(
+      `INSERT OR IGNORE INTO file_set_members (set_id, file_id)
+       SELECT set_id, ? FROM file_set_members WHERE file_id = ?`,
+    ).run(toFileId, fromFileId);
+
     //1. Instances.
     const tagIds = db
       .prepare(

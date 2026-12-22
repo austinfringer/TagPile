@@ -67,6 +67,7 @@ export function libraryFoldersRouter({
         limit,
         offset,
         previewExtensions,
+        sets: req.query.sets === '1',
       });
       res.status(200).json({ path, ...listing });
     } catch (err) {

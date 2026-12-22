@@ -30,6 +30,8 @@ export interface FolderModeOptions {
   /** The (debounced) search query. It filters folder contents. */
   query: () => string;
   pageSize: () => number;
+  /** Collapse the sets of a folder into set entries. */
+  sets?: boolean;
   /** Receives every file summary that the mode loads. */
   onFiles?: (files: FileSummary[]) => void;
   /** Stores the view (grid, or the folder) under this page key, and restores it on a visit
@@ -118,6 +120,7 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
     path: () => path,
     query: options.query,
     pageSize: options.pageSize,
+    sets: options.sets,
     enabled: () => mode === 'folders',
     stateKey: options.stateKey,
     onFiles: (files) => options.onFiles?.(files),
@@ -127,7 +130,13 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
 
   const entries = $derived(listing.results?.entries ?? []);
   const pageFiles = $derived(
-    entries.flatMap((entry) => (entry.kind === 'file' ? [entry.file] : [])),
+    entries.flatMap((entry) =>
+      entry.kind === 'file'
+        ? [entry.file]
+        : entry.kind === 'set'
+          ? entry.members.map((m) => m.file)
+          : [],
+    ),
   );
 
   return {

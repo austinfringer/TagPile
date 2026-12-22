@@ -10,7 +10,16 @@ export type TagMark = 'included' | 'excluded';
 
 const KEYWORDS = ['and', 'or', 'not'];
 /** Metadata names: an unquoted tag with one of these names reads as file metadata. */
-const METADATA_FIELDS = ['size', 'type', 'extension', 'created_at', 'modified_at', 'dir'];
+const METADATA_FIELDS = [
+  'size',
+  'type',
+  'extension',
+  'created_at',
+  'modified_at',
+  'dir',
+  'similar',
+  'set',
+];
 
 const isKeyword = (term: string | undefined, keyword: string) => term?.toLowerCase() === keyword;
 const isConnective = (term: string | undefined) => isKeyword(term, 'and') || isKeyword(term, 'or');
