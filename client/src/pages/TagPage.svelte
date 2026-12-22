@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap } from 'svelte/reactivity';
   import {
     batchUpdateFiles,
     batchUpdateSelection,
@@ -30,6 +30,7 @@
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
+  import SetView from '../lib/browse/SetView.svelte';
   import { toGridEntries } from '../lib/folders/gridEntries';
   import PathBar from '../lib/folders/PathBar.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
@@ -87,7 +88,7 @@
     files.reset();
     folders.reset();
     knownFiles.clear();
-    openSets.clear();
+    openedSet = null;
   });
 
   // ---- Tag vocabulary: the tag browser in the left panel + a tag info map for display ----
@@ -126,8 +127,8 @@
   });
   /** Every file summary seen so far, keyed by id; the deck shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
-  /** The ids of the sets that the user unfolded in the folder view. */
-  const openSets = new SvelteSet<number>();
+  /** The id of the set that the user opened with a double-click, or null. */
+  let openedSet = $state<number | null>(null);
 
   $effect(() => {
     const q = searchDraft.trim();
@@ -441,7 +442,17 @@
           {/if}
         </GridControls>
       </div>
-      {#if folderMode}
+      {#if openedSet !== null}
+        <SetView
+          libraryId={library.library_id}
+          setId={openedSet}
+          {tileSize}
+          onClose={() => (openedSet = null)}
+          onFiles={(loaded) => {
+            for (const file of loaded) knownFiles.set(file.fileId, file);
+          }}
+        />
+      {:else if folderMode}
         <PathBar
           rootLabel={library.name}
           path={folders.path}
@@ -459,8 +470,8 @@
           <FolderView
             entries={folders.entries}
             {tileSize}
-            {openSets}
             onNavigate={folders.navigate}
+            onOpenSet={(id) => (openedSet = id)}
           />
         {/if}
       {:else if files.error && files.results === null}
@@ -474,9 +485,9 @@
         <FolderView
           entries={toGridEntries(files.results.entries)}
           {tileSize}
-          {openSets}
           tileMode="file"
           onNavigate={folders.navigate}
+          onOpenSet={(id) => (openedSet = id)}
         />
       {/if}
     </section>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap } from 'svelte/reactivity';
   import Button from '../Button.svelte';
   import { type FileSummary, type LibrarySummary, type TagGraphNode } from '../api';
   import { quoteTagName, setSort, sortOf, termMarks, toggleTag } from './query';
@@ -7,6 +7,7 @@
   import FolderView from '../folders/FolderView.svelte';
   import { toGridEntries } from '../folders/gridEntries';
   import PathBar from '../folders/PathBar.svelte';
+  import SetView from './SetView.svelte';
   import SlideshowViewer from './SlideshowViewer.svelte';
   import { clearFolderContext, setFolderContext } from '../contextmenu/contextmenu.svelte';
   import { createFileSearch } from '../fileSearch.svelte';
@@ -59,7 +60,7 @@
     files.reset();
     folders.reset();
     knownFiles.clear();
-    openSets.clear();
+    openedSet = null;
   });
 
   // ---- Tag shortcuts: the left panel shows the tag browser; a click changes the query ----
@@ -106,8 +107,8 @@
   let searchQuery = $state(savedQuery.trim());
   /** Every file summary seen so far, keyed by id; the viewer shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
-  /** The ids of the sets that the user unfolded. */
-  const openSets = new SvelteSet<number>();
+  /** The id of the set that the user opened with a double-click, or null. */
+  let openedSet = $state<number | null>(null);
 
   $effect(() => {
     const q = searchDraft.trim();
@@ -323,7 +324,19 @@
         />
       </GridControls>
     </div>
-    {#if folderMode}
+    {#if openedSet !== null}
+      <SetView
+        libraryId={library.library_id}
+        setId={openedSet}
+        {tileSize}
+        onClose={() => (openedSet = null)}
+        onFiles={(loaded) => {
+          for (const file of loaded) knownFiles.set(file.fileId, file);
+        }}
+        onOpenFile={(fileIds, fileId, locationId) =>
+          (viewer = { fileIds, startIndex: Math.max(0, fileIds.indexOf(fileId)), locationId })}
+      />
+    {:else if folderMode}
       <PathBar
         rootLabel={library.name}
         path={folders.path}
@@ -341,9 +354,9 @@
         <FolderView
           entries={folders.entries}
           {tileSize}
-          {openSets}
           onNavigate={folders.navigate}
           onOpenFile={viewPage}
+          onOpenSet={(id) => (openedSet = id)}
         />
       {/if}
     {:else if files.error && files.results === null}
@@ -357,10 +370,10 @@
       <FolderView
         entries={toGridEntries(files.results.entries)}
         {tileSize}
-        {openSets}
         tileMode="file"
         onNavigate={folders.navigate}
         onOpenFile={(fileId) => viewPage(fileId)}
+        onOpenSet={(id) => (openedSet = id)}
       />
     {/if}
   </section>

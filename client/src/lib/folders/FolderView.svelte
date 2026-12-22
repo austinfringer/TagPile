@@ -1,6 +1,4 @@
 <script lang="ts">
-  import type { SvelteSet } from 'svelte/reactivity';
-  import SetPane from '../browse/SetPane.svelte';
   import SetTile from '../browse/SetTile.svelte';
   import type { DirectoryEntry, FileEntry, FolderEntry, SetEntry } from '../api';
   import {
@@ -19,22 +17,22 @@
   let {
     entries,
     tileSize = 'medium',
-    openSets,
     tileMode = 'location',
     onNavigate,
     onOpenFile,
+    onOpenSet,
     onRangeSelect,
   }: {
     entries: FolderEntry[];
     tileSize?: 'small' | 'medium' | 'large';
-    /** The ids of the unfolded sets. Without it, a set entry shows folded. */
-    openSets?: SvelteSet<number>;
     /** `file` for a grid of search results, `location` for a folder. */
     tileMode?: 'file' | 'location';
     /** A double-click on a folder tile. */
     onNavigate: (path: string) => void;
     /** A double-click on a file tile. */
     onOpenFile?: (fileId: number, locationId: number) => void;
+    /** A double-click on a set tile. */
+    onOpenSet?: (setId: number) => void;
     /** Called after a shift-click added a range of entries. */
     onRangeSelect?: (entries: FolderEntry[]) => void;
   } = $props();
@@ -44,11 +42,9 @@
 
   const keyOf = (entry: FolderEntry) => `${entry.kind}:${entry.path}`;
 
-  /** The entries with each set replaced by its files: the order of the tiles on the screen. */
+  /** The entries in the order of the tiles on the screen, without the set tiles. */
   const flat = $derived(
-    entries.flatMap((entry): (DirectoryEntry | FileEntry)[] =>
-      entry.kind === 'set' ? entry.members : [entry],
-    ),
+    entries.filter((entry): entry is DirectoryEntry | FileEntry => entry.kind !== 'set'),
   );
 
   /** The position of the most recently selected entry in the flat list, or -1. */
@@ -87,15 +83,14 @@
     }
   }
 
-  /** A click on a folded set unfolds it and selects its files. */
+  /** A click on a set tile selects its files. */
   function onSetClick(entry: SetEntry, event: MouseEvent) {
     if (event.detail > 1) return;
-    openSets?.add(entry.setId);
     selectMany(entry.members.map(selectionId), event);
   }
 </script>
 
-{#snippet fileTile(entry: FileEntry, inSet: boolean)}
+{#snippet fileTile(entry: FileEntry)}
   <FileTile
     file={{ ...entry.file, variantCount: entry.variantCount }}
     mode={tileMode}
@@ -103,7 +98,7 @@
     missing={entry.missing}
     selected={isSelected(selectionId(entry))}
     onclick={(event) => onEntryClick(entry, event as MouseEvent)}
-    ondblclick={inSet ? undefined : () => onOpenFile?.(entry.file.fileId, entry.locationId)}
+    ondblclick={() => onOpenFile?.(entry.file.fileId, entry.locationId)}
   />
 {/snippet}
 
@@ -118,27 +113,20 @@
         ondblclick={() => onNavigate(entry.path)}
       />
     {:else if entry.kind === 'set'}
-      {#if openSets?.has(entry.setId)}
-        <SetPane setId={entry.setId} name={entry.name} onfold={() => openSets?.delete(entry.setId)}>
-          {#each entry.members as member (member.locationId)}
-            {@render fileTile(member, true)}
-          {/each}
-        </SetPane>
-      {:else}
-        {@const cover = entry.members[0]!}
-        <SetTile
-          file={{ ...cover.file, variantCount: cover.variantCount }}
-          count={entry.members.length}
-          name={entry.name}
-          mode={tileMode}
-          size={tileSize}
-          missing={cover.missing}
-          selected={entry.members.every((m) => isSelected(selectionId(m)))}
-          onclick={(event) => onSetClick(entry, event)}
-        />
-      {/if}
+      {@const cover = entry.members[0]!}
+      <SetTile
+        file={{ ...cover.file, variantCount: cover.variantCount }}
+        count={entry.members.length}
+        name={entry.name}
+        mode={tileMode}
+        size={tileSize}
+        missing={cover.missing}
+        selected={entry.members.every((m) => isSelected(selectionId(m)))}
+        onclick={(event) => onSetClick(entry, event)}
+        ondblclick={() => onOpenSet?.(entry.setId)}
+      />
     {:else}
-      {@render fileTile(entry, false)}
+      {@render fileTile(entry)}
     {/if}
   {:else}
     <p class="placeholder">No files match.</p>

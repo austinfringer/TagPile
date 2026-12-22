@@ -4,7 +4,7 @@
   import FileTile from '../tag/FileTile.svelte';
 
   /** A folded set: the cover file with a set icon and the file count. A click
-   *  unfolds the set and selects its files; the page handles both. */
+   *  selects its files; a double-click opens the set. */
   let {
     file,
     count,
@@ -14,6 +14,7 @@
     selected = false,
     size = 'medium',
     onclick,
+    ondblclick,
   }: {
     /** The cover: the first matching file of the set. */
     file: FileSummary;
@@ -25,11 +26,12 @@
     selected?: boolean;
     size?: 'small' | 'medium' | 'large';
     onclick?: (event: MouseEvent) => void;
+    ondblclick?: () => void;
   } = $props();
 </script>
 
 <div class="set" title={name ? `${name}: ${count} files` : `Set of ${count} files`}>
-  <FileTile {file} {mode} {missing} {selected} {size} {onclick} />
+  <FileTile {file} {mode} {missing} {selected} {size} {onclick} {ondblclick} />
   <span class="badge">
     <Icon name="square-2-stack" size={12} />
     {count}

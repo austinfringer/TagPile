@@ -1602,6 +1602,15 @@ export async function deleteFileSet(
   await apiRequest<void>(fetchFn, 'delete set', libraryPath(libraryId, 'sets', setId), 'DELETE');
 }
 
+/** One set with the summaries of all its files. */
+export async function fetchFileSet(
+  libraryId: number,
+  setId: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ setId: number; name: string; files: FileSummary[] }> {
+  return apiRequest(fetchFn, 'fetch set', libraryPath(libraryId, 'sets', setId));
+}
+
 export async function fetchFileSets(
   libraryId: number,
   fileId: number,
