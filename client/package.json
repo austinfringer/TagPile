@@ -13,17 +13,17 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/svelte": "^5.4.2",
     "@tsconfig/svelte": "^5.0.8",
     "@types/node": "^24.13.3",
-    "jsdom": "^31.0.1",
-    "sass-embedded": "^1.104.0",
-    "svelte": "^5.56.10",
-    "svelte-check": "^4.7.6",
+    "jsdom": "^31.3.0",
+    "sass-embedded": "^1.109.0",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.0",
     "typescript": "~6.0.2",
-    "vite": "^8.2.2",
+    "vite": "^8.4.3",
     "vitest": "^4.1.11"
   }
 }
