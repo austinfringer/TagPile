@@ -4,7 +4,7 @@ import { resolveTagColors } from './tag_colors.ts';
 import Path from 'node:path';
 import { childRange, parseApiPath, toApiPath, toStoredPath } from './folder_paths.ts';
 
-/** Thrown when a query string does not parse (see docs/tags.md for the query language). */
+/** Thrown when a query string does not parse (see docs/search.md for the query language). */
 export class SearchSyntaxError extends Error {
   constructor(message: string) {
     super(message);
@@ -387,7 +387,7 @@ function parseFilter(tok: WordToken): ValueFilter {
   return { type: 'value', text: tok.text, quoted: tok.quoted, tagOnly: false, substring: false };
 }
 
-/** Parses a query string into an AST plus commands (see docs/tags.md "Queries" and "Search"). */
+/** Parses a query string into an AST plus commands (see docs/search.md). */
 export function parseQuery(query: string): ParsedQuery {
   return new Parser(tokenize(query)).parse();
 }
@@ -719,7 +719,7 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
   return { where, orderBy, orderParams, sorts: parsed.sorts };
 }
 
-/** Runs `query` (the docs/tags.md search language) and returns the ids of the files that match
+/** Runs `query` (the docs/search.md search language) and returns the ids of the files that match
  *  and have a location in `libraryId`, one page at a time. Unknown tag names match nothing;
  *  invalid queries throw SearchSyntaxError. */
 export function search(

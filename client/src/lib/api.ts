@@ -1122,7 +1122,7 @@ export async function fetchTagGraph(
   return res;
 }
 
-/** A tag export (docs/TagExport.md). The client does not read the tags; it only saves the
+/** A tag export (docs/tag-export.md). The client does not read the tags; it only saves the
  *  export as a file and sends a file back to the import. */
 export interface TagExport {
   format: 'tagpile-tags';

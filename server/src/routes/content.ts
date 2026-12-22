@@ -27,7 +27,8 @@ export async function findContent(
 ): Promise<ContentLocation | null> {
   if (libraryIds.length === 0) return null;
   const { sql, params } = inClause(libraryIds);
-  //A file shows its cover first, then its present locations by path (PLAN 3.4).
+  //A file shows its cover if present, else its first present location by path (only present
+  //locations are readable here).
   const [where, value, order] =
     'fileId' in key
       ? [

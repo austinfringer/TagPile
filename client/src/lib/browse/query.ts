@@ -1,6 +1,6 @@
 /** Edits of the search query text for the Browse page shortcuts (tag chips, the type filter,
  *  and the sort order). Each shortcut changes the text in the search box, so the box always
- *  shows the full query. The query language is in docs/tags.md; the server parses it in
+ *  shows the full query. The query language is in docs/search.md; the server parses it in
  *  `server/src/db/search_operations.ts`.
  *
  *  These functions look only at top-level terms: the words between spaces that are not in

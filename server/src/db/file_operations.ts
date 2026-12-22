@@ -503,7 +503,7 @@ export type FileSummary = {
   coverLocationId: number;
 };
 
-/** The location that shows each file (PLAN 3.4): the cover if it is not missing, else the first
+/** The location that shows each file: the cover if it is not missing, else the first
  *  present location by path, else the first location by path. Files with no location are left
  *  out of the map. */
 export function getShownLocations(db: Db, fileIds: readonly number[]): Map<number, LocationRecord> {

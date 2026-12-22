@@ -1,4 +1,4 @@
-/** Tag export and import: the tag vocabulary of one library as JSON (docs/TagExport.md).
+/** Tag export and import: the tag vocabulary of one library as JSON (docs/tag-export.md).
  *  The export holds the tags, their aliases, color, category flag, wiki, and every tag-tag
  *  relationship with its values. It holds nothing that is attached to a file: no file tags,
  *  file values, exemplars, or file counts. */

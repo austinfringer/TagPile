@@ -23,14 +23,14 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The LLM job puts the details of each tag of the run (the data that `get_tag` gives) in the first message for each file. The tags come before the file metadata, so an endpoint with a prompt cache can use the cache.
 - The `recommend_tag` tool of the LLM job records a recommended new tag with a description, which can mention tags as `[[tag name]]`. The job page lists the recommendations under "Recommended tags", each with an Import button that creates the tag with the description as its wiki. "Show only recommended tags" filters the request log.
 - A `[[tag]]` link in a wiki links the two tags. The graph shows links as dotted lines, with an arrow to the linked tag, or no arrow when the tags link to each other. The graph of a tag includes the tags that link to it, and the relationship editor lists them under "Linked from". Removing the link from the wiki removes the relationship, unless the relationship also has a parent, component, or value.
-- Tag export and import. On the Libraries page, **Export tags** saves all tags of a library as a JSON file: aliases, color, category, wiki, and the relationships with their values (parents, components, text, number, and tag values). It does not save file tags or exemplars. **Import tags** reads the file into a library. A tag with the same name in the same place merges; the import adds and never removes, and if one tag fails, no tag changes. See `docs/TagExport.md`.
+- Tag export and import. On the Libraries page, **Export tags** saves all tags of a library as a JSON file: aliases, color, category, wiki, and the relationships with their values (parents, components, text, number, and tag values). It does not save file tags or exemplars. **Import tags** reads the file into a library. A tag with the same name in the same place merges; the import adds and never removes, and if one tag fails, no tag changes. See `docs/tag-export.md`.
 - The Decision model job asks the OpenRouter Decisions API a yes/no question for each chosen tag and each image. It applies the tags at or above the apply threshold and lists the uncertain files under "Files to review". Settings > LLM endpoint has its endpoint, model, and thresholds.
 - A tag entry of the LLM job and the Decision model job can be recursive: it also adds the tags below it.
 - Quick apply on the Tag page: press `` ` `` and type terms such as `tag`, `tag:5`, `tag:"text"`, or `tag:#other` to tag the selection. Missing tags are created.
 - The tags of a file (the Tag page inspector, the file page, and the viewer) show under their nearest category, with the full category path as the heading.
 - The Browse and Tag pages remember their last query and folder.
 - `sort:` commands also order the folders in the folder view, by total size or by time.
-- Similar images: the Similar images job finds re-encoded, re-exported, resized, and re-uploaded copies of a picture. Files belong to one library and can hold near-match copies; the similar-images job merges them. A file has a cover location. Review candidates on the job page with Merge or Reject. The file page has a "Locations" section with Make cover and Detach. Tiles show a `×N` badge for a file with near-match copies and a `≈` badge in the folder view, and the viewer shows the versions of an image. New routes for merges, covers, and candidates are in `docs/TagSearchAPI.md`. Migrations `0008_file_groups` and `0009_drop_legacy`.
+- Similar images: the Similar images job finds re-encoded, re-exported, resized, and re-uploaded copies of a picture. Files belong to one library and can hold near-match copies; the similar-images job merges them. A file has a cover location. Review candidates on the job page with Merge or Reject. The file page has a "Locations" section with Make cover and Detach. Tiles show a `×N` badge for a file with near-match copies and a `≈` badge in the folder view, and the viewer shows the versions of an image. New routes for merges, covers, and candidates are in `docs/api.md`. Migrations `0008_file_groups` and `0009_drop_legacy`.
 
 ### Changed
 
@@ -41,6 +41,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The Auto-tag job is now the LLM job (job type `llm`). The form has the prompt, a list of tools that the model can call, and the tags with hints; the per-tag value kind is gone. The `add_tag` tool (it replaces `apply_tag`) takes a tag name or an alias, an optional value with a value type (`text`, `number`, or `tag`), and an optional `unsure` flag. A repeated value is added again. The job page lists the files with unsure tags under "Files to review", marks unsure tags, and can hide the other tags. Migration `0007_llm_job_type` moves saved Auto-tag automations and jobs to the `llm` type.
 - The LLM job page groups the request log by file. Each file shows its turns in order. Each turn shows what the job sent, then the reasoning, the output, and each tool call with its arguments, outcome, and result. The raw request and reply are under "Raw sent" and "Raw received". The job also reads reasoning from a `reasoning` field and from a `<think>` block in the reply.
 - Migration `0005_inherited_tag_colors` clears the old Quick tag default color (`#2563eb`) so that those tags inherit. Other colors stay.
+- The documentation is reorganized: the user guide is in `README.md` and `docs/search.md`, the API is in `docs/api.md`, and the developer guide is in `AGENTS.md`.
 
 ## [0.2.0] - 2026-12-10
 
@@ -52,7 +53,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - Range selection with shift-click, Select page, and Ctrl+A on the Browse page.
 - The file content route serves video and audio files that a browser can play.
 - Automations (saved jobs with visibility levels), the automation page, the Automations submenu in the file context menu, toasts, file selections for the JSON import, and scans of more than one folder.
-- Folder view on the Browse and Tag pages: a Folders toggle, folder tiles with file counts and previews, a path bar with autocomplete, the folder in the URL (`?path=`), pinned folder previews, and automations that run on a folder. Folder and selection routes are in `docs/TagSearchAPI.md`.
+- Folder view on the Browse and Tag pages: a Folders toggle, folder tiles with file counts and previews, a path bar with autocomplete, the folder in the URL (`?path=`), pinned folder previews, and automations that run on a folder. Folder and selection routes are in `docs/api.md`.
 - Auto-tag job: it sends each selected image (resized, with its metadata, its tags, and a list of tags) to an OpenAI-compatible LLM endpoint and applies the tags that the model returns through an `apply_tag` tool call. The job page shows each request and reply.
 - Settings > LLM endpoint (admin only): endpoint URL, model, write-only API key, timeout, and a connection test.
 - Video previews: a thumbnail and a frame strip for each video. TagPile uses the `ffmpeg-static` binary, `FFMPEG_PATH`, or `ffmpeg` on the `PATH`.
@@ -77,7 +78,7 @@ The first public release.
 - Library scan job: finds files, hashes them, and records when the content at a path changes. The scan does not follow symbolic links.
 - JSON import job for tags and values.
 - Tags with aliases, parents, components, typed values, and wiki pages. A Manage tags page with a tree and a graph view.
-- Tag search with a query language (see `docs/tags.md`).
+- Tag search with a query language (see `docs/search.md`).
 - Image previews, with a separate cache database.
 - Accounts by invitation code. The first admin invitation is printed in the server log.
 - Sessions with one refresh token for each device, logout, password change, and user removal by an admin.
