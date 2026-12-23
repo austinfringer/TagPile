@@ -20,6 +20,8 @@
   let subEl = $state<HTMLElement>();
   let openSub = $state<number | null>(null);
   let flip = $state(false);
+  let subShiftY = $state(0);
+  const EDGE = 4;
 
   $effect(() => {
     void menu;
@@ -28,8 +30,15 @@
 
   $effect(() => {
     flip = false;
+    subShiftY = 0;
     if (openSub === null || !subEl) return;
-    flip = subEl.getBoundingClientRect().right > window.innerWidth - 4;
+    const rect = subEl.getBoundingClientRect();
+    // Flip to the left only when it fits there better than on the right.
+    const parent = subEl.parentElement?.getBoundingClientRect();
+    flip = rect.right > window.innerWidth - EDGE && (parent ? parent.left >= rect.width : true);
+    // Measured with the offset at zero, because the reset above ran first.
+    const up = Math.min(0, window.innerHeight - EDGE - rect.bottom);
+    subShiftY = rect.top + up < EDGE ? EDGE - rect.top : up;
   });
   /** Render offset from the click point: zero unless the menu measured past the
    *  viewport edge, in which case it shifts back into view. */
@@ -40,10 +49,11 @@
     const current = menu;
     const el = menuEl;
     if (!current || !el) return;
-    const rect = el.getBoundingClientRect();
+    // Use size, not position: the rect already includes any earlier shift.
+    const { width, height } = el.getBoundingClientRect();
     shift = {
-      x: Math.min(0, window.innerWidth - 4 - rect.right),
-      y: Math.min(0, window.innerHeight - 4 - rect.bottom),
+      x: Math.max(EDGE - current.x, Math.min(0, window.innerWidth - EDGE - width - current.x)),
+      y: Math.max(EDGE - current.y, Math.min(0, window.innerHeight - EDGE - height - current.y)),
     };
   });
 
@@ -118,6 +128,7 @@
               <div
                 class="context-menu submenu"
                 class:flip
+                style:top="{-4 + subShiftY}px"
                 role="menu"
                 aria-label={entry.label}
                 tabindex="-1"
