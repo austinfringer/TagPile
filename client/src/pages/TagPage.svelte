@@ -4,6 +4,8 @@
     batchUpdateFiles,
     batchUpdateSelection,
     type BatchOp,
+    type ClientSelection,
+    resolveSelection,
     clearFolderPreviews,
     fetchFolderInfo,
     type FolderInfo,
@@ -16,8 +18,8 @@
     type TagGraphNode,
   } from '../lib/api';
   import {
-    clearSelection,
-    clientSelection,
+    connectSelection,
+    countOutside,
     mostRecentEntry,
     selectedDirectories,
     selectionCount,
@@ -30,15 +32,19 @@
   import ConfirmationModal from '../lib/ConfirmationModal.svelte';
   import { createFolderMode } from '../lib/folders/folderMode.svelte';
   import FolderView from '../lib/folders/FolderView.svelte';
+  import SelectionView from '../lib/browse/SelectionView.svelte';
   import SetView from '../lib/browse/SetView.svelte';
+  import { loadSelectedFiles } from '../lib/selectedFiles.svelte';
   import { toGridEntries } from '../lib/folders/gridEntries';
   import PathBar from '../lib/folders/PathBar.svelte';
   import { clearTagStore, tagStore } from '../lib/tagStore.svelte';
   import {
+    announceRelationshipChange,
     clearFolderContext,
     relationshipStamp,
     setActiveLibraryId,
     setFolderContext,
+    setSetOpener,
   } from '../lib/contextmenu/contextmenu.svelte';
   import Button from '../lib/Button.svelte';
   import FileSearchInput from '../lib/tag/FileSearchInput.svelte';
@@ -73,7 +79,7 @@
   });
 
   $effect(() => {
-    if (library) clearSelection();
+    if (library) connectSelection(library.library_id);
   });
 
   let previousLibraryId: number | null = null;
@@ -89,6 +95,7 @@
     folders.reset();
     knownFiles.clear();
     openedSet = null;
+    selectionOpen = false;
   });
 
   // ---- Tag vocabulary: the tag browser in the left panel + a tag info map for display ----
@@ -98,8 +105,10 @@
   const tagGraph = createTagGraphLoader({ libraryId: () => library?.library_id ?? null });
   const tagIndex = $derived(buildIndex(tagGraph.graph));
 
-  /** Loads the tag graph and the counts again after a change to the tags of files. */
+  /** Loads the tag graph and the counts again after a change to the tags of files, here and
+   *  in the other windows. */
   function refreshTags() {
+    announceRelationshipChange();
     tagGraph.refresh();
     tagCounts.refresh();
   }
@@ -129,6 +138,16 @@
   const knownFiles = new SvelteMap<number, FileSummary>();
   /** The id of the set that the user opened with a double-click, or null. */
   let openedSet = $state<number | null>(null);
+  /** The files of the open set, or null until they load. */
+  let setFileIds = $state<number[] | null>(null);
+  /** The page shows the selection in place of the grid. */
+  let selectionOpen = $state(false);
+
+  function openSetView(setId: number) {
+    setFileIds = null;
+    selectionOpen = false;
+    openedSet = setId;
+  }
 
   $effect(() => {
     const q = searchDraft.trim();
@@ -174,6 +193,24 @@
     libraryId: () => library?.library_id ?? null,
     scope: () => countView.scope,
   });
+
+  loadSelectedFiles(() => library?.library_id ?? null, knownFiles);
+
+  /** The selected entries that the page does not show. Zero while a view loads. */
+  const outOfView = $derived.by(() => {
+    if (selectionOpen) return 0;
+    if (openedSet !== null) return setFileIds === null ? 0 : countOutside(setFileIds);
+    if (folderMode) {
+      if (folders.listing.results === null) return 0;
+      return countOutside(
+        folders.pageFiles.map((f) => f.fileId),
+        folders.entries.flatMap((e) => (e.kind === 'directory' ? [e.path] : [])),
+      );
+    }
+    return files.results === null ? 0 : countOutside(files.results.files.map((f) => f.fileId));
+  });
+
+  $effect(() => setSetOpener(openSetView));
 
   // The context menu reads the folder view through this module state.
   $effect(() => {
@@ -229,7 +266,7 @@
   $effect(() => {
     const lib = library;
     const recent = mostRecentEntry();
-    const query = searchQuery;
+    const query = folderMode ? searchQuery : '';
     // Read the stamps so a tag change or a pin reset loads the info again.
     const stamp = detailStamp + relationshipStamp();
     if (!lib || recent?.kind !== 'directory') {
@@ -270,21 +307,34 @@
   let actionError = $state<string | null>(null);
   let applying = $state(false);
   let quickTagOpen = $state(false);
-  let quickApplyOpen = $state(false);
+  /** The selection from when Quick apply opened, or null when it is closed. Another window
+   *  can change the shared selection while the box is open. */
+  let quickApplySelection = $state.raw<ClientSelection | null>(null);
 
   /** A tag click with folders selected waits here for the user to confirm. */
-  let pendingTag = $state<{ tag: TagGraphNode; files: number; folders: number } | null>(null);
+  let pendingTag = $state.raw<{
+    tag: TagGraphNode;
+    selection: ClientSelection;
+    files: number;
+    folders: number;
+  } | null>(null);
 
   async function onTagClick(tag: TagGraphNode) {
     const lib = library;
     const ids = selectionIds();
     if (!lib || applying) return;
-    if (folderMode && selectedDirectories().length > 0) {
+    if (selectedDirectories().length > 0) {
       applying = true;
       actionError = null;
       try {
-        const count = await folders.countSelectionFiles();
-        pendingTag = { tag, files: count, folders: selectedDirectories().length };
+        const selection = folders.selection();
+        const { total } = await resolveSelection(lib.library_id, selection, 0);
+        pendingTag = {
+          tag,
+          selection,
+          files: total,
+          folders: selection.directories?.length ?? 0,
+        };
       } catch (e) {
         actionError = errorMessage(e);
       } finally {
@@ -308,8 +358,10 @@
 
   async function confirmTag(): Promise<void> {
     const pending = pendingTag;
-    if (!pending) return;
-    await folders.tagSelection(pending.tag.tagId);
+    if (!pending || !library) return;
+    await batchUpdateSelection(library.library_id, pending.selection, [
+      { op: 'tag', tagId: pending.tag.tagId },
+    ]);
     pendingTag = null;
     detailStamp++;
     refreshTags();
@@ -326,8 +378,8 @@
   /** What Quick apply applies to, such as "3 files and 1 folder". */
   const quickApplyTarget = $derived.by(() => {
     const parts: string[] = [];
-    const fileCount = selectionIds().length;
-    const folderCount = selectedDirectories().length;
+    const fileCount = quickApplySelection?.fileIds?.length ?? 0;
+    const folderCount = quickApplySelection?.directories?.length ?? 0;
     if (fileCount > 0) parts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`);
     if (folderCount > 0) parts.push(`${folderCount} ${folderCount === 1 ? 'folder' : 'folders'}`);
     return parts.join(' and ');
@@ -336,13 +388,10 @@
   /** Sends the Quick apply ops to every file of the selection, folders included. */
   async function quickApply(ops: BatchOp[]): Promise<void> {
     const lib = library;
-    if (!lib) throw new Error('No library selected');
-    const { fileCount } = await batchUpdateSelection(
-      lib.library_id,
-      clientSelection(searchQuery),
-      ops,
-    );
-    quickApplyOpen = false;
+    const selection = quickApplySelection;
+    if (!lib || !selection) throw new Error('No library selected');
+    const { fileCount } = await batchUpdateSelection(lib.library_id, selection, ops);
+    quickApplySelection = null;
     showToast(`Applied to ${fileCount} ${fileCount === 1 ? 'file' : 'files'}.`, 'success');
     detailStamp++;
     refreshTags();
@@ -354,7 +403,7 @@
       showToast('Select files or folders first, then press ` to apply tags.');
       return;
     }
-    quickApplyOpen = true;
+    quickApplySelection = folders.selection();
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -368,7 +417,7 @@
     ) {
       return;
     }
-    const modalOpen = quickApplyOpen || quickTagOpen || pendingTag !== null;
+    const modalOpen = quickApplySelection !== null || quickTagOpen || pendingTag !== null;
     if (event.key === '`' && !event.ctrlKey && !event.metaKey && !event.altKey && !modalOpen) {
       event.preventDefault();
       openQuickApply();
@@ -412,6 +461,8 @@
           bind:mode={folders.mode}
           bind:tileSize
           bind:pageSize
+          bind:selectionOpen
+          {outOfView}
           page={folderMode ? folders.listing.page : files.page}
           pageCount={folderMode
             ? folders.listing.results === null
@@ -442,13 +493,25 @@
           {/if}
         </GridControls>
       </div>
-      {#if openedSet !== null}
+      {#if selectionOpen}
+        <SelectionView
+          libraryId={library.library_id}
+          filesById={knownFiles}
+          {tileSize}
+          onClose={() => (selectionOpen = false)}
+          onNavigate={(path) => {
+            selectionOpen = false;
+            folders.navigate(path);
+          }}
+        />
+      {:else if openedSet !== null}
         <SetView
           libraryId={library.library_id}
           setId={openedSet}
           {tileSize}
           onClose={() => (openedSet = null)}
           onFiles={(loaded) => {
+            setFileIds = loaded.map((f) => f.fileId);
             for (const file of loaded) knownFiles.set(file.fileId, file);
           }}
         />
@@ -471,7 +534,7 @@
             entries={folders.entries}
             {tileSize}
             onNavigate={folders.navigate}
-            onOpenSet={(id) => (openedSet = id)}
+            onOpenSet={openSetView}
           />
         {/if}
       {:else if files.error && files.results === null}
@@ -487,7 +550,7 @@
           {tileSize}
           tileMode="file"
           onNavigate={folders.navigate}
-          onOpenSet={(id) => (openedSet = id)}
+          onOpenSet={openSetView}
         />
       {/if}
     </section>
@@ -520,13 +583,13 @@
   />
 {/if}
 
-{#if quickApplyOpen && library}
+{#if quickApplySelection && library}
   <QuickApplyBar
     libraryId={library.library_id}
     canCreate={library.permissions.canCreateTag}
     targetLabel={quickApplyTarget}
     onApply={quickApply}
-    onClose={() => (quickApplyOpen = false)}
+    onClose={() => (quickApplySelection = null)}
   />
 {/if}
 

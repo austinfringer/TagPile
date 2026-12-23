@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FileSummary, LibrarySummary, TagGraph, TagSummary } from '../lib/api';
 import { clearPreviews } from '../lib/previews.svelte';
 import { setQueryParam, queryParam } from '../lib/router.svelte';
-import { clearSelection, selectedDirectories, selectionIds } from '../lib/selection.svelte';
+import {
+  addToSelection,
+  clearSelection,
+  selectedDirectories,
+  selectionIds,
+} from '../lib/selection.svelte';
 import { clearTagStore } from '../lib/tagStore.svelte';
 import BrowsePage from './BrowsePage.svelte';
 
@@ -252,7 +257,7 @@ describe('BrowsePage', () => {
     await fireEvent.click(tile(/alpine-lake/));
     expect(selectionIds()).toEqual([10]);
     expect(tile(/alpine-lake/)).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show selection (1)' })).toBeEnabled();
 
     await fireEvent.click(tile(/forest/), { shiftKey: true });
     expect(selectionIds()).toEqual([10, 11, 12]);
@@ -388,6 +393,36 @@ describe('BrowsePage', () => {
     render(BrowsePage, { debounceMs: 1 });
     await waitFor(() => expect(searchInput()).toHaveValue('Moody'));
     await waitFor(() => expect(queryParam('path')).toBe('trips'));
+  });
+
+  it('shows the selection in place of the grid, and a plain click there keeps it', async () => {
+    await renderLoaded();
+    const button = () => screen.getByRole('button', { name: /^Show selection/ });
+    expect(button()).toBeDisabled();
+    await fireEvent.click(tile(/alpine-lake/));
+    await fireEvent.click(tile(/forest/), { ctrlKey: true });
+    await fireEvent.click(button());
+
+    expect(screen.queryByText('clip.mp4')).not.toBeInTheDocument();
+    await fireEvent.click(tile(/alpine-lake/));
+    expect(selectionIds()).toEqual([12, 10]);
+    await fireEvent.click(tile(/forest/), { ctrlKey: true });
+    expect(selectionIds()).toEqual([10]);
+    expect(screen.queryByText('forest.png')).not.toBeInTheDocument();
+
+    // Escape closes the view first, and keeps the selection.
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(await screen.findByText('clip.mp4')).toBeInTheDocument();
+    expect(selectionIds()).toEqual([10]);
+  });
+
+  it('counts the selected files that the page does not show', async () => {
+    await renderLoaded();
+    addToSelection([10, 77]);
+    const button = await screen.findByRole('button', {
+      name: 'Show selection (2), 1 not in this view',
+    });
+    expect(button).toHaveTextContent('2 (1)');
   });
 
   it('a double-click on a folder opens it and clears the selection', async () => {

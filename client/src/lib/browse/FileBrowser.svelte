@@ -7,14 +7,21 @@
   import FolderView from '../folders/FolderView.svelte';
   import { toGridEntries } from '../folders/gridEntries';
   import PathBar from '../folders/PathBar.svelte';
+  import SelectionView from './SelectionView.svelte';
   import SetView from './SetView.svelte';
   import SlideshowViewer from './SlideshowViewer.svelte';
-  import { clearFolderContext, setFolderContext } from '../contextmenu/contextmenu.svelte';
+  import {
+    clearFolderContext,
+    setFolderContext,
+    setSetOpener,
+  } from '../contextmenu/contextmenu.svelte';
   import { createFileSearch } from '../fileSearch.svelte';
+  import { loadSelectedFiles } from '../selectedFiles.svelte';
   import { loadPageState, savePageState } from '../pageState';
   import {
     addToSelection,
     clearSelection,
+    countOutside,
     selectedDirectories,
     selectionCount,
     selectionIds,
@@ -29,7 +36,7 @@
 
   /** The Browse page body: the tag browser, the search box, the grid and folder views, the
    *  selection, and the viewer. The Browse page and `BrowseFilesModal` both show it.
-   *  The selection is the shared one in `lib/selection.svelte.ts`. */
+   *  The selection is the one in `lib/selection.svelte.ts`. */
   let {
     library,
     debounceMs = 300,
@@ -61,6 +68,7 @@
     folders.reset();
     knownFiles.clear();
     openedSet = null;
+    selectionOpen = false;
   });
 
   // ---- Tag shortcuts: the left panel shows the tag browser; a click changes the query ----
@@ -109,6 +117,16 @@
   const knownFiles = new SvelteMap<number, FileSummary>();
   /** The id of the set that the user opened with a double-click, or null. */
   let openedSet = $state<number | null>(null);
+  /** The files of the open set, or null until they load. */
+  let setFileIds = $state<number[] | null>(null);
+  /** The page shows the selection in place of the grid. */
+  let selectionOpen = $state(false);
+
+  function openSetView(setId: number) {
+    setFileIds = null;
+    selectionOpen = false;
+    openedSet = setId;
+  }
 
   $effect(() => {
     const q = searchDraft.trim();
@@ -185,6 +203,24 @@
     });
     return clearFolderContext;
   });
+  loadSelectedFiles(() => library.library_id, knownFiles);
+
+  /** The selected entries that the page does not show. Zero while a view loads. */
+  const outOfView = $derived.by(() => {
+    if (selectionOpen) return 0;
+    if (openedSet !== null) return setFileIds === null ? 0 : countOutside(setFileIds);
+    if (folderMode) {
+      if (folders.listing.results === null) return 0;
+      return countOutside(
+        folders.pageFiles.map((f) => f.fileId),
+        folders.entries.flatMap((e) => (e.kind === 'directory' ? [e.path] : [])),
+      );
+    }
+    return files.results === null ? 0 : countOutside(files.results.files.map((f) => f.fileId));
+  });
+
+  $effect(() => setSetOpener(openSetView));
+
   /** The files of the page, each one time, in the order of the tiles. */
   const pageFiles = $derived(
     (folderMode ? folders.pageFiles : (files.results?.files ?? [])).filter(
@@ -220,7 +256,7 @@
 
   /** Opens the viewer on the selection, or on the page when no file is selected. */
   async function view() {
-    if (folderMode && selectedDirectories().length > 0) {
+    if (selectedDirectories().length > 0) {
       // Folders in the selection: the server lists their files.
       const fileIds = await folders.resolveFileIds();
       if (fileIds.length > 0) viewer = { fileIds, startIndex: 0 };
@@ -251,7 +287,8 @@
       event.preventDefault();
       selectPage();
     } else if (event.key === 'Escape') {
-      if (selectionCount() > 0) clearSelection();
+      if (selectionOpen) selectionOpen = false;
+      else if (selectionCount() > 0) clearSelection();
       else onEscape?.();
     }
   }
@@ -278,6 +315,8 @@
         bind:mode={folders.mode}
         bind:tileSize
         bind:pageSize
+        bind:selectionOpen
+        {outOfView}
         page={folderMode ? folders.listing.page : files.page}
         pageCount={folderMode
           ? folders.listing.results === null
@@ -303,9 +342,6 @@
             {files.results.total === 1 ? 'file' : 'files'}
           </span>
         {/if}
-        {#if selectionCount() > 0}
-          <span class="readout selected">{selectionCount()} selected</span>
-        {/if}
         <Button
           label="Select page"
           disabled={folderMode ? folders.entries.length === 0 : pageFiles.length === 0}
@@ -324,13 +360,27 @@
         />
       </GridControls>
     </div>
-    {#if openedSet !== null}
+    {#if selectionOpen}
+      <SelectionView
+        libraryId={library.library_id}
+        filesById={knownFiles}
+        {tileSize}
+        onClose={() => (selectionOpen = false)}
+        onNavigate={(path) => {
+          selectionOpen = false;
+          folders.navigate(path);
+        }}
+        onOpenFile={(fileIds, fileId, locationId) =>
+          (viewer = { fileIds, startIndex: Math.max(0, fileIds.indexOf(fileId)), locationId })}
+      />
+    {:else if openedSet !== null}
       <SetView
         libraryId={library.library_id}
         setId={openedSet}
         {tileSize}
         onClose={() => (openedSet = null)}
         onFiles={(loaded) => {
+          setFileIds = loaded.map((f) => f.fileId);
           for (const file of loaded) knownFiles.set(file.fileId, file);
         }}
         onOpenFile={(fileIds, fileId, locationId) =>
@@ -356,7 +406,7 @@
           {tileSize}
           onNavigate={folders.navigate}
           onOpenFile={viewPage}
-          onOpenSet={(id) => (openedSet = id)}
+          onOpenSet={openSetView}
         />
       {/if}
     {:else if files.error && files.results === null}
@@ -373,7 +423,7 @@
         tileMode="file"
         onNavigate={folders.navigate}
         onOpenFile={(fileId) => viewPage(fileId)}
-        onOpenSet={(id) => (openedSet = id)}
+        onOpenSet={openSetView}
       />
     {/if}
   </section>
@@ -432,10 +482,6 @@
   .readout {
     font-size: 12px;
     color: $color-text-dim;
-
-    &.selected {
-      color: $color-jobs-accent;
-    }
   }
 
   .center > :global(.path-bar) {

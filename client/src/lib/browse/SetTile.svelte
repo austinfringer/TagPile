@@ -7,6 +7,7 @@
    *  selects its files; a double-click opens the set. */
   let {
     file,
+    setId,
     count,
     name = '',
     mode = 'file',
@@ -18,6 +19,7 @@
   }: {
     /** The cover: the first matching file of the set. */
     file: FileSummary;
+    setId: number;
     /** The number of files in the set that match. */
     count: number;
     name?: string;
@@ -30,7 +32,11 @@
   } = $props();
 </script>
 
-<div class="set" title={name ? `${name}: ${count} files` : `Set of ${count} files`}>
+<div
+  class="set"
+  title={name ? `${name}: ${count} files` : `Set of ${count} files`}
+  data-set-id={setId}
+>
   <FileTile {file} {mode} {missing} {selected} {size} {onclick} {ondblclick} />
   <span class="badge">
     <Icon name="square-2-stack" size={12} />

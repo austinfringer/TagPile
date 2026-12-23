@@ -73,18 +73,20 @@
 {:else if files === null}
   <p class="placeholder">Loading set…</p>
 {:else}
-  <FolderView
-    {entries}
-    {tileSize}
-    tileMode="file"
-    onNavigate={() => {}}
-    onOpenFile={(fileId, locationId) =>
-      onOpenFile?.(
-        files!.map((f) => f.fileId),
-        fileId,
-        locationId,
-      )}
-  />
+  <div class="files" data-set-id={setId} data-set-open>
+    <FolderView
+      {entries}
+      {tileSize}
+      tileMode="file"
+      onNavigate={() => {}}
+      onOpenFile={(fileId, locationId) =>
+        onOpenFile?.(
+          files!.map((f) => f.fileId),
+          fileId,
+          locationId,
+        )}
+    />
+  </div>
 {/if}
 
 <style lang="scss">
@@ -96,6 +98,10 @@
     align-items: center;
     padding: 8px 16px;
     background: $color-sidebar-bg;
+  }
+
+  .files {
+    display: contents;
   }
 
   .title {

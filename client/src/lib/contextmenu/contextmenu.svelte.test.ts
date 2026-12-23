@@ -18,6 +18,8 @@ import {
   stubModal,
   type ContextMenuEntry,
   type ContextMenuItem,
+  setSetOpener,
+  setTargetFrom,
 } from './contextmenu.svelte';
 
 function labelsOf(entries: ContextMenuEntry[]): (string | 'separator')[] {
@@ -626,5 +628,46 @@ describe('add to set entry', () => {
       entriesFor({ kind: 'generic' }, null, [{ setId: 1, name: 'A', fileIds: [1, 2] }]),
     );
     expect(full.find((c) => c.label === 'Add to set')?.disabled).toBe(true);
+  });
+});
+
+describe('set tile and open set entries', () => {
+  afterEach(() => {
+    clearSelection();
+    navigate('/');
+  });
+  const labels = (entries: ReturnType<typeof entriesFor>) =>
+    entries.flatMap((e) => (e === 'separator' ? [] : [e.label]));
+  const cover = { kind: 'file', fileId: 1, fileName: 'a.png' } as const;
+
+  it('reads the set from a tile and from the open set view', () => {
+    document.body.innerHTML =
+      '<div data-set-id="4"><b></b></div><div data-set-id="5" data-set-open><i></i></div>';
+    expect(setTargetFrom(document.querySelector('b'))).toEqual({ setId: 4, open: false });
+    expect(setTargetFrom(document.querySelector('i'))).toEqual({ setId: 5, open: true });
+    expect(setTargetFrom(document.body)).toBeNull();
+    document.body.innerHTML = '';
+  });
+
+  it('adds the selection to a set tile, and never its cover', () => {
+    navigate('/');
+    const opened: number[] = [];
+    const remove = setSetOpener((id) => opened.push(id));
+    const tile = { setId: 4, open: false };
+    expect(labels(entriesFor(cover, tile)).some((l) => l.endsWith('this set'))).toBe(false);
+    addToSelection([7, 8]);
+    const entries = entriesFor(cover, tile);
+    expect(labels(entries)).toContain('Add 2 files to this set');
+    expect(labels(entries)).not.toContain('Remove 2 files from this set');
+    const open = entries.find((e) => e !== 'separator' && e.label === 'Open set');
+    (open as ContextMenuItem).onSelect();
+    expect(opened).toEqual([4]);
+    remove();
+  });
+
+  it('offers Remove in the open set view', () => {
+    expect(labels(entriesFor(cover, { setId: 4, open: true }))).toContain(
+      'Remove 1 file from this set',
+    );
   });
 });

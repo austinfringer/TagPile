@@ -9,6 +9,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Button from '../Button.svelte';
+  import Icon from '../Icon.svelte';
+  import { selectionCount } from '../selection.svelte';
   import { sortOptions } from '../browse/query';
   import ViewModeToggle from '../folders/ViewModeToggle.svelte';
   import type { ViewMode } from '../folders/folderMode.svelte';
@@ -17,6 +19,8 @@
     mode = $bindable('grid'),
     tileSize = $bindable(),
     pageSize = $bindable(),
+    selectionOpen = $bindable(false),
+    outOfView = 0,
     page,
     pageCount,
     onPage,
@@ -28,6 +32,10 @@
     tileSize: TileSize;
     /** Entries per grid page. */
     pageSize: number;
+    /** The page shows the selected files in place of the grid. */
+    selectionOpen?: boolean;
+    /** The number of selected entries that the page does not show. */
+    outOfView?: number;
     /** Zero-based index of the current page. */
     page: number;
     /** Total page count, or null to hide the paging buttons (no results loaded). */
@@ -40,6 +48,8 @@
     /** Extra controls on the same line, before the paging buttons. */
     children?: Snippet;
   } = $props();
+
+  const outOfViewText = $derived(outOfView > 0 ? `, ${outOfView} not in this view` : '');
 </script>
 
 <div class="grid-controls">
@@ -70,13 +80,31 @@
     </select>
   {/if}
   {@render children?.()}
-  {#if pageCount !== null}
-    <div class="paging">
-      <Button label="Prev" disabled={page === 0} onclick={() => onPage(page - 1)} />
-      <span class="page-readout">Page {page + 1} of {pageCount}</span>
-      <Button label="Next" disabled={page + 1 >= pageCount} onclick={() => onPage(page + 1)} />
-    </div>
-  {/if}
+  <div class="right">
+    {#if pageCount !== null}
+      <div class="paging">
+        <Button label="Prev" disabled={page === 0} onclick={() => onPage(page - 1)} />
+        <span class="page-readout">Page {page + 1} of {pageCount}</span>
+        <Button label="Next" disabled={page + 1 >= pageCount} onclick={() => onPage(page + 1)} />
+      </div>
+    {/if}
+    <button
+      type="button"
+      class="selection"
+      class:open={selectionOpen}
+      aria-label={`Show selection (${selectionCount()})${outOfViewText}`}
+      aria-pressed={selectionOpen}
+      title={`${selectionOpen ? 'Hide' : 'Show'} the selection${outOfViewText}`}
+      disabled={selectionCount() === 0 && !selectionOpen}
+      onclick={() => (selectionOpen = !selectionOpen)}
+    >
+      <Icon name="check-circle" size={16} />
+      {selectionCount()}
+      {#if outOfView > 0}
+        <span class="out-of-view">({outOfView})</span>
+      {/if}
+    </button>
+  </div>
 </div>
 
 <style lang="scss">
@@ -104,7 +132,43 @@
     align-items: center;
     justify-content: center;
     gap: 12px;
+  }
+
+  .right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
     margin-left: auto;
+  }
+
+  .out-of-view {
+    font-weight: 400;
+    color: $color-text-dim;
+  }
+
+  .selection {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: $color-text-strong;
+    cursor: pointer;
+    background: $color-chip-bg;
+    border: 0;
+    border-radius: 2px;
+
+    &.open {
+      color: $color-jobs-accent;
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
   }
 
   .page-readout {

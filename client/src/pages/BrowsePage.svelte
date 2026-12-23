@@ -2,7 +2,7 @@
   import { fetchLibraries, type LibrarySummary } from '../lib/api';
   import FileBrowser from '../lib/browse/FileBrowser.svelte';
   import { setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
-  import { clearSelection } from '../lib/selection.svelte';
+  import { connectSelection } from '../lib/selection.svelte';
 
   let { debounceMs = 300 }: { debounceMs?: number } = $props();
 
@@ -22,7 +22,7 @@
   });
 
   $effect(() => {
-    if (library) clearSelection();
+    if (library) connectSelection(library.library_id);
   });
 </script>
 

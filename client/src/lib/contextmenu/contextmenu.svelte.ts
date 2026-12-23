@@ -20,6 +20,7 @@ import { loadSelectionAutomations, selectionAutomations } from '../automations.s
 import { currentPath, openInNewTab } from '../router.svelte';
 import { clearSelection, clientSelection, selectionIds } from '../selection.svelte';
 import { notifySetsChanged } from '../setsStamp.svelte';
+import { onSync, postSync } from '../windowSync';
 import { clearTagStore } from '../tagStore.svelte';
 import { showToast } from '../toast.svelte';
 
@@ -48,7 +49,15 @@ export function relationshipStamp(): number {
 
 export function notifyRelationshipChanged(): void {
   relStamp++;
+  announceRelationshipChange();
 }
+
+/** Tells only the other windows. For a page that reloads its own data after a change. */
+export function announceRelationshipChange(): void {
+  postSync({ type: 'relationships' });
+}
+
+onSync('relationships', () => relStamp++);
 
 export async function resolveLibraryId(explicit?: number | null): Promise<number> {
   if (explicit !== undefined && explicit !== null) return explicit;
@@ -115,6 +124,17 @@ export function setFolderContext(context: FolderContext): void {
 
 export function clearFolderContext(): void {
   folderContext = null;
+}
+
+/** Opens a set in the file view of the page, or null when the page has none. */
+let openSet: ((setId: number) => void) | null = null;
+
+/** Sets the function that "Open set" calls. Returns a function that removes it. */
+export function setSetOpener(open: (setId: number) => void): () => void {
+  openSet = open;
+  return () => {
+    if (openSet === open) openSet = null;
+  };
 }
 
 /** One clickable row in the context menu. */
@@ -219,11 +239,16 @@ export function contextTargetFrom(target: EventTarget | null): ContextTarget {
   return { kind: 'generic' };
 }
 
-/** The id of the set whose unfolded pane holds the element, or null. */
-function paneSetIdOf(target: EventTarget | null): number | null {
-  const pane = target instanceof Element ? target.closest<HTMLElement>('[data-set-id]') : null;
-  const id = pane ? Number(pane.dataset.setId) : NaN;
-  return Number.isNaN(id) ? null : id;
+/** The set under the pointer: a set tile, or the open set view around a file. */
+export interface SetTarget {
+  setId: number;
+  open: boolean;
+}
+
+export function setTargetFrom(target: EventTarget | null): SetTarget | null {
+  const el = target instanceof Element ? target.closest<HTMLElement>('[data-set-id]') : null;
+  const setId = el ? Number(el.dataset.setId) : NaN;
+  return Number.isNaN(setId) ? null : { setId, open: el!.dataset.setOpen !== undefined };
 }
 
 /** The text input or textarea that currently has focus, if any. */
@@ -374,8 +399,8 @@ async function setPreview(context: FolderContext, fileIds: number[]) {
  *  always-available clipboard rows. */
 export function entriesFor(
   target: ContextTarget,
-  /** The set whose pane holds the target, when there is one. */
-  paneSetId: number | null = null,
+  /** The set under the pointer, when there is one. */
+  setTarget: SetTarget | null = null,
   /** The sets that hold the selected files (loaded after the menu opens). */
   selectionSets: FileSetInfo[] = [],
 ): ContextMenuEntry[] {
@@ -505,20 +530,26 @@ export function entriesFor(
     }
     specific.push({ label: 'Set', onSelect: noop, children });
   }
-  if (paneSetId !== null && path === '/') {
-    const setId = paneSetId;
-    const ids = mergeIds.length > 0 ? mergeIds : target.kind === 'file' ? [target.fileId] : [];
-    if (ids.length > 0) {
+  if (setTarget !== null && (path === '/' || path === '/tag')) {
+    const { setId, open } = setTarget;
+    const opener = openSet;
+    if (!open && opener) specific.push({ label: 'Open set', onSelect: () => opener(setId) });
+    // The file of a set tile is its cover, so a tile uses the selection only.
+    const clicked = open && target.kind === 'file' ? [target.fileId] : [];
+    const ids = mergeIds.length > 0 ? mergeIds : clicked;
+    if (mergeIds.length > 0) {
       specific.push({
-        label: 'Add to this set',
+        label: `Add ${plural(ids.length, 'file')} to this set`,
         onSelect: () =>
           void runSetAction(
             (libraryId) => addFilesToSet(libraryId, setId, ids),
             `Added ${plural(ids.length, 'file')} to the set`,
           ),
       });
+    }
+    if (open && ids.length > 0) {
       specific.push({
-        label: 'Remove from set',
+        label: `Remove ${plural(ids.length, 'file')} from this set`,
         onSelect: () =>
           void runSetAction(
             (libraryId) => removeFilesFromSet(libraryId, setId, ids),
@@ -548,7 +579,7 @@ const MAX_SET_LOOKUP = 100;
 async function addSelectionSets(
   opened: MenuState,
   target: ContextTarget,
-  paneSetId: number | null,
+  setTarget: SetTarget | null,
 ): Promise<void> {
   const ids = [...selectionIds()];
   const path = currentPath();
@@ -560,7 +591,7 @@ async function addSelectionSets(
       for (const set of list) found.set(set.setId, set);
     }
     if (found.size === 0 || menu !== opened) return;
-    menu = { ...opened, entries: entriesFor(target, paneSetId, [...found.values()]) };
+    menu = { ...opened, entries: entriesFor(target, setTarget, [...found.values()]) };
   } catch {
     // The entry is optional: leave the menu as it is.
   }
@@ -571,11 +602,9 @@ async function addSelectionSets(
 export function openContextMenu(event: MouseEvent): boolean {
   if (event.ctrlKey) return false;
   event.preventDefault();
-  menu = {
-    x: event.clientX,
-    y: event.clientY,
-    entries: entriesFor(contextTargetFrom(event.target), paneSetIdOf(event.target)),
-  };
-  void addSelectionSets(menu, contextTargetFrom(event.target), paneSetIdOf(event.target));
+  const target = contextTargetFrom(event.target);
+  const setTarget = setTargetFrom(event.target);
+  menu = { x: event.clientX, y: event.clientY, entries: entriesFor(target, setTarget) };
+  void addSelectionSets(menu, target, setTarget);
   return true;
 }

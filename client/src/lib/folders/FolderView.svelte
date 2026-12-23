@@ -4,6 +4,7 @@
   import {
     addDirectoriesToSelection,
     addToSelection,
+    captureSelection,
     isDirectorySelected,
     isSelected,
     mostRecentEntry,
@@ -22,6 +23,7 @@
     onOpenFile,
     onOpenSet,
     onRangeSelect,
+    keepSelection = false,
   }: {
     entries: FolderEntry[];
     tileSize?: 'small' | 'medium' | 'large';
@@ -35,6 +37,8 @@
     onOpenSet?: (setId: number) => void;
     /** Called after a shift-click added a range of entries. */
     onRangeSelect?: (entries: FolderEntry[]) => void;
+    /** A plain click keeps the rest of the selection and makes the entry the most recent. */
+    keepSelection?: boolean;
   } = $props();
 
   /** The id that goes into the selection. */
@@ -58,9 +62,13 @@
     );
   }
 
+  /** Puts back the selection from before the first click of a double-click. */
+  let undoClick = () => {};
+
   function onEntryClick(entry: DirectoryEntry | FileEntry, event: MouseEvent) {
     // The second click of a double-click does not change the selection.
     if (event.detail > 1) return;
+    undoClick = captureSelection();
     const from = anchorIndex();
     const to = flat.indexOf(entry);
     if (event.shiftKey && from >= 0 && to >= 0) {
@@ -76,6 +84,9 @@
         addDirectoriesToSelection(dirs);
       }
       onRangeSelect?.(range);
+    } else if (keepSelection && !event.ctrlKey) {
+      if (entry.kind === 'directory') addDirectoriesToSelection([entry.path]);
+      else addToSelection([selectionId(entry)]);
     } else if (entry.kind === 'directory') {
       selectDirectory(entry.path, event);
     } else {
@@ -86,6 +97,7 @@
   /** A click on a set tile selects its files. */
   function onSetClick(entry: SetEntry, event: MouseEvent) {
     if (event.detail > 1) return;
+    undoClick = captureSelection();
     selectMany(entry.members.map(selectionId), event);
   }
 </script>
@@ -110,12 +122,16 @@
         size={tileSize}
         selected={isDirectorySelected(entry.path)}
         onclick={(event) => onEntryClick(entry, event)}
-        ondblclick={() => onNavigate(entry.path)}
+        ondblclick={() => {
+          undoClick();
+          onNavigate(entry.path);
+        }}
       />
     {:else if entry.kind === 'set'}
       {@const cover = entry.members[0]!}
       <SetTile
         file={{ ...cover.file, variantCount: cover.variantCount }}
+        setId={entry.setId}
         count={entry.members.length}
         name={entry.name}
         mode={tileMode}
@@ -123,7 +139,10 @@
         missing={cover.missing}
         selected={entry.members.every((m) => isSelected(selectionId(m)))}
         onclick={(event) => onSetClick(entry, event)}
-        ondblclick={() => onOpenSet?.(entry.setId)}
+        ondblclick={() => {
+          undoClick();
+          onOpenSet?.(entry.setId);
+        }}
       />
     {:else}
       {@render fileTile(entry)}

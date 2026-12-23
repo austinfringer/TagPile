@@ -31,6 +31,9 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The Browse and Tag pages remember their last query and folder.
 - `sort:` commands also order the folders in the folder view, by total size or by time.
 - Similar images: the Similar images job finds re-encoded, re-exported, resized, and re-uploaded copies of a picture. Files belong to one library and can hold near-match copies; the similar-images job merges them. A file has a cover location. Review candidates on the job page with Merge or Reject. The file page has a "Locations" section with Make cover and Detach. Tiles show a `×N` badge for a file with near-match copies and a `≈` badge in the folder view, and the viewer shows the versions of an image. New routes for merges, covers, and candidates are in `docs/TagSearchAPI.md`. Migrations `0008_file_groups` and `0009_drop_legacy`.
+- Windows of the same browser share the selection of a library. Set and tag changes in one window also show in the others.
+- A button at the right of the page controls shows the selection count. A click shows the selected files and folders in place of the grid. The number in parentheses is the count of selected files and folders that are not in the view.
+- The context menu of a set has "Open set" and "Add files to this set". The open set also has "Remove files from this set".
 
 ### Changed
 

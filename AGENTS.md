@@ -115,7 +115,7 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
 
 - A set (`file_sets`, `file_set_members`, `db/set_operations.ts`, routes in `routes/librarySets.ts`) links files of one library that are variants of one original. Each file keeps its own tags and can be in many sets. Sets differ from groups: a group is one file with many locations; a set links different files. Only a user makes a set (no job makes one).
 - Search (`GET /files?sets=1`) and folder listing (`GET /folders?sets=1`) collapse sets. `groupBySets` makes an entry of a set only when 2 or more different matching files are in it, at the place of its first match; the first match is the cover. A file in many such sets shows in each. A set shows in a folder when 2 or more of its files have a direct location there; the set entry then holds all its matching files (the files of the folder first, the others with their shown location), so it does not follow the file system. With sets on, the server reads all matches, then pages the entries; a library with no set skips this.
-- `lib/folders/FolderView.svelte` is the one tile view for the grid and folder modes (tiles, sets, selection, shift ranges). The grid passes search entries through `toGridEntries` (`lib/folders/gridEntries.ts`) with `tileMode="file"`. The Browse and Tag pages both ask for `sets` in both modes. A set shows as one tile (`SetTile`, a cover with a set icon and count); it never unfolds in place. A click selects its files. A double-click opens the set (`onOpenSet`): the Browse and Tag pages then show `lib/browse/SetView.svelte` (the files of `GET /sets/:setId` as plain tiles, with a Back button) in place of the grid. After a set write, call `notifySetsChanged()` (`lib/setsStamp.svelte.ts`).
+- `lib/folders/FolderView.svelte` is the one tile view for the grid and folder modes (tiles, sets, selection, shift ranges). The grid passes search entries through `toGridEntries` (`lib/folders/gridEntries.ts`) with `tileMode="file"`. The Browse and Tag pages both ask for `sets` in both modes. A set shows as one tile (`SetTile`, a cover with a set icon and count); it never unfolds in place. A click selects its files. A double-click opens the set (`onOpenSet`): the Browse and Tag pages then show `lib/browse/SetView.svelte` (the files of `GET /sets/:setId` as plain tiles, with a Back button) in place of the grid. After a set write, call `notifySetsChanged()` (`lib/setsStamp.svelte.ts`). The context menu finds a set from `data-set-id` (a set tile, or the open set view, which also has `data-set-open`).
 - Merge copies set membership to the survivor (`copyFileData`); merge undo restores it.
 
 ## Data model
@@ -140,12 +140,20 @@ Auto-fix with `npm run format` and `npm run lint:fix`.
 - Router: `client/src/lib/router.svelte.ts`, a small pushState router with no dependency. The query string is separate state: read it with `queryParam` and change it with `setQueryParam` or `navigate('/?path=a/b')`. The folder view keeps its folder in `?path=`. The Browse and Tag pages keep their last query and view in `localStorage` (`lib/pageState.ts`, keys `browse` and `tag`); `FileBrowser` stores them only when it has `stateKey`, so `BrowseFilesModal` does not change them.
 - Use `showToast(message, kind)` from `lib/toast.svelte.ts`.
 
+### Selection and window sync
+
+- `lib/selection.svelte.ts` holds the selection. All windows of one browser profile that show the same library share it through `lib/windowSync.ts` (`BroadcastChannel`; the server has no part in it). A window sends the full selection after each change; the highest clock wins. Change the selection only through the functions of this module.
+- A page calls `connectSelection(libraryId)` and does not clear the selection when it loads. A folder change calls `clearOwnSelection()`, which keeps a selection that another window made.
+- Another window can change the selection at any time. A dialog or menu must read it once, when it opens, and send that value (`folders.selection()`).
+- The selection can hold files that the page did not load: `loadSelectedFiles` (`lib/selectedFiles.svelte.ts`) gets them. `lib/browse/SelectionView.svelte` shows the selection in place of the grid (the count button in `GridControls`).
+- `notifySetsChanged()` and `notifyRelationshipChanged()` also reach the other windows. A page that reloads its own data calls `announceRelationshipChange()`.
+
 ### Shared components: use these, do not write new ones
 
 - **Tag list**: `lib/tagGraph/TagBrowser.svelte` on the Browse, Tag, and Manage tags pages. Logic in `tagGraph/browse.ts` (pure). Counts come from `POST /tag-counts`; `tagBrowserData.svelte.ts` reloads on `relationshipStamp()`.
 - **Tags of one file**: `lib/tag/FileTagList.svelte` (grouping in `lib/tag/fileTags.ts`, pure). Pass the page's `TagGraphIndex` as `index`, or `libraryId` to let it load the graph.
 - **Tag color picker**: `lib/tag/TagColorField.svelte` (has the Inherit option). An unresolved color shows `DEFAULT_TAG_COLOR`.
-- **File picker**: `lib/browse/BrowseFilesModal.svelte` (the full `FileBrowser` in a dialog). It clears the shared selection on open and close and gives `onAdd` a `ClientSelection`.
+- **File picker**: `lib/browse/BrowseFilesModal.svelte` (the full `FileBrowser` in a dialog). It has its own selection (`beginLocalSelection`) and gives `onAdd` a `ClientSelection`.
 - **Suggestion dropdowns**: `SuggestionList.svelte` + `handleSuggestionKey` (`lib/suggest/`), with `TagSuggestionRow` for tags. Users: `FileSearchInput`, `TagAutocompleteInput` (has a Create row; `allowCreate={false}` turns it off), `WikiEditor`, `PathBar`.
 - **Tab rows**: `lib/Tabs.svelte`.
 

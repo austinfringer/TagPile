@@ -168,8 +168,11 @@ describe('viewCountScope', () => {
       scope: { selection: { fileIds: [3] } },
       label: 'in the selection',
     });
-    expect(viewCountScope({ ...base, directories: ['a'] }).scope).toEqual({
+    expect(viewCountScope({ ...base, folderPath: '', directories: ['a'] }).scope).toEqual({
       selection: { directories: ['a'], query: 'cat' },
+    });
+    expect(viewCountScope({ ...base, directories: ['a'] }).scope).toEqual({
+      selection: { directories: ['a'] },
     });
   });
 

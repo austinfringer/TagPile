@@ -215,7 +215,8 @@ export function revealPlan(
 
 /** The files that the counts in parentheses cover, and a label for them. The selection
  *  comes first. With no selection: the folder on show (folder mode, `folderPath` set), else
- *  all files that match the search query. `query` filters folder contents only. */
+ *  all files that match the search query. `query` filters the selected folders only in
+ *  folder mode: in grid mode it is the search of the grid, not a filter on folders. */
 export function viewCountScope(view: {
   query: string;
   folderPath: string | null;
@@ -228,7 +229,7 @@ export function viewCountScope(view: {
     if (view.fileIds.length > 0) selection.fileIds = [...view.fileIds];
     if (view.directories.length > 0) {
       selection.directories = [...view.directories];
-      if (query !== '') selection.query = query;
+      if (query !== '' && view.folderPath !== null) selection.query = query;
     }
     return { scope: { selection }, label: 'in the selection' };
   }

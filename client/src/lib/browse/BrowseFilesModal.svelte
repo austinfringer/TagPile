@@ -2,12 +2,12 @@
   import Button from '../Button.svelte';
   import { fetchLibraries, type ClientSelection, type LibrarySummary } from '../api';
   import FileBrowser from './FileBrowser.svelte';
-  import { clearSelection, clientSelection, selectionCount } from '../selection.svelte';
+  import { beginLocalSelection, clientSelection, selectionCount } from '../selection.svelte';
   import { showToast } from '../toast.svelte';
 
   /** A full Browse view in a modal. The user selects files or folders and adds them with
-   *  one button. The modal uses the shared selection: it clears it when it opens and when
-   *  it closes. */
+   *  one button. The modal has its own selection. The shared one comes back when it
+   *  closes. */
   let {
     libraryId,
     title = 'Browse files',
@@ -32,10 +32,7 @@
 
   const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-  $effect(() => {
-    clearSelection();
-    return clearSelection;
-  });
+  $effect(() => beginLocalSelection());
 
   $effect(() => {
     const id = libraryId;

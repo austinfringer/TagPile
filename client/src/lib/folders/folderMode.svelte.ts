@@ -5,13 +5,13 @@
  *  `localStorage` holds under `tagpile.viewMode`. */
 
 import { untrack } from 'svelte';
-import { batchUpdateSelection, resolveSelection, type FileSummary, type FolderEntry } from '../api';
+import { resolveSelection, type ClientSelection, type FileSummary, type FolderEntry } from '../api';
 import { loadPageState, savePageState } from '../pageState';
 import { queryParam, setQueryParam } from '../router.svelte';
 import {
   addDirectoriesToSelection,
   addToSelection,
-  clearSelection,
+  clearOwnSelection,
   clientSelection,
 } from '../selection.svelte';
 import { showToast } from '../toast.svelte';
@@ -60,10 +60,10 @@ export interface FolderMode {
   /** The files of the selection, for the viewer: resolves the selected folders on the
    *  server (up to 5,000 files). Shows a toast when there are more. Empty on failure. */
   resolveFileIds(): Promise<number[]>;
-  /** The number of files in the selection, with folders resolved. */
-  countSelectionFiles(): Promise<number>;
-  /** Tags every file of the selection (folders included). Returns the file count. */
-  tagSelection(tagId: number): Promise<number>;
+  /** The selection for a request. The query filters the selected folders only in folder
+   *  mode. A dialog keeps this value while it is open, because another window can change
+   *  the selection. */
+  selection(): ClientSelection;
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -105,13 +105,14 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
     if (options.stateKey) savePageState(options.stateKey, { path: view });
   });
 
-  // A new folder clears the selection, also after the Back button.
+  // A new folder clears the selection, also after the Back button. A selection that another
+  // window made stays.
   let previousPath = untrack(() => path);
   $effect(() => {
     const current = path;
     if (current !== previousPath) {
       previousPath = current;
-      clearSelection();
+      clearOwnSelection();
     }
   });
 
@@ -139,7 +140,10 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
     ),
   );
 
+  const selection = () => clientSelection(mode === 'folders' ? options.query() : '');
+
   return {
+    selection,
     get mode() {
       return mode;
     },
@@ -171,11 +175,7 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
       const libraryId = options.libraryId();
       if (libraryId === null) return [];
       try {
-        const result = await resolveSelection(
-          libraryId,
-          clientSelection(options.query()),
-          VIEWER_LIMIT,
-        );
+        const result = await resolveSelection(libraryId, selection(), VIEWER_LIMIT);
         options.onFiles?.(result.files);
         if (result.total > VIEWER_LIMIT) {
           showToast(
@@ -187,19 +187,6 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
         showToast(errorMessage(e), 'error');
         return [];
       }
-    },
-    async countSelectionFiles() {
-      const libraryId = options.libraryId();
-      if (libraryId === null) return 0;
-      return (await resolveSelection(libraryId, clientSelection(options.query()), 0)).total;
-    },
-    async tagSelection(tagId: number) {
-      const libraryId = options.libraryId();
-      if (libraryId === null) return 0;
-      const result = await batchUpdateSelection(libraryId, clientSelection(options.query()), [
-        { op: 'tag', tagId },
-      ]);
-      return result.fileCount;
     },
   };
 }
