@@ -65,7 +65,7 @@ The library scan (see [jobs.md](jobs.md)) reads each path:
 
 - New path: it joins the file that has the same content hash in the library, else a new file.
 - Known path, same hash: only `last_seen` changes.
-- Known path, new hash (**save over**): `moveLocation` moves the location to the file with the new hash, or to a new file, and clears the pHash and the pixel size. When the file is different, `copyFileData` copies the data from the old file, and `deleteFileIfEmpty` deletes the old file if it has no location left.
+- Known path, new hash (**save over**): `moveLocation` moves the location to the file with the new hash, or to a new file, and clears the pHash and the pixel size. When the file is different, the old file loses its cover if the cover moved, `copyFileData` copies the data from the old file, and `deleteFileIfEmpty` deletes the old file if it has no location left.
 
 ### Copy file data
 

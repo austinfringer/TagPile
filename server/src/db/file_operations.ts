@@ -85,6 +85,9 @@ export function moveLocation(
        phash_algo = NULL, phash_hi = NULL, phash_lo = NULL, width = NULL, height = NULL
      WHERE location_id = ?`,
   ).run(toFileId, content.hash, content.size, locationId);
+  db.prepare(
+    'UPDATE files SET cover_location_id = NULL WHERE cover_location_id = ? AND file_id != ?',
+  ).run(locationId, toFileId);
 }
 
 export function findFileByContent(db: Db, libraryId: number, contentHash: string): number | null {

@@ -456,6 +456,32 @@ describe('LibraryScanJob', () => {
     expect(tagCount(db, tagId)).toBe(2);
   });
 
+  it.each([
+    ['the saved-over cover moves away', 'a', null],
+    ['another location moves away', 'b', 'a'],
+  ])('sets the cover of the old file correctly when %s', (_, saved, cover) => {
+    const tree = { a: 'same', b: 'same' } as Record<string, string>;
+    const module = new LibraryScanModule({ fs: fakeFs(tree) });
+    runScan(module, db, { libraryId });
+    const before = locations(db);
+    const fileId = before[0]!.file_id;
+    db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(
+      before[0]!.location_id,
+      fileId,
+    );
+
+    tree[saved] = 'changed';
+    runScan(module, db, { libraryId });
+
+    const row = db
+      .prepare<[number], { path: string | null }>(
+        `SELECT l.path FROM files f LEFT JOIN locations l ON l.location_id = f.cover_location_id
+         WHERE f.file_id = ?`,
+      )
+      .get(fileId);
+    expect(row!.path).toBe(cover);
+  });
+
   it('joins the file that already holds the new bytes and unions the tags', () => {
     const fs = fakeFs({ 'a.jpg': 'v1', 'b.jpg': 'v2' });
     const module = new LibraryScanModule({ fs });

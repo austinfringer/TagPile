@@ -123,7 +123,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 16. Save over keeps a cover that moved away
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/file_operations.ts` (`moveLocation`).
 - The old file keeps `cover_location_id` for a location of another file. Display ignores it, but `GET /api/files/:id` returns it.
 
