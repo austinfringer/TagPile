@@ -54,6 +54,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - A merge undo no longer fails when a tag of the merged files was deleted, or a file that was a candidate for one of them was merged away.
 - A merge undo no longer fails when the user who added an exemplar was deleted after the merge.
 - The Libraries page accepts a Windows root path, such as `D:\Media`.
+- The Add Value dialog no longer offers **Anchor**, which it could not save.
 
 ## [0.2.0] - 2026-12-10
 

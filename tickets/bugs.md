@@ -79,7 +79,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 9. The Anchor value kind can never be saved
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/tag/AddValueModal.svelte`.
 - The dialog offers **Anchor**, but cannot save it.
 

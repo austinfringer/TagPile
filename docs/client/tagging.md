@@ -100,7 +100,7 @@ The inspector describes the most recent entry of the selection. A folder replace
 ## How to extend
 
 - **A new Quick apply syntax:** change `readTerms`, `parseQuickApply`, `quickContext`, `valueInsert`, and `buildOps` in `quickApply.ts`, then the rows in the bar.
-- **A new value kind:** update `AddValueModal`, `EditRelationshipModal`, `fileTags.ts`, and the server (see [tags.md](../server/tags.md)). `AddValueModal` offers **Anchor**, but it cannot save one.
+- **A new value kind:** update `AddValueModal`, `EditRelationshipModal`, `fileTags.ts`, and the server (see [tags.md](../server/tags.md)). `AddValueModal` offers text, number, and tag values. No dialog can add or edit an anchor value.
 
 ## Tests
 
