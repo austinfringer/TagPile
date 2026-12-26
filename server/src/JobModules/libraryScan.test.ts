@@ -601,6 +601,37 @@ describe('LibraryScanJob', () => {
     expect(locations(db).every((l) => l.missing === 0)).toBe(true);
   });
 
+  it.each([
+    ['a deleted folder', { keep: 'K' }],
+    ['a folder replaced by a file', { keep: 'K', a: 'now a file' }],
+    ['a folder below a deleted folder', { keep: 'K' }],
+  ] as [string, Tree][])('marks the files of %s as missing', (name, tree) => {
+    const dir = name.includes('below') ? 'a/b' : name.includes('replaced') ? 'a/sub' : 'a';
+    seedFile(db, { libraryId, path: `${dir}/x`, lastSeen: 1 });
+    const module = new LibraryScanModule({ fs: fakeFs(tree) });
+    const { callbacks, status } = runScan(module, db, {
+      libraryId,
+      selection: { directories: [dir] },
+    });
+    expect(callbacks.jobFailed).not.toHaveBeenCalled();
+    expect(status).toMatchObject({ state: 'complete', missingLocations: 1 });
+    expect(locations(db)[0]!.missing).toBe(1);
+  });
+
+  it('scans the other selected folders when one is deleted', () => {
+    const module = new LibraryScanModule({ fs: fakeFs({ b: { y: 'Y' } }) });
+    const { status } = runScan(module, db, { libraryId, selection: { directories: ['a', 'b'] } });
+    expect(status).toMatchObject({ state: 'complete', filesScanned: 1 });
+  });
+
+  it.each([['.'], ['a']])('fails and marks nothing when the root is gone (select %s)', (dir) => {
+    seedFile(db, { libraryId, path: 'a/x', lastSeen: 1 });
+    const module = new LibraryScanModule({ fs: fakeFs({}, '/elsewhere') });
+    const { callbacks } = runScan(module, db, { libraryId, selection: { directories: [dir] } });
+    expect(callbacks.jobFailed).toHaveBeenCalledOnce();
+    expect(locations(db)[0]!.missing).toBe(0);
+  });
+
   it('makes one file for each library when the same bytes are in two libraries', () => {
     const other = createLibrary(db, 'other', '/other');
     const fs = multiRootFs({ [ROOT]: { 'a.jpg': 'same' }, '/other': { 'b.jpg': 'same' } });

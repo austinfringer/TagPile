@@ -29,7 +29,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 4. A scan of a deleted folder fails the job
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/JobModules/selection.ts`, `server/src/JobModules/libraryScan.ts`.
 - `lstatSync` throws on a selected directory that no longer exists. The scan does not mark its files missing.
 

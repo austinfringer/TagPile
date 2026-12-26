@@ -245,9 +245,21 @@ export class SelectionWalker {
       this.counters.ignored++;
       return { done: false };
     }
-    const stat = this.fs.lstatSync(Path.join(this.rootPath, path));
-    this.pendingStat = { path, stat };
+    const stat = this.statIfPresent(path);
+    if (stat) this.pendingStat = { path, stat };
     return { done: false };
+  }
+
+  private statIfPresent(path: string): ScanStats | null {
+    try {
+      return this.fs.lstatSync(Path.join(this.rootPath, path));
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if ((code === 'ENOENT' || code === 'ENOTDIR') && this.fs.existsSync(this.rootPath)) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   private stepPendingStat(): { entry?: SelectionEntry; done: boolean } {
