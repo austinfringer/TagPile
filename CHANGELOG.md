@@ -48,6 +48,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ### Fixed
 
+- The message after a merge on the Similar images job page now names the file that stayed.
 - Quick apply no longer creates new tags when it rejects the apply for more than 50 tags and values.
 - A file that returns to its path is no longer missing after the next scan.
 - A merge undo is refused after one of the merged locations is detached or saved over. Before, it could leave a file with no locations.

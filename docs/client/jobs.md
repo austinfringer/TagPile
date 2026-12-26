@@ -81,7 +81,7 @@ The scan has no job options. Its details list duplicates and migrated paths. The
 ### similar-images
 
 - The form holds auto merge and the two distances (0 to 7). With auto merge on, the review distance cannot be below the merge distance.
-- The details list the pending candidates (50 at a time) with **Merge** and **Not similar**, and load again when the job finishes.
+- The details list the pending candidates (50 at a time) with **Merge** and **Not similar**, and load again when the job finishes. **Merge** sends no cover, so the server chooses the file that stays. The merge message takes the direction from the reply.
 
 **Rapid review** (`RapidReview.svelte`) shows one pair. The smaller file is on the left. Keys: Left or Right merges and keeps that side's cover; Down rejects; Up skips; Z undoes up to 10 decisions; Backslash shows the overlay.
 

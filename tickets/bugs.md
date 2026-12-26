@@ -91,7 +91,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 11. A merge message can name the wrong direction
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/jobs/similarImages/SimilarImagesDetails.svelte`.
 - The page sends no cover, so the server chooses the file that stays. The message "Merged B into A" can be wrong.
 
