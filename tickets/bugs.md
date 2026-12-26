@@ -11,19 +11,19 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 1. A missing location stays missing
 
-- Status: Confirmed (in the code).
+- Status: Fixed.
 - Where: `server/src/db/file_operations.ts` (`updateLocationLastSeen`, `moveLocation`).
 - A scan sets `locations.missing = 1`. No code sets it back to `0`. A file that returns to its path stays missing, so database selections and content serving skip it.
 
 ### 2. Merge undo can leave a file with no locations
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/merge_undo.ts` (`restoreFiles`).
 - Merge, then detach or save over one of the merged locations, then undo. The undo moves the location back by id. The file that the detach or save over made keeps no location, which breaks the data model.
 
 ### 3. Merge undo can fail after a set is deleted
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/merge_undo.ts`.
 - The undo inserts `file_set_members` rows again. When the set is gone, the foreign key probably fails and the reply is `500`.
 
@@ -32,6 +32,24 @@ Found on 2026-12-26 during the documentation rework.
 - Status: Unverified.
 - Where: `server/src/JobModules/selection.ts`, `server/src/JobModules/libraryScan.ts`.
 - `lstatSync` throws on a selected directory that no longer exists. The scan does not mark its files missing.
+
+### 21. Merge undo fails after a tag is deleted
+
+- Status: Fixed.
+- Where: `server/src/db/merge_undo.ts`.
+- The undo inserted the tag instances, values, and exemplars of a deleted tag again, and the reply was `500`.
+
+### 22. Merge undo fails after a third file is merged away
+
+- Status: Fixed.
+- Where: `server/src/db/merge_undo.ts`.
+- The undo inserted a candidate row for a file that no longer exists, and the reply was `500`.
+
+### 23. Merge undo fails after a user is deleted
+
+- Status: Fixed.
+- Where: `server/src/db/merge_undo.ts`.
+- The undo inserted an exemplar again with a deleted user as its author, and the reply was `500`.
 
 ## Medium: a feature does not work
 

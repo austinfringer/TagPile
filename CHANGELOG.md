@@ -46,6 +46,14 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - Migration `0005_inherited_tag_colors` clears the old Quick tag default color (`#2563eb`) so that those tags inherit. Other colors stay.
 - The documentation is reorganized: the user guide is in `README.md` and `docs/search.md`, the API is in `docs/api.md`, and the developer guide is in `AGENTS.md`.
 
+### Fixed
+
+- A file that returns to its path is no longer missing after the next scan.
+- A merge undo is refused after one of the merged locations is detached or saved over. Before, it could leave a file with no locations.
+- A merge undo no longer fails when a set of the merged files was deleted after the merge.
+- A merge undo no longer fails when a tag of the merged files was deleted, or a file that was a candidate for one of them was merged away.
+- A merge undo no longer fails when the user who added an exemplar was deleted after the merge.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

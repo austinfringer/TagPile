@@ -82,7 +82,7 @@ It gives each file one time. With `eachLocation: true`, it gives each present lo
 The job type is `library-scan`. Its source is `disk`, and it takes directories only.
 
 1. **Forward pass.** The job walks the selection and hashes each regular file with SHA-256, 16 MiB for each step, so a large file does not block the server. It opens a file with `O_NOFOLLOW`, so a link that replaced the file after the `lstat` fails. Windows has no such flag.
-2. **Reverse pass.** The job takes the locations of the selected directories that the forward pass did not see (`last_seen` is older than the start). It marks a location as missing when its path does not exist. It leaves ignored paths as they are.
+2. **Reverse pass.** The job takes the locations of the selected directories that the forward pass did not see (`last_seen` is older than the start). It marks a location as missing when its path does not exist. It leaves ignored paths as they are. The forward pass clears the mark when it finds the path again.
 
 For each path, in one transaction:
 

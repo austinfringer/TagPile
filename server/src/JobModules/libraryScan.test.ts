@@ -552,6 +552,27 @@ describe('LibraryScanJob', () => {
     expect(byPath).toEqual({ 'a.jpg': 0, 'gone.jpg': 1 });
   });
 
+  it.each([
+    ['the same', 'aaa'],
+    ['new', 'bbb'],
+  ])('clears the missing mark when a file returns with %s content', (_, content) => {
+    const fs = fakeFs({ 'a.jpg': 'aaa' });
+    const module = new LibraryScanModule({ fs });
+    runScan(module, db, { libraryId });
+
+    delete fs.tree['a.jpg'];
+    db.prepare('UPDATE locations SET last_seen = 1').run();
+    runScan(module, db, { libraryId });
+    expect(locations(db)[0]!.missing).toBe(1);
+
+    fs.tree['a.jpg'] = content;
+    runScan(module, db, { libraryId });
+
+    expect(locations(db).map((l) => [l.path, l.content_hash, l.missing])).toEqual([
+      ['a.jpg', sha256(content), 0],
+    ]);
+  });
+
   it('counts a stale location whose file still exists on disk as on disk rather than missing', () => {
     seedFile(db, { libraryId, path: 'a.jpg', hash: 'x', metadata: null, lastSeen: 0 });
     const fs = fakeFs({});

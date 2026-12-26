@@ -63,7 +63,7 @@ The job loads the stored hashes of the library, then walks each location of the 
 Only the merge of a candidate pair gives an `undoId`.
 
 - `snapshotFiles` records the files before the merge: locations, cover, tags, values, exemplars, folder preview pins, set membership, and candidate rows.
-- `restoreFiles` needs exactly one of these files to exist. It makes the others again, puts all data back, and counts `tags.file_count` again. Changes to the kept file after the merge are lost, so use it directly after the merge.
+- `restoreFiles` needs exactly one of these files to exist, and every recorded location must still be on it. A detach or a save over can move a location away, and then the undo is refused. It makes the others again, puts all data back, and counts `tags.file_count` again. A set that was deleted after the merge stays deleted: the files rejoin a set only when its id and `created_at` match, because a new set can reuse the id. In the same way, a tag that was deleted stays deleted, with its values and exemplars (id and `created_at`). The candidate row of a third file is dropped when that file no longer holds any of the locations it had. An exemplar whose author was deleted comes back with no author. Changes to the kept file after the merge are lost, so use it directly after the merge.
 - The router keeps the last 100 snapshots in memory, for all libraries. A restart drops them.
 
 A new table with a `file_id` column, or a new value kind, must go into `copyFileData`, `snapshotFiles`, and `restoreFiles`.

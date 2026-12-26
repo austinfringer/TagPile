@@ -62,7 +62,9 @@ export function getLocationById(
 }
 
 export function updateLocationLastSeen(db: Db, locationId: number): void {
-  const statement = db.prepare('UPDATE locations SET last_seen = ? WHERE location_id = ?');
+  const statement = db.prepare(
+    'UPDATE locations SET last_seen = ?, missing = 0 WHERE location_id = ?',
+  );
   statement.run(Date.now(), locationId);
 }
 

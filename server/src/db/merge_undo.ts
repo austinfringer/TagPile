@@ -14,9 +14,11 @@ export type FilesSnapshot = {
     values: { row: Row; payload: Row | null }[];
     exemplars: Row[];
     previews: Row[];
-    sets: Row[];
+    sets: { set_id: number; created_at: string }[];
   }[];
   candidates: Row[];
+  tags: { tag_id: number; created_at: string }[];
+  others: { fileId: number; locationIds: number[] }[];
 };
 
 const PAYLOAD_TABLE: Record<string, string> = {
@@ -25,6 +27,14 @@ const PAYLOAD_TABLE: Record<string, string> = {
   anchor: 'file_tag_value_anchor',
   tag: 'file_tag_value_tag',
 };
+
+function locationIdsOf(db: Db, fileId: number): number[] {
+  return (
+    db.prepare('SELECT location_id FROM locations WHERE file_id = ?').all(fileId) as {
+      location_id: number;
+    }[]
+  ).map((r) => r.location_id);
+}
 
 export function snapshotFiles(
   db: Db,
@@ -50,18 +60,19 @@ export function snapshotFiles(
     return {
       fileId,
       coverLocationId: file.cover_location_id,
-      locationIds: (
-        db.prepare('SELECT location_id FROM locations WHERE file_id = ?').all(fileId) as {
-          location_id: number;
-        }[]
-      ).map((r) => r.location_id),
+      locationIds: locationIdsOf(db, fileId),
       relationships: db
         .prepare('SELECT * FROM file_tag_relationships WHERE file_id = ?')
         .all(fileId) as Row[],
       values,
       exemplars: db.prepare('SELECT * FROM tag_exemplars WHERE file_id = ?').all(fileId) as Row[],
       previews: db.prepare('SELECT * FROM folder_previews WHERE file_id = ?').all(fileId) as Row[],
-      sets: db.prepare('SELECT * FROM file_set_members WHERE file_id = ?').all(fileId) as Row[],
+      sets: db
+        .prepare(
+          `SELECT m.set_id, s.created_at FROM file_set_members m
+           JOIN file_sets s ON s.set_id = m.set_id WHERE m.file_id = ?`,
+        )
+        .all(fileId) as { set_id: number; created_at: string }[],
     };
   });
   const candidates = db
@@ -70,7 +81,20 @@ export function snapshotFiles(
        WHERE library_id = ? AND (file_a IN (${sql}) OR file_b IN (${sql}))`,
     )
     .all(libraryId, ...params, ...params) as Row[];
-  return { libraryId, files, candidates };
+  const tagIds = new Set(
+    files.flatMap((f) => [...f.relationships, ...f.exemplars].map((r) => Number(r.tag_id))),
+  );
+  const tagCreatedAt = db.prepare('SELECT tag_id, created_at FROM tags WHERE tag_id = ?');
+  const tags = [...tagIds].map(
+    (tagId) => tagCreatedAt.get(tagId) as { tag_id: number; created_at: string },
+  );
+  const otherIds = new Set(candidates.flatMap((c) => [Number(c.file_a), Number(c.file_b)]));
+  for (const fileId of fileIds) otherIds.delete(fileId);
+  const others = [...otherIds].map((fileId) => ({
+    fileId,
+    locationIds: locationIdsOf(db, fileId),
+  }));
+  return { libraryId, files, candidates, tags, others };
 }
 
 function insertRow(db: Db, table: string, row: Row, override: Row = {}): number {
@@ -95,6 +119,10 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
       .all(libraryId, ...params) as { file_id: number }[];
     if (alive.length !== 1) throw new ValidationError('The merge cannot be undone any more');
     const survivor = alive[0]!.file_id;
+    const onFile = db.prepare('SELECT 1 FROM locations WHERE location_id = ? AND file_id = ?');
+    if (snapshot.files.some((f) => f.locationIds.some((id) => !onFile.get(id, survivor)))) {
+      throw new ValidationError('The merge cannot be undone any more');
+    }
 
     const touched = new Set<number>(
       (
@@ -115,6 +143,17 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
       `DELETE FROM similar_candidates WHERE library_id = ? AND (file_a IN (${sql}) OR file_b IN (${sql}))`,
     ).run(libraryId, ...params, ...params);
 
+    const tagAlive = db.prepare('SELECT 1 FROM tags WHERE tag_id = ? AND created_at = ?');
+    const liveTags = new Set(
+      snapshot.tags.filter((t) => tagAlive.get(t.tag_id, t.created_at)).map((t) => t.tag_id),
+    );
+    const live = (tagId: unknown) => liveTags.has(Number(tagId));
+
+    const userAlive = db.prepare('SELECT 1 FROM users WHERE id = ?');
+    const rejoin = db.prepare(
+      `INSERT INTO file_set_members (set_id, file_id)
+       SELECT set_id, ? FROM file_sets WHERE set_id = ? AND created_at = ?`,
+    );
     for (const file of snapshot.files) {
       if (file.fileId !== survivor) {
         insertRow(db, 'files', { file_id: file.fileId, library_id: libraryId });
@@ -127,17 +166,32 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
          WHERE file_id = ?`,
       ).run(file.coverLocationId, file.fileId, file.fileId);
 
-      for (const r of file.relationships) insertRow(db, 'file_tag_relationships', r);
+      for (const r of file.relationships) {
+        if (live(r.tag_id)) insertRow(db, 'file_tag_relationships', r);
+      }
       for (const { row, payload } of file.values) {
+        if (!live(row.tag_id) || (row.kind === 'tag' && !live(payload?.ref_tag_id))) continue;
         const valueId = insertRow(db, 'file_tag_values', row, { value_id: null });
         const table = PAYLOAD_TABLE[String(row.kind)];
         if (table && payload) insertRow(db, table, payload, { value_id: valueId });
       }
-      for (const e of file.exemplars) insertRow(db, 'tag_exemplars', e);
+      for (const e of file.exemplars) {
+        if (!live(e.tag_id)) continue;
+        const createdBy = userAlive.get(e.created_by) ? e.created_by : null;
+        insertRow(db, 'tag_exemplars', e, { created_by: createdBy });
+      }
       for (const p of file.previews) insertRow(db, 'folder_previews', p);
-      for (const m of file.sets) insertRow(db, 'file_set_members', m);
+      for (const s of file.sets) rejoin.run(file.fileId, s.set_id, s.created_at);
     }
-    for (const c of snapshot.candidates) insertRow(db, 'similar_candidates', c);
+    const goneFiles = new Set(
+      snapshot.others
+        .filter((f) => !f.locationIds.some((id) => onFile.get(id, f.fileId)))
+        .map((f) => f.fileId),
+    );
+    for (const c of snapshot.candidates) {
+      if (goneFiles.has(Number(c.file_a)) || goneFiles.has(Number(c.file_b))) continue;
+      insertRow(db, 'similar_candidates', c);
+    }
 
     const recount = db.prepare(
       `UPDATE tags SET file_count =
