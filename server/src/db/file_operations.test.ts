@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './index.ts';
 import { createTestDb, seedFile, seedLocation, seedOrphanFile } from '../test/helpers.ts';
 import * as libOps from './library_operations.ts';
+import { createSet, removeFromSet } from './set_operations.ts';
 import {
   filesInLibrary,
   findFileByContent,
@@ -359,6 +360,19 @@ describe('file_operations', () => {
       expect(fileCount(b)).toBe(1);
       expect(db.prepare('SELECT 1 FROM files WHERE file_id = ?').get(f)).toBeUndefined();
       expect(tagsOf(f)).toEqual([]);
+    });
+  });
+
+  describe('deleteFile and sets', () => {
+    it('deletes a set that has no file left and keeps the others', () => {
+      const f = seedFile(db, { libraryId, path: 'f.png' });
+      const g = seedFile(db, { libraryId, path: 'g.png' });
+      const emptied = createSet(db, libraryId, [f, g]);
+      const kept = createSet(db, libraryId, [f, g]);
+      removeFromSet(db, libraryId, emptied, [g]);
+      deleteFile(db, f);
+      const sets = db.prepare('SELECT set_id FROM file_sets').all();
+      expect(sets).toEqual([{ set_id: kept }]);
     });
   });
 

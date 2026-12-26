@@ -29,7 +29,7 @@ export function fakeFs(tree: Tree, root = '/library'): ScanFs & { tree: Tree } {
   };
   const must = (p: string) => {
     const node = lookup(p);
-    if (node === undefined) throw new Error(`ENOENT: ${p}`);
+    if (node === undefined) throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
     return node;
   };
   const fileContents = (p: string) => {

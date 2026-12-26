@@ -69,7 +69,7 @@ A job reads its files from `options.selection`: `{ directories, fileIds, ignoreP
 
 ### SelectionWalker (`source: 'disk'`)
 
-It walks the file system, one call for each step. It uses `lstat` and does not follow symbolic links, so a link cannot show files outside the root or make a loop. It counts links and other special entries as skipped. It can give one file two times (from a directory and from `fileIds`). The job decides what to do then.
+It walks the file system, one call for each step. It passes over a path that no longer exists. When the library root does not exist, the walk fails. It uses `lstat` and does not follow symbolic links, so a link cannot show files outside the root or make a loop. It counts links and other special entries as skipped. It can give one file two times (from a directory and from `fileIds`). The job decides what to do then.
 
 ### DbSelectionWalker (`source: 'database'`)
 

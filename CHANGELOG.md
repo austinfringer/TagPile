@@ -49,10 +49,14 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 ### Fixed
 
 - A file that returns to its path is no longer missing after the next scan.
+- The server now logs an unexpected error from the redemption of an invitation.
+- A file no longer keeps a cover that a save over moved to another file.
+- A scan of a deleted folder no longer fails. It marks the files of the folder as missing.
 - A merge undo is refused after one of the merged locations is detached or saved over. Before, it could leave a file with no locations.
 - A merge undo no longer fails when a set of the merged files was deleted after the merge.
 - A merge undo no longer fails when a tag of the merged files was deleted, or a file that was a candidate for one of them was merged away.
 - A merge undo no longer fails when the user who added an exemplar was deleted after the merge.
+- A merge undo no longer leaves a set with no files.
 
 ## [0.2.0] - 2026-12-10
 

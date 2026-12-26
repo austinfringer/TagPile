@@ -65,7 +65,7 @@ The library scan (see [jobs.md](jobs.md)) reads each path:
 
 - New path: it joins the file that has the same content hash in the library, else a new file.
 - Known path, same hash: only `last_seen` changes.
-- Known path, new hash (**save over**): `moveLocation` moves the location to the file with the new hash, or to a new file, and clears the pHash and the pixel size. When the file is different, `copyFileData` copies the data from the old file, and `deleteFileIfEmpty` deletes the old file if it has no location left.
+- Known path, new hash (**save over**): `moveLocation` moves the location to the file with the new hash, or to a new file, and clears the pHash and the pixel size. When the file is different, the old file loses its cover if the cover moved, `copyFileData` copies the data from the old file, and `deleteFileIfEmpty` deletes the old file if it has no location left.
 
 ### Copy file data
 
@@ -100,7 +100,7 @@ Merge undo is in [similar-images.md](similar-images.md).
 A set links files that are variants of one original. Each file keeps its own tags and can be in many sets. A set differs from a group: a group is one file with many locations. Only a user makes a set (no job makes one).
 
 - A set has 2 to 500 files (`MAX_SET_FILES`) when you create it, and a name of at most 200 characters.
-- Removal can leave a set with 1 file. A set with no file left is deleted by `removeFromSet`.
+- Removal can leave a set with 1 file. A set with no file left is deleted (`deleteSetIfEmpty`), by `removeFromSet`, `deleteFile`, and merge undo.
 - `libraryHasSets` is true when a set has 2 or more files. Lists use it to skip grouping.
 
 `groupBySets` collapses an ordered list into entries:

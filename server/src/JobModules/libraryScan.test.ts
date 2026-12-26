@@ -456,6 +456,32 @@ describe('LibraryScanJob', () => {
     expect(tagCount(db, tagId)).toBe(2);
   });
 
+  it.each([
+    ['the saved-over cover moves away', 'a', null],
+    ['another location moves away', 'b', 'a'],
+  ])('sets the cover of the old file correctly when %s', (_, saved, cover) => {
+    const tree = { a: 'same', b: 'same' } as Record<string, string>;
+    const module = new LibraryScanModule({ fs: fakeFs(tree) });
+    runScan(module, db, { libraryId });
+    const before = locations(db);
+    const fileId = before[0]!.file_id;
+    db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(
+      before[0]!.location_id,
+      fileId,
+    );
+
+    tree[saved] = 'changed';
+    runScan(module, db, { libraryId });
+
+    const row = db
+      .prepare<[number], { path: string | null }>(
+        `SELECT l.path FROM files f LEFT JOIN locations l ON l.location_id = f.cover_location_id
+         WHERE f.file_id = ?`,
+      )
+      .get(fileId);
+    expect(row!.path).toBe(cover);
+  });
+
   it('joins the file that already holds the new bytes and unions the tags', () => {
     const fs = fakeFs({ 'a.jpg': 'v1', 'b.jpg': 'v2' });
     const module = new LibraryScanModule({ fs });
@@ -599,6 +625,37 @@ describe('LibraryScanJob', () => {
 
     expect(status).toMatchObject({ missingLocations: 0, idleFiles: 1 });
     expect(locations(db).every((l) => l.missing === 0)).toBe(true);
+  });
+
+  it.each([
+    ['a deleted folder', { keep: 'K' }],
+    ['a folder replaced by a file', { keep: 'K', a: 'now a file' }],
+    ['a folder below a deleted folder', { keep: 'K' }],
+  ] as [string, Tree][])('marks the files of %s as missing', (name, tree) => {
+    const dir = name.includes('below') ? 'a/b' : name.includes('replaced') ? 'a/sub' : 'a';
+    seedFile(db, { libraryId, path: `${dir}/x`, lastSeen: 1 });
+    const module = new LibraryScanModule({ fs: fakeFs(tree) });
+    const { callbacks, status } = runScan(module, db, {
+      libraryId,
+      selection: { directories: [dir] },
+    });
+    expect(callbacks.jobFailed).not.toHaveBeenCalled();
+    expect(status).toMatchObject({ state: 'complete', missingLocations: 1 });
+    expect(locations(db)[0]!.missing).toBe(1);
+  });
+
+  it('scans the other selected folders when one is deleted', () => {
+    const module = new LibraryScanModule({ fs: fakeFs({ b: { y: 'Y' } }) });
+    const { status } = runScan(module, db, { libraryId, selection: { directories: ['a', 'b'] } });
+    expect(status).toMatchObject({ state: 'complete', filesScanned: 1 });
+  });
+
+  it.each([['.'], ['a']])('fails and marks nothing when the root is gone (select %s)', (dir) => {
+    seedFile(db, { libraryId, path: 'a/x', lastSeen: 1 });
+    const module = new LibraryScanModule({ fs: fakeFs({}, '/elsewhere') });
+    const { callbacks } = runScan(module, db, { libraryId, selection: { directories: [dir] } });
+    expect(callbacks.jobFailed).toHaveBeenCalledOnce();
+    expect(locations(db)[0]!.missing).toBe(0);
   });
 
   it('makes one file for each library when the same bytes are in two libraries', () => {

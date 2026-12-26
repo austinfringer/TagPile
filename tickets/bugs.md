@@ -29,7 +29,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 4. A scan of a deleted folder fails the job
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/JobModules/selection.ts`, `server/src/JobModules/libraryScan.ts`.
 - `lstatSync` throws on a selected directory that no longer exists. The scan does not mark its files missing.
 
@@ -50,6 +50,12 @@ Found on 2026-12-26 during the documentation rework.
 - Status: Fixed.
 - Where: `server/src/db/merge_undo.ts`.
 - The undo inserted an exemplar again with a deleted user as its author, and the reply was `500`.
+
+### 30. Merge undo can leave an empty set
+
+- Status: Fixed.
+- Where: `server/src/db/merge_undo.ts` (`restoreFiles`).
+- The undo removes the kept file from all its sets, then puts back only the sets from before the merge. A set that held only the kept file stayed with no file.
 
 ## Medium: a feature does not work
 
@@ -117,19 +123,19 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 15. Invitation redemption does not log unexpected errors
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/routes/invitationRedemption.ts`.
 - The route turns an unexpected error into `500` and writes no log.
 
 ### 16. Save over keeps a cover that moved away
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/file_operations.ts` (`moveLocation`).
 - The old file keeps `cover_location_id` for a location of another file. Display ignores it, but `GET /api/files/:id` returns it.
 
 ### 17. A deleted file can leave an empty set
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/file_operations.ts` (`deleteFile`).
 - Only `removeFromSet` deletes an empty set.
 
