@@ -55,7 +55,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 5. The Libraries page rejects Windows root paths
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/pages/LibrariesPage.svelte`.
 - The form needs a path that starts with `/`, so `D:\Media` cannot be submitted.
 

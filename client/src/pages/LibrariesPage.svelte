@@ -98,7 +98,9 @@
     (libraries ?? []).filter((l) => l.permissions.canManageLibrary).length,
   );
 
-  const draftValid = $derived(draftName.trim().length > 0 && draftRootPath.startsWith('/'));
+  const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+
+  const draftValid = $derived(draftName.trim().length > 0 && ABSOLUTE_PATH.test(draftRootPath));
 
   async function createDraft() {
     if (!draftValid || creating) return;
