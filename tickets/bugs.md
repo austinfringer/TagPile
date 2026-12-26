@@ -61,7 +61,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 5. The Libraries page rejects Windows root paths
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/pages/LibrariesPage.svelte`.
 - The form needs a path that starts with `/`, so `D:\Media` cannot be submitted.
 
@@ -73,7 +73,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 7. The client shows only one library
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/pages/FileDetailPage.svelte`, `BrowsePage.svelte`, `TagPage.svelte`.
 - The file page gets no library id and uses the active or first library, so a file of another library gets `404`. The Browse and Tag pages show only the first library.
 
@@ -85,13 +85,13 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 9. The Anchor value kind can never be saved
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/tag/AddValueModal.svelte`.
 - The dialog offers **Anchor**, but cannot save it.
 
 ### 10. The tag page can discard unsaved edits
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/pages/TagDetailPage.svelte`.
 - The page reloads on each relationship change, also one from another window. The reload replaces unsaved alias and value edits.
 
@@ -112,6 +112,12 @@ Found on 2026-12-26 during the documentation rework.
 - Status: Unverified.
 - Where: `client/src/lib/browse/FileBrowser.svelte`, `BrowseFilesModal.svelte`.
 - Without a `stateKey`, `FileBrowser` still writes `tagpile.browse` and `tagpile.viewMode`. The folder mode of the picker also reads and writes `?path=` in the URL of the host page.
+
+### 50. The Edit tag dialog discards unsaved edits
+
+- Status: Fixed.
+- Where: `client/src/lib/tag/EditTagModal.svelte`.
+- A save of one alias or a new alias loads the tag again. The load replaced the unsaved text in the other alias and value rows.
 
 ## Low
 

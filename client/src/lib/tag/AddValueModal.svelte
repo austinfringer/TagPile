@@ -4,7 +4,7 @@
   import { notifyRelationshipChanged, resolveLibraryId } from '../contextmenu/contextmenu.svelte';
   import TagAutocompleteInput, { type SelectedTag } from './TagAutocompleteInput.svelte';
 
-  type ValueKind = 'text' | 'number' | 'tag' | 'anchor';
+  type ValueKind = 'text' | 'number' | 'tag';
 
   const NUMBER_RE = /^-?(?:\d+\.?\d*|\.\d+)$/;
 
@@ -65,8 +65,7 @@
     if (saving) return false;
     if (kind === 'text') return textValue.trim().length > 0;
     if (kind === 'number') return parsedNumber !== null;
-    if (kind === 'tag') return selectedTag !== null;
-    return false;
+    return selectedTag !== null;
   });
 
   async function add() {
@@ -80,10 +79,8 @@
         payload = { kind: 'text', text: textValue.trim() };
       } else if (kind === 'number') {
         payload = { kind: 'number', number: parsedNumber! };
-      } else if (kind === 'tag') {
-        payload = { kind: 'tag', refTagId: selectedTag!.tagId };
       } else {
-        return;
+        payload = { kind: 'tag', refTagId: selectedTag!.tagId };
       }
       const created = await addFileValue(libId, fileId, tagId, payload);
       notifyRelationshipChanged();
@@ -131,7 +128,6 @@
         <option value="text">Text</option>
         <option value="number">Number</option>
         <option value="tag">Tag</option>
-        <option value="anchor">Anchor</option>
       </select>
     </label>
 
@@ -164,7 +160,7 @@
           <span class="validation-error">Enter a valid number.</span>
         {/if}
       </label>
-    {:else if kind === 'tag'}
+    {:else}
       <div class="field">
         <span class="label">Tag</span>
         <TagAutocompleteInput
@@ -176,8 +172,6 @@
           ariaLabel="Tag value"
         />
       </div>
-    {:else}
-      <p class="deferred">Anchor values are deferred.</p>
     {/if}
 
     {#if error}
@@ -265,12 +259,6 @@
     margin: 0;
     font-size: 12px;
     color: $color-error;
-  }
-
-  .deferred {
-    margin: 0;
-    font-size: 12px;
-    color: $color-text-dim;
   }
 
   .modal-actions {

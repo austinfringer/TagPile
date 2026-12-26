@@ -17,6 +17,7 @@ import {
   type FileSetInfo,
 } from '../api';
 import { loadSelectionAutomations, selectionAutomations } from '../automations.svelte';
+import { pickLibrary } from '../libraryChoice.svelte';
 import { currentPath, openInNewTab } from '../router.svelte';
 import { clearSelection, clientSelection, selectionIds } from '../selection.svelte';
 import { notifySetsChanged } from '../setsStamp.svelte';
@@ -59,8 +60,7 @@ onSync('relationships', () => relStamp++);
 export async function resolveLibraryId(explicit?: number | null): Promise<number> {
   if (explicit !== undefined && explicit !== null) return explicit;
   if (activeLibrary !== null) return activeLibrary;
-  const libs = await fetchLibraries();
-  const first = libs[0];
+  const first = pickLibrary(await fetchLibraries());
   if (!first) throw new Error('No library selected');
   activeLibrary = first.library_id;
   void loadSelectionAutomations(first.library_id);

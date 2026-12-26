@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LibraryPicker from '../lib/LibraryPicker.svelte';
+  import { pickLibrary } from '../lib/libraryChoice.svelte';
   import { fetchLibraries, type LibrarySummary } from '../lib/api';
   import FileBrowser from '../lib/browse/FileBrowser.svelte';
   import { setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
@@ -8,7 +10,7 @@
 
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
-  const library = $derived(libraries?.[0] ?? null);
+  const library = $derived(pickLibrary(libraries));
 
   $effect(() => {
     fetchLibraries()
@@ -27,6 +29,9 @@
 
 <div class="browse-page">
   <h1 class="visually-hidden">Browse</h1>
+  <div class="library-bar">
+    <LibraryPicker {libraries} />
+  </div>
   {#if librariesError}
     <p class="error">{librariesError}</p>
   {:else if libraries === null}
@@ -54,6 +59,11 @@
       padding: 16px;
       font-size: 13px;
     }
+  }
+
+  .library-bar:not(:empty) {
+    padding: 8px 16px;
+    background: $color-sidebar-bg;
   }
 
   .placeholder {

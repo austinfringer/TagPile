@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Alias, Exemplar, TagDetail, TagInstance, TagSummary } from '../lib/api';
-import { setActiveLibraryId } from '../lib/contextmenu/contextmenu.svelte';
+import {
+  notifyRelationshipChanged,
+  setActiveLibraryId,
+} from '../lib/contextmenu/contextmenu.svelte';
 import { navigate } from '../lib/router.svelte';
 import type { Editor } from '@tiptap/core';
 import TagDetailPage from './TagDetailPage.svelte';
@@ -432,5 +435,28 @@ describe('TagDetailPage', () => {
       });
     });
     await fireEvent.click(screen.getByRole('tab', { name: 'Wiki' }));
+  });
+
+  it('keeps unsaved alias and value edits when a relationship change reloads the page', async () => {
+    const calls = createStubState();
+    render(TagDetailPage, { id: '6', libraryId: 3, debounceMs: 1 });
+
+    await fireEvent.click(await screen.findByRole('tab', { name: /Aliases/ }));
+    await waitFor(() => expect(screen.getAllByLabelText('Alias text')).toHaveLength(2));
+    await fireEvent.input(screen.getAllByLabelText('Alias text')[1]!, {
+      target: { value: 'terrain' },
+    });
+    await fireEvent.click(screen.getByRole('tab', { name: /Relationships/ }));
+    await fireEvent.input(screen.getByLabelText('Text value'), { target: { value: 'Vistas' } });
+
+    const loads = () => calls.filter((c) => c.url === '/api/libraries/3/tags/6').length;
+    const before = loads();
+    notifyRelationshipChanged();
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.getByLabelText('Text value')).toHaveValue('Vistas');
+    await fireEvent.click(screen.getByRole('tab', { name: /Aliases/ }));
+    expect(screen.getAllByLabelText('Alias text')[1]).toHaveValue('terrain');
   });
 });

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FileValue, QueriedFile, TagSummary } from '../api';
 import { setActiveLibraryId } from '../contextmenu/contextmenu.svelte';
@@ -226,7 +226,7 @@ describe('AddValueModal', () => {
     });
   });
 
-  it('shows anchor values as deferred', async () => {
+  it('offers only the value kinds that it can save', () => {
     stubApi();
     render(AddValueModal, {
       tagId: 6,
@@ -236,9 +236,8 @@ describe('AddValueModal', () => {
       onClose: () => {},
     });
 
-    await fireEvent.change(screen.getByLabelText('Value type'), { target: { value: 'anchor' } });
-    expect(screen.getByText('Anchor values are deferred.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add value' })).toBeDisabled();
+    const options = within(screen.getByLabelText('Value type')).getAllByRole('option');
+    expect(options.map((o) => o.getAttribute('value'))).toEqual(['text', 'number', 'tag']);
   });
 });
 

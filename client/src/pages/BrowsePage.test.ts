@@ -10,6 +10,7 @@ import {
   selectionIds,
 } from '../lib/selection.svelte';
 import { clearTagStore } from '../lib/tagStore.svelte';
+import { chooseLibrary } from '../lib/libraryChoice.svelte';
 import BrowsePage from './BrowsePage.svelte';
 
 const PHOTOS: LibrarySummary = {
@@ -449,5 +450,28 @@ describe('BrowsePage', () => {
       selection: { directories: ['trips'] },
       limit: 5000,
     });
+  });
+
+  it('lets the user choose among several libraries, and keeps the choice', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url === '/api/libraries') {
+        const libraries = [PHOTOS, { ...PHOTOS, library_id: 4, name: 'Videos' }];
+        return new Response(JSON.stringify({ libraries }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: 'not stubbed' }), { status: 404 });
+    });
+    render(BrowsePage, { debounceMs: 1 });
+    await fireEvent.change(await screen.findByLabelText('Library'), { target: { value: '4' } });
+
+    await waitFor(() =>
+      expect(urls.some((u) => u.startsWith('/api/libraries/4/files'))).toBe(true),
+    );
+    cleanup();
+    render(BrowsePage, { debounceMs: 1 });
+    expect(await screen.findByLabelText('Library')).toHaveValue('4');
+    chooseLibrary(null);
   });
 });

@@ -56,9 +56,9 @@ The common list holds the most used tags that are not categories. With counts it
 
 ### Tag page
 
-The tag page reloads on `relationshipStamp()` without a loading state. A reload replaces the unsaved text in the alias and value rows. The open tab stays the same when the user moves to another tag.
+The tag page reloads on `relationshipStamp()` without a loading state. A reload keeps the unsaved text in the alias and value rows (`lib/tag/drafts.ts`); rows with no edit take the new server text. The open tab stays the same when the user moves to another tag.
 
-`EditTagModal` edits the same data (color, category, aliases, relationships, values) as the tag page, with its own copy of the logic. Change both together.
+`EditTagModal` edits the same data (color, category, aliases, relationships, values) as the tag page, with its own copy of the logic. Change both together. It also keeps unsaved text when it loads the tag again.
 
 An alias keeps one primary. To clear the primary flag, the client promotes another alias.
 

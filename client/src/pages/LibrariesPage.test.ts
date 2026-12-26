@@ -280,4 +280,20 @@ describe('LibrariesPage', () => {
       expect(post?.init?.body).toBe(body);
     });
   });
+
+  it.each(['D:\\Media', 'D:/Media', '\\\\nas\\media'])(
+    'creates a library with the Windows root path %s',
+    async (rootPath) => {
+      const calls = stubFetch([]);
+      render(LibrariesPage);
+      await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Media' } });
+      await fireEvent.input(screen.getByLabelText('Root path'), { target: { value: rootPath } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Create library' }));
+
+      await waitFor(() => {
+        const post = calls.find((c) => c.init?.method === 'POST');
+        expect(JSON.parse(String(post?.init?.body))).toEqual({ name: 'Media', rootPath });
+      });
+    },
+  );
 });

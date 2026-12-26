@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    ApiError,
     deleteFileSet,
     detachLocation,
     fetchFile,
@@ -18,7 +19,9 @@
     notifyRelationshipChanged,
     relationshipStamp,
     resolveLibraryId,
+    setActiveLibraryId,
   } from '../lib/contextmenu/contextmenu.svelte';
+  import { chooseLibrary } from '../lib/libraryChoice.svelte';
   import { parentPath } from '../lib/folders/path';
   import { clusterLocations, type LocationCluster } from '../lib/files/clusters';
   import { extensionLabel, formatBytes } from '../lib/format';
@@ -43,6 +46,26 @@
 
   let lastSeenStamp = -1;
 
+  const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+  async function loadFile(explicit: number | null, fId: number) {
+    const preferred = await resolveLibraryId(explicit);
+    try {
+      return { libraryId: preferred, result: await fetchFile(preferred, fId) };
+    } catch (notFound) {
+      if (explicit !== null || !isNotFound(notFound)) throw notFound;
+      for (const { library_id: other } of await fetchLibraries()) {
+        if (other === preferred) continue;
+        try {
+          return { libraryId: other, result: await fetchFile(other, fId) };
+        } catch (e) {
+          if (!isNotFound(e)) throw e;
+        }
+      }
+      throw notFound;
+    }
+  }
+
   $effect(() => {
     const explicit = libraryId;
     const fId = fileId;
@@ -57,9 +80,9 @@
     let cancelled = false;
     (async () => {
       try {
-        const resolved = await resolveLibraryId(explicit);
-        const result = await fetchFile(resolved, fId);
+        const { libraryId: resolved, result } = await loadFile(explicit, fId);
         if (!cancelled) {
+          setActiveLibraryId(resolved);
           detail = result;
           loadedLibraryId = resolved;
           loadError = null;
@@ -288,7 +311,10 @@
               fileId={file.fileId}
               {tagInfo}
               libraryId={loadedLibraryId}
-              onTagClick={(tag) => navigate(`/tags/${tag.tagId}`)}
+              onTagClick={(tag) => {
+                if (loadedLibraryId !== null) chooseLibrary(loadedLibraryId);
+                navigate(`/tags/${tag.tagId}`);
+              }}
             />
             <p class="hint">Right-click a tag to add a value or remove it from the file.</p>
           {/if}
