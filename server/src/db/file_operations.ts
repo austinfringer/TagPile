@@ -221,13 +221,30 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
   })();
 }
 
+export function deleteSetIfEmpty(db: Db, setId: number): void {
+  db.prepare(
+    `DELETE FROM file_sets WHERE set_id = ?
+       AND NOT EXISTS (SELECT 1 FROM file_set_members WHERE set_id = ?)`,
+  ).run(setId, setId);
+}
+
+export function setIdsOfFile(db: Db, fileId: number): number[] {
+  return (
+    db.prepare('SELECT set_id FROM file_set_members WHERE file_id = ?').all(fileId) as {
+      set_id: number;
+    }[]
+  ).map((row) => row.set_id);
+}
+
 export function deleteFile(db: Db, fileId: number): void {
   db.transaction(() => {
     db.prepare(
       `UPDATE tags SET file_count = file_count - 1
        WHERE tag_id IN (SELECT tag_id FROM file_tag_relationships WHERE file_id = ?)`,
     ).run(fileId);
+    const setIds = setIdsOfFile(db, fileId);
     db.prepare('DELETE FROM files WHERE file_id = ?').run(fileId);
+    for (const setId of setIds) deleteSetIfEmpty(db, setId);
   })();
 }
 

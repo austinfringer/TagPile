@@ -129,7 +129,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 17. A deleted file can leave an empty set
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/file_operations.ts` (`deleteFile`).
 - Only `removeFromSet` deletes an empty set.
 

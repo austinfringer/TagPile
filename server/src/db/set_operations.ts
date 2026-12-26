@@ -1,6 +1,11 @@
 import type { Db } from './index.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
-import { filesInLibrary, getFileSummaries, type FileSummary } from './file_operations.ts';
+import {
+  deleteSetIfEmpty,
+  filesInLibrary,
+  getFileSummaries,
+  type FileSummary,
+} from './file_operations.ts';
 import { inClause } from './library_operations.ts';
 
 export const MAX_SET_NAME = 200;
@@ -93,10 +98,7 @@ export function removeFromSet(
     requireSet(db, libraryId, setId);
     const remove = db.prepare('DELETE FROM file_set_members WHERE set_id = ? AND file_id = ?');
     for (const id of fileIds) remove.run(setId, id);
-    db.prepare(
-      `DELETE FROM file_sets WHERE set_id = ?
-         AND NOT EXISTS (SELECT 1 FROM file_set_members WHERE set_id = ?)`,
-    ).run(setId, setId);
+    deleteSetIfEmpty(db, setId);
   })();
 }
 

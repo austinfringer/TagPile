@@ -100,7 +100,7 @@ Merge undo is in [similar-images.md](similar-images.md).
 A set links files that are variants of one original. Each file keeps its own tags and can be in many sets. A set differs from a group: a group is one file with many locations. Only a user makes a set (no job makes one).
 
 - A set has 2 to 500 files (`MAX_SET_FILES`) when you create it, and a name of at most 200 characters.
-- Removal can leave a set with 1 file. A set with no file left is deleted by `removeFromSet`.
+- Removal can leave a set with 1 file. A set with no file left is deleted (`deleteSetIfEmpty`), by `removeFromSet` and by `deleteFile`.
 - `libraryHasSets` is true when a set has 2 or more files. Lists use it to skip grouping.
 
 `groupBySets` collapses an ordered list into entries:
