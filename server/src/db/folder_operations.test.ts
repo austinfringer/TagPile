@@ -352,6 +352,19 @@ describe('folder_operations', () => {
     });
   });
 
+  describe('default previews', () => {
+    it('lists a file with several locations in one folder one time', () => {
+      const a = add('d/a.png');
+      add('d/b.png', { fileId: a });
+      const others = ['c', 'e', 'f', 'g'].map((n) => add(`d/${n}.png`));
+      const expected = [a, ...others.slice(0, 3)];
+      expect(dirsOf(list('').entries)[0]!.previewFileIds).toEqual(expected);
+      expect(folderInfo(db, libraryId, 'd', { previewExtensions }, '/').previewFileIds).toEqual(
+        expected,
+      );
+    });
+  });
+
   describe('totals with sets', () => {
     const totals = () =>
       [0, 1, 2].map((offset) => list('', { sets: true, limit: 1, offset }).total);
@@ -404,7 +417,7 @@ describe('folder_operations', () => {
         missingCount: 1,
         totalSize: 23,
         pinnedFileIds: [],
-        previewFileIds: [x, x],
+        previewFileIds: [x],
       });
       expect(info.earliestCreated).toBeTypeOf('number');
       expect(info.latestModified).toBeGreaterThan(info.earliestCreated!);

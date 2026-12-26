@@ -60,7 +60,7 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 
 - A query filters the locations below the folder by their file. A subfolder with no matching location does not show.
 - Names sort by ASCII case-insensitive order, then by the exact name. With `sort:`, a subfolder sorts by the sum of the file sizes, the latest `modified_at`, or the earliest `created_at` of the matching locations below it. A file sorts as in `search`: by the values of the whole file, not of this location.
-- A subfolder shows the pinned files of `folder_previews`, or up to 4 present direct files with a previewable extension that match the query, by path. A query does not filter pins. A pin goes when its file has no location left in the library.
+- A subfolder shows the pinned files of `folder_previews`, or up to 4 different present direct files with a previewable extension that match the query, by path. A query does not filter pins. A pin goes when its file has no location left in the library.
 
 `scanDirectory` finds the subfolders in one of two ways:
 

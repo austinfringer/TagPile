@@ -56,6 +56,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The search box puts quotes around a suggested tag that has the name of file information, such as `size` or `type`.
 - A request body that is too large or is not valid JSON now gets `413` or `400`, not `500`.
 - The total of a folder that shows sets no longer changes from one page to the next.
+- A folder preview no longer shows the same file two times when the folder holds two copies of it.
 
 ## [0.2.0] - 2026-12-10
 

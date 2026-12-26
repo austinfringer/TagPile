@@ -141,9 +141,10 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 19. Folder sort and previews differ for a file with several locations
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/folder_operations.ts`.
 - Files sort by whole-file values, but directories sort by sums for each location. The default folder previews can repeat a file id.
+- Only the repeated preview was a defect. The sort difference is the documented rule (`docs/server/search.md`, Folder listing): a folder sorts by what is below it, and a file sorts as in search.
 
 ## Tests
 
