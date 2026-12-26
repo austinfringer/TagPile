@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LibraryPicker from '../lib/LibraryPicker.svelte';
+  import { pickLibrary } from '../lib/libraryChoice.svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import {
     batchUpdateFiles,
@@ -64,7 +66,7 @@
 
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
-  const library = $derived(libraries?.[0] ?? null);
+  const library = $derived(pickLibrary(libraries));
 
   $effect(() => {
     fetchLibraries()
@@ -424,6 +426,7 @@
 
     <section class="center">
       <div class="omnisearch">
+        <LibraryPicker {libraries} />
         <FileSearchInput libraryId={library.library_id} bind:value={searchDraft} {debounceMs} />
         <GridControls
           bind:mode={folders.mode}

@@ -6,6 +6,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ### Added
 
+- A **Library** list on the Browse, Tag, and Manage tags pages, when you have more than one library. The browser keeps the choice.
 - One tag browser for the Browse, Tag, and Manage tags pages. A category path box above the search narrows the list to a category and its descendants; type `/` to step into a child category, or `/` alone for the full tree. The search looks in the category. Tags with children fold open and closed, and categories show as headings.
 - With no category and no search, the browser ranks the most used tags: in the selection, folder, or search results on the Browse and Tag pages, and in the library on the Manage tags page.
 - Each tag shows its total file count and, in parentheses, its count in the current selection or view (`POST /tag-counts`).
@@ -57,6 +58,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The Add Value dialog no longer offers **Anchor**, which it could not save.
 - The tag page keeps unsaved alias and value edits when it reloads.
 - The Edit tag dialog keeps unsaved alias and value edits when you save another change.
+- The file page shows a file of any of your libraries. Before, a file outside the first library gave "File not found".
 
 ## [0.2.0] - 2026-12-10
 

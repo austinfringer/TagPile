@@ -67,7 +67,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 7. The client shows only one library
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/pages/FileDetailPage.svelte`, `BrowsePage.svelte`, `TagPage.svelte`.
 - The file page gets no library id and uses the active or first library, so a file of another library gets `404`. The Browse and Tag pages show only the first library.
 

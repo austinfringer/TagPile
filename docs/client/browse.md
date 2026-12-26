@@ -6,7 +6,7 @@ How the client shows files: the grid and folder views, sets, the full-screen vie
 
 | Path                                 | Holds                                                                  |
 | ------------------------------------ | ---------------------------------------------------------------------- |
-| `pages/BrowsePage.svelte`            | Loads the first library of the user and shows `FileBrowser`.           |
+| `pages/BrowsePage.svelte`            | Shows `FileBrowser` for the chosen library.                            |
 | `lib/browse/FileBrowser.svelte`      | Tag palette, search box, grid and folder views, selection, and viewer. |
 | `lib/browse/BrowseFilesModal.svelte` | `FileBrowser` in a dialog, as a file picker.                           |
 | `lib/browse/SetView.svelte`          | The files of one open set.                                             |
@@ -30,7 +30,7 @@ How the client shows files: the grid and folder views, sets, the full-screen vie
 
 The Browse page and the [Tag page](tagging.md) both use these parts and both ask the server for sets (`sets: true`).
 
-Both pages show the first library that the server returns. The client has no library picker.
+Both pages show the [chosen library](architecture.md#library-choice).
 
 ### Search paging
 
@@ -120,7 +120,8 @@ In the folder view, the sort also orders the folders, so `sortOptions` labels th
 - The user can remove the file from a set or delete the set.
 - A change of `relationshipStamp()` loads the file again, without the loading state.
 - A location path opens its folder on the Browse page.
-- The page reads the file from the active library, else from the first library.
+- The page reads the file from the active library. On `404` it tries the other libraries of the user, and makes the one that has the file active.
+- A click on a tag makes the library of the file the [chosen library](architecture.md#library-choice).
 
 ## Tests
 

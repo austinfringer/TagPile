@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FileDetail } from '../lib/api';
 import {
+  activeLibraryId,
   notifyRelationshipChanged,
   setActiveLibraryId,
 } from '../lib/contextmenu/contextmenu.svelte';
@@ -339,5 +340,29 @@ describe('FileDetailPage', () => {
     stubFetch(() => detail());
     render(FileDetailPage, { id: 'abc' });
     await waitFor(() => expect(screen.getByText('Invalid file ID')).toBeInTheDocument());
+  });
+
+  it('finds a file of a library that is not the active one', async () => {
+    setActiveLibraryId(3);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = (value: unknown, status = 200) =>
+        new Response(JSON.stringify(value), { status });
+      if (url === '/api/libraries') {
+        const permissions = { canTagFiles: true };
+        return json({
+          libraries: [
+            { library_id: 3, name: 'One', permissions },
+            { library_id: 4, name: 'Two', permissions },
+          ],
+        });
+      }
+      if (url === '/api/libraries/4/files/10') return json(detail());
+      return json({ error: 'File not found' }, 404);
+    });
+    render(FileDetailPage, { id: '10' });
+
+    expect(await screen.findByRole('heading', { name: 'sunset.jpg' })).toBeInTheDocument();
+    expect(activeLibraryId()).toBe(4);
   });
 });

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LibraryPicker from '../lib/LibraryPicker.svelte';
+  import { pickLibrary } from '../lib/libraryChoice.svelte';
   import Icon from '../lib/Icon.svelte';
   import {
     createTag,
@@ -35,7 +37,7 @@
 
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
-  const library = $derived(libraries?.[0] ?? null);
+  const library = $derived(pickLibrary(libraries));
   const canEdit = $derived(library?.permissions.canCreateTag ?? false);
 
   $effect(() => {
@@ -51,11 +53,14 @@
   let graph = $state<TagGraph | null>(null);
   let graphError = $state<string | null>(null);
   let graphRequest = 0;
+  let graphLibraryId: number | null = null;
 
   $effect(() => {
     const lib = library;
     void relationshipStamp();
     if (!lib) return;
+    if (graphLibraryId !== lib.library_id) graph = null;
+    graphLibraryId = lib.library_id;
     const request = ++graphRequest;
     fetchTagGraph(lib.library_id)
       .then((result) => {
@@ -104,6 +109,12 @@
     });
   });
   let browser = $state<TagBrowser>();
+
+  function resetView() {
+    focusId = null;
+    category = [];
+    graphOpen = false;
+  }
 
   const selected = $derived(
     routeTagId !== null && (graph === null || index.nodes.has(routeTagId)) ? routeTagId : null,
@@ -234,7 +245,10 @@
   {:else if library === null}
     <p class="placeholder">Create a library first to manage its tags.</p>
   {:else if graph === null}
-    <p class="placeholder" class:error={graphError !== null}>{graphError ?? 'Loading tags…'}</p>
+    <div class="placeholder">
+      <LibraryPicker {libraries} onChange={resetView} />
+      <p class:error={graphError !== null}>{graphError ?? 'Loading tags…'}</p>
+    </div>
   {:else}
     <aside class="tree-panel" aria-label="Tags">
       <TagBrowser
@@ -251,6 +265,7 @@
         onMakeRoot={makeRoot}
       >
         {#snippet toolbar()}
+          <LibraryPicker {libraries} onChange={resetView} />
           <div class="tree-head">
             <span>
               {matches ? `${matches.size} of ${index.nodes.size}` : index.nodes.size}
@@ -438,7 +453,7 @@
     font-size: 13px;
     color: $color-text-dim;
 
-    &.error {
+    .error {
       color: $color-error;
     }
   }

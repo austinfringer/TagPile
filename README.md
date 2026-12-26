@@ -54,7 +54,7 @@ Then:
 
 ## Pages
 
-The bar on the left opens each section: **Browse**, **Tag**, **Manage tags**, **Libraries**, **Jobs**, **Settings**, and **Log out**. A click on a section goes back to the last place that you opened in it.
+The bar on the left opens each section: **Browse**, **Tag**, **Manage tags**, **Libraries**, **Jobs**, **Settings**, and **Log out**. A click on a section goes back to the last place that you opened in it. When you have more than one library, **Browse**, **Tag**, and **Manage tags** have a **Library** list.
 
 - **Browse** shows the files of a library as a grid or as folders. Type a [search](docs/search.md) in the search box. The box suggests tag names and other words as you type. Click a tag in the tag list to add it to the search. Shift-click a tag to exclude it. Set the sort order, the tile size, and the page size. Select files with a click, Ctrl-click, Shift-click, or Ctrl+A. Esc clears the selection. Windows of the same browser share the selection of a library. The count button at the right of the page controls shows the selected files and folders. Double-click a file to open the viewer, or a set to open the set.
 - **Tag** applies tags. Select files or folders, then click a tag to apply it. For a folder, TagPile asks before it applies the tag to all files in the folder. Press the backtick key (`` ` ``) to open the quick apply bar. Type terms such as `cat`, `rating:5`, `note:"two words"`, or `cat:#orange`. The bar can create the tags that do not exist yet.

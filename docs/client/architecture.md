@@ -57,11 +57,16 @@ All calls go through `lib/api.ts`. Each wrapper takes an injectable `fetch` as i
 | URL            | `?path=`                  | The folder of the folder view.                        |
 | `localStorage` | `tagpile.page.<key>`      | Query, view, and page of a page (`lib/pageState.ts`). |
 | `localStorage` | `tagpile.viewMode`        | The last view mode (grid or folders).                 |
+| `localStorage` | `tagpile.library`         | The [chosen library](#library-choice).                |
 | `localStorage` | `tagpile.browse`          | Tile size and page size of the Browse view.           |
 | Memory         | `lib/sessionState.ts`     | View state of a page until a reload.                  |
 | Memory         | `lib/selection.svelte.ts` | The [selection](selection.md).                        |
 
 The page keys in use are `browse` and `tag`. Storage can be absent or hold bad data, so every read and write catches errors and uses defaults.
+
+## Library choice
+
+The Browse, Tag, and Manage tags pages show one library. `lib/libraryChoice.svelte.ts` holds the choice of the user, and `pickLibrary` gives that library, else the first that the server returns. `lib/LibraryPicker.svelte` changes the choice; it shows only when the user has more than one library. A dialog or page with no library id uses the active library, else the chosen one (`resolveLibraryId`).
 
 ## Shared modules
 
