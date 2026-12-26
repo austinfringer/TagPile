@@ -56,6 +56,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - The Libraries page accepts a Windows root path, such as `D:\Media`.
 - The Add Value dialog no longer offers **Anchor**, which it could not save.
 - The tag page keeps unsaved alias and value edits when it reloads.
+- The Edit tag dialog keeps unsaved alias and value edits when you save another change.
 
 ## [0.2.0] - 2026-12-10
 

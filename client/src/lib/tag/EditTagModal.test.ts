@@ -431,4 +431,27 @@ describe('EditTagModal', () => {
       });
     });
   });
+
+  it('keeps unsaved edits when another change reloads the tag', async () => {
+    createStubState();
+    render(EditTagModal, {
+      tagId: 6,
+      tagName: 'Landscape',
+      libraryId: 3,
+      debounceMs: 1,
+      onClose: () => {},
+    });
+
+    await waitFor(() => expect(screen.getAllByLabelText('Alias text')).toHaveLength(2));
+    await fireEvent.input(screen.getAllByLabelText('Alias text')[1]!, {
+      target: { value: 'terrain' },
+    });
+    await fireEvent.input(screen.getByLabelText('Text value'), { target: { value: 'Vistas' } });
+    await fireEvent.input(screen.getByLabelText('New alias'), { target: { value: 'scenery' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add Alias' }));
+
+    await waitFor(() => expect(screen.getAllByLabelText('Alias text')).toHaveLength(3));
+    expect(screen.getAllByLabelText('Alias text')[1]).toHaveValue('terrain');
+    expect(screen.getByLabelText('Text value')).toHaveValue('Vistas');
+  });
 });

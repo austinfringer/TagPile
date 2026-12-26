@@ -24,6 +24,7 @@
     type TagValue,
   } from '../api';
   import { notifyRelationshipChanged, resolveLibraryId } from '../contextmenu/contextmenu.svelte';
+  import { keepAliasDrafts, keepValueDrafts } from './drafts';
   import { tagStore, upsertTag, upsertTagDetail } from '../tagStore.svelte';
   import TagColorField from './TagColorField.svelte';
   import TagAutocompleteInput, { type SelectedTag } from './TagAutocompleteInput.svelte';
@@ -240,8 +241,11 @@
     ownColor = detail.tag.color;
     effectiveColor = detail.tag.color ?? detail.effectiveColor ?? null;
     isCategory = detail.tag.is_category === 1;
-    aliasRows = detail.aliases.map(toAliasRow);
-    relationships = detail.instances.map(toRelationship);
+    aliasRows = keepAliasDrafts(aliasRows, detail.aliases.map(toAliasRow));
+    const valueRows = relationships.flatMap((rel) => rel.rows);
+    relationships = detail.instances
+      .map(toRelationship)
+      .map((rel) => ({ ...rel, rows: keepValueDrafts(valueRows, rel.rows) }));
   }
 
   async function reloadTag(libId: number) {
@@ -350,6 +354,7 @@
       const detail = await updateAlias(libId, tagId, row.aliasId, {
         text: row.textDraft.trim(),
       });
+      row.textDraft = row.originalText;
       applyDetail(detail);
       notifyRelationshipChanged();
     } catch (e) {

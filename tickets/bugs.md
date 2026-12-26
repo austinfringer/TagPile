@@ -107,6 +107,12 @@ Found on 2026-12-26 during the documentation rework.
 - Where: `client/src/lib/browse/FileBrowser.svelte`, `BrowseFilesModal.svelte`.
 - Without a `stateKey`, `FileBrowser` still writes `tagpile.browse` and `tagpile.viewMode`. The folder mode of the picker also reads and writes `?path=` in the URL of the host page.
 
+### 50. The Edit tag dialog discards unsaved edits
+
+- Status: Fixed.
+- Where: `client/src/lib/tag/EditTagModal.svelte`.
+- A save of one alias or a new alias loads the tag again. The load replaced the unsaved text in the other alias and value rows.
+
 ## Low
 
 ### 14. A bad JSON body gets `500`
