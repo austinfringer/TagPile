@@ -48,6 +48,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ### Fixed
 
+- The file picker ("Add examples…") no longer changes the address of the page behind it, or the stored view mode, tile size, and page size of the Browse view.
 - A failed **Delete Relationship** in the context menu now shows the error.
 - The message after a merge on the Similar images job page now names the file that stayed.
 - Quick apply no longer creates new tags when it rejects the apply for more than 50 tags and values.

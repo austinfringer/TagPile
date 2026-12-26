@@ -58,18 +58,26 @@ function storeMode(mode: ViewMode): void {
 }
 
 export function createFolderMode(options: FolderModeOptions): FolderMode {
-  if (untrack(() => queryParam('path')) === null) {
-    const saved = options.stateKey ? loadPageState(options.stateKey).path : undefined;
-    const restored = saved === undefined ? (storedMode() === 'folders' ? '' : null) : saved;
-    if (restored !== null) setQueryParam('path', restored, { replace: true });
+  const inUrl = options.stateKey !== undefined;
+  let localPath = $state<string | null>(storedMode() === 'folders' ? '' : null);
+
+  function setPath(next: string | null, replace = false): void {
+    if (inUrl) setQueryParam('path', next, { replace });
+    else localPath = next;
   }
 
-  const pathParam = $derived(queryParam('path'));
+  if (options.stateKey && untrack(() => queryParam('path')) === null) {
+    const saved = loadPageState(options.stateKey).path;
+    const restored = saved === undefined ? localPath : saved;
+    if (restored !== null) setPath(restored, true);
+  }
+
+  const pathParam = $derived(inUrl ? queryParam('path') : localPath);
   const mode = $derived<ViewMode>(pathParam === null ? 'grid' : 'folders');
   const path = $derived(normalizeTypedPath(pathParam ?? '') ?? '');
 
   function navigate(next: string): void {
-    setQueryParam('path', next);
+    setPath(next);
   }
 
   $effect(() => {
@@ -95,7 +103,7 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
     enabled: () => mode === 'folders',
     stateKey: options.stateKey,
     onFiles: (files) => options.onFiles?.(files),
-    onMissingFolder: (missing) => setQueryParam('path', parentPath(missing), { replace: true }),
+    onMissingFolder: (missing) => setPath(parentPath(missing), true),
   });
 
   const entries = $derived(listing.results?.entries ?? []);
@@ -118,8 +126,8 @@ export function createFolderMode(options: FolderModeOptions): FolderMode {
     },
     set mode(next: ViewMode) {
       if (next === mode) return;
-      storeMode(next);
-      setQueryParam('path', next === 'folders' ? path : null);
+      if (inUrl) storeMode(next);
+      setPath(next === 'folders' ? path : null);
     },
     get path() {
       return path;

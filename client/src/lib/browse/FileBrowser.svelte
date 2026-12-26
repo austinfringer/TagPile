@@ -85,6 +85,7 @@
 
   $effect(() => {
     const value = JSON.stringify({ tileSize, pageSize });
+    if (!stateKey) return;
     try {
       localStorage.setItem(PREFS_KEY, value);
     } catch {}

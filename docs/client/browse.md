@@ -46,8 +46,9 @@ Both pages show the first library that the server returns. The client has no lib
 
 `createFolderMode` holds the logic that the Browse and Tag pages share.
 
-- `?path=` in the URL means folder view. `''` is the root. No `?path=` means grid.
+- With a `stateKey`, `?path=` in the URL means folder view. `''` is the root. No `?path=` means grid.
 - A visit with no `?path=` takes the folder that the page stored under `stateKey`, else the mode in `tagpile.viewMode`.
+- Without a `stateKey`, the view and folder stay in the component. It starts in the mode in `tagpile.viewMode`, and it does not read or write `?path=` or `tagpile.viewMode`.
 - A change of folder (also by the Back button) calls `clearOwnSelection()`.
 - A folder that no longer exists (`404`) goes to its parent with no new history entry.
 - `resolveFileIds()` asks the server for the files of a selection with folders, for the viewer. It takes at most 5,000 files and shows a toast when there are more.
@@ -86,7 +87,7 @@ In the folder view, the sort also orders the folders, so `sortOptions` labels th
 
 ### Browse state
 
-- `FileBrowser` stores the query, folder, and page only when it has a `stateKey`. It stores tile size, page size, and view mode in all cases.
+- `FileBrowser` stores the query, folder, page, tile size, page size, and view mode only when it has a `stateKey`. Without one, it still reads the stored tile size, page size, and view mode.
 - Tile size is `large` and page size is 24 until the user changes them. The query has a 300 ms debounce. A shortcut searches at once.
 - A library change clears the tag store, the results, the known files, the open set, and the selection view.
 - The tag counts in the palette cover the selection, else the folder on show, else the search results.
@@ -95,7 +96,7 @@ In the folder view, the sort also orders the folders, so `sortOptions` labels th
 
 ### File picker
 
-`BrowseFilesModal` gives `FileBrowser` its own empty selection (`beginLocalSelection`). The shared selection comes back when the dialog closes. It has no `stateKey`. When `onAdd` throws, the dialog stays open and shows the error.
+`BrowseFilesModal` gives `FileBrowser` its own empty selection (`beginLocalSelection`). The shared selection comes back when the dialog closes. It has no `stateKey`, so it changes no stored view of the page behind it and no part of the URL. When `onAdd` throws, the dialog stays open and shows the error.
 
 ## Viewer
 

@@ -103,7 +103,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 13. The file picker changes the state of its host page
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/browse/FileBrowser.svelte`, `BrowseFilesModal.svelte`.
 - Without a `stateKey`, `FileBrowser` still writes `tagpile.browse` and `tagpile.viewMode`. The folder mode of the picker also reads and writes `?path=` in the URL of the host page.
 
