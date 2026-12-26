@@ -152,6 +152,12 @@ Found on 2026-12-26 during the documentation rework.
 - Where: `server/src/app.ts` (error handler).
 - A path parameter such as `%E0%A4%A` makes the router throw `URIError`, and the reply was `500`.
 
+### 41. A tag value with a space cannot be searched as a tag
+
+- Status: Confirmed (test run). Needs a decision on the query syntax.
+- Where: `server/src/db/search_operations.ts` (`tokenize`, `completeTagWord`).
+- After `actor:#`, autocomplete suggests `"big cat"`, and `actor:#"big cat"` is a syntax error. Without `#`, a quoted value matches text only.
+
 ## Tests
 
 ### 20. The similar-images end-to-end test fails
