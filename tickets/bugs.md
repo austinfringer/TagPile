@@ -73,7 +73,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 8. Quick apply leaves new tags after a rejected apply
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/tag/QuickApplyBar.svelte`.
 - The bar creates the missing tags before it checks the limit of 50 operations.
 

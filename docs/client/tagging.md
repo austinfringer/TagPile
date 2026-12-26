@@ -53,9 +53,10 @@ The box holds terms between spaces:
 Apply order:
 
 1. `parseQuickApply` reads the whole box and reports the first bad term.
-2. `resolveTagIds` finds each name, one at a time, so a new tag is created one time. Names match without case. The bar creates a missing tag only here, and only when the user can create tags.
+2. `resolveTagIds` finds each name, one at a time. Names match without case. A missing name gets a temporary id, and only when the user can create tags.
 3. `buildOps` makes the batch ops. A tag with a value gets no separate `tag` op, because `addValue` applies the tag. A repeated op goes in one time.
 4. The bar rejects more than 50 ops (`MAX_OPS`, the same as `MAX_BATCH_OPS` on the server).
+5. The bar creates the missing tags, one time each, and builds the ops again with their ids. It creates no tag before the checks above pass, so a rejected apply leaves no new tags.
 
 Enter applies the box. Tab picks a suggestion. In a value position, the number and text rows go above the tag rows, because they are more common. A suggested text value that reads as a number or a tag value goes in quotes.
 
