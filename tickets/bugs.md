@@ -97,7 +97,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 12. A failed relationship delete shows nothing
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/contextmenu/contextmenu.svelte.ts` (`deleteRelationship`).
 - The function drops every error.
 

@@ -94,6 +94,7 @@ A set is separate from the target: the nearest `data-set-id`, with `data-set-ope
 | Folder             | Open folder.                                                                                             |
 | Browse or Tag page | Merge (2 or more files), the Set submenu (1 or more), set actions on a set, and the Automations submenu. |
 
+- When **Delete Relationship** or **Remove exemplar** fails, a toast shows the error.
 - **Set to folder preview** takes the selected files, or the clicked file when no file is selected.
 - **Merge** keeps the largest file and then clears the selection.
 - On a set tile, the set actions use the selection only, because the file of the tile is just the cover. In an open set they can also use the clicked file.
