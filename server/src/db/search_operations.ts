@@ -890,7 +890,8 @@ function quoteWord(text: string, asSpecifier: boolean): string {
   const needsQuotes =
     text === '' ||
     /[\s():?~"]/.test(text) ||
-    (asSpecifier && (text.includes('/') || KEYWORDS.includes(text.toLowerCase())));
+    (asSpecifier &&
+      (text.includes('/') || KEYWORDS.includes(text.toLowerCase()) || METADATA_FIELDS.has(text)));
   return needsQuotes ? `"${text.replace(/[\\"]/g, '\\$&')}"` : text;
 }
 

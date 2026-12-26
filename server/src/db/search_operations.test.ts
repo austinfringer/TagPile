@@ -842,6 +842,21 @@ describe('search_operations', () => {
         expect(tagTexts('no')).toEqual(['"Not"']);
       });
 
+      it('quotes a tag that the search would read as file information', () => {
+        const size = tag('size');
+        tag('directory');
+        tag('dir');
+        tag('set');
+        tag('type');
+        expect(tagTexts('siz')).toEqual(['"size"']);
+        expect(tagTexts('dir')).toEqual(['"dir"', 'directory']);
+        expect(tagTexts('se')).toEqual(['"set"']);
+        expect(tagTexts('typ')).toEqual(['"type"']);
+        const a = makeFile('sized.png');
+        tagFile(a, size);
+        expect(run(tagTexts('siz')[0]!)).toEqual([a]);
+      });
+
       it('accepts an unterminated quote as a partial quoted word', () => {
         tag('big cat');
         tag('a/b');

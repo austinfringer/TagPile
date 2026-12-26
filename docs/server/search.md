@@ -60,7 +60,7 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 
 - A query filters the locations below the folder by their file. A subfolder with no matching location does not show.
 - Names sort by ASCII case-insensitive order, then by the exact name. With `sort:`, a subfolder sorts by the sum of the file sizes, the latest `modified_at`, or the earliest `created_at` of the matching locations below it. A file sorts as in `search`: by the values of the whole file, not of this location.
-- A subfolder shows the pinned files of `folder_previews`, or up to 4 present direct files with a previewable extension that match the query, by path. A query does not filter pins. A pin goes when its file has no location left in the library.
+- A subfolder shows the pinned files of `folder_previews`, or up to 4 different present direct files with a previewable extension that match the query, by path. A query does not filter pins. A pin goes when its file has no location left in the library.
 
 `scanDirectory` finds the subfolders in one of two ways:
 
@@ -73,7 +73,7 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 
 - Search reads all matching ids, then `collapseFileIds` pages the entries. `total`, `limit`, and `offset` then count entries. A library with no set of 2 or more files skips this.
 - A folder makes a set entry when 2 or more of its files have a direct location there. The entry then holds all the matching files of the set: first the files of the folder, then the others with their shown location. It does not follow the file system, so that the variants stay in one element.
-- With `sets=1`, when the library has a set or a file has two locations directly in the folder, the folder view shows each file one time.
+- With `sets=1`, when the library has a set or a file has two locations directly in the folder, the folder view shows each file one time. `total` then counts entries, so each page reads all direct files, also a page with only subfolders.
 
 ## Autocomplete
 
@@ -85,7 +85,7 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 - With a prefix, the built-in names come before the tags, so that tags cannot push them out of the limit.
 - A `dir:` completion matches with case, like the `dir:` term. It ends with `/`, unless it needs quotes.
 
-`quoteWord` quotes a suggestion that the tokenizer would not read back as one word. Keep `quoteTagName` (`client/src/lib/browse/query.ts`) in step with it.
+`quoteWord` quotes a suggestion that the search would not read back as the same word. In the tag position, this includes the keywords and the names of file information. Keep `quoteTagName` (`client/src/lib/browse/query.ts`) in step with it.
 
 ## Tag counts
 

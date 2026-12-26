@@ -73,6 +73,20 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
+const BODY_ERRORS: Record<number, string> = {
+  413: 'Request body too large',
+  415: 'Unsupported request body',
+};
+
+function bodyErrorStatus(err: unknown): number | null {
+  if (!(err instanceof Error) || !('type' in err) || !('status' in err)) return null;
+  const { status } = err;
+  return typeof status === 'number' && status >= 400 && status < 500 ? status : null;
+}
+
+const isBadPath = (err: unknown): boolean =>
+  err instanceof URIError && 'status' in err && err.status === 400;
+
 function mimeTypeFor(filename: string): string {
   const dot = filename.lastIndexOf('.');
   const ext = dot >= 0 ? filename.slice(dot).toLowerCase() : '';
@@ -174,6 +188,15 @@ export function createApp({
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status = bodyErrorStatus(err);
+    if (status !== null) {
+      res.status(status).json({ error: BODY_ERRORS[status] ?? 'Invalid request body' });
+      return;
+    }
+    if (isBadPath(err)) {
+      res.status(400).json({ error: 'Invalid request path' });
+      return;
+    }
     console.error(err);
     res.status(500).json({ error: 'Internal server error' });
   });

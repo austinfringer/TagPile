@@ -308,12 +308,19 @@ function defaultPreviews(
     .prepare(
       `SELECT l.file_id FROM ${plain ? scope.plainFrom : scope.from}
          AND ${DIRECT} AND l.missing = 0 AND l.extension IN (${PREVIEWABLE.sql})
-       ORDER BY l.path LIMIT ${DEFAULT_PREVIEW_COUNT}`,
+       ORDER BY l.path`,
     )
-    .all(...(plain ? scope.plainParams : scope.params), ...PREVIEWABLE.params, scope.named) as {
-    file_id: number;
-  }[];
-  return rows.map((r) => r.file_id);
+    .iterate(
+      ...(plain ? scope.plainParams : scope.params),
+      ...PREVIEWABLE.params,
+      scope.named,
+    ) as IterableIterator<{ file_id: number }>;
+  const ids = new Set<number>();
+  for (const row of rows) {
+    ids.add(row.file_id);
+    if (ids.size === DEFAULT_PREVIEW_COUNT) break;
+  }
+  return [...ids];
 }
 
 function hasRepeatedDirectFile(db: Db, scope: Scope): boolean {
@@ -361,7 +368,7 @@ export function listFolder(
   const withSets =
     sets && directFiles > 0 && (libraryHasSets(db, libraryId) || hasRepeatedDirectFile(db, scope));
   let fileTotal = directFiles;
-  if (fileLimit > 0 && (withSets ? directFiles > 0 : fileOffset < directFiles)) {
+  if (withSets || (fileLimit > 0 && fileOffset < directFiles)) {
     const { orderBy, orderParams } = scope.compiled;
     const plain = scope.compiled.where === null && orderBy.length === 0;
     const paged = withSets ? '' : ' LIMIT ? OFFSET ?';

@@ -67,7 +67,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 6. A tag named like a file property is suggested without quotes
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/search_operations.ts` (`quoteWord`).
 - `quoteWord` does not quote tag names such as `size`, `type`, `set`, or `dir`. The search then reads the suggestion as file information. The client `quoteTagName` does quote them.
 
@@ -117,7 +117,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 14. A bad JSON body gets `500`
 
-- Status: Confirmed (documented in `docs/server/api.md`).
+- Status: Fixed.
 - Where: `server/src/app.ts` (error handler).
 - A malformed or too large body gets `500` in place of `400` or `413`.
 
@@ -141,15 +141,28 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 18. The folder list total changes between pages
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/folder_operations.ts` (`listFolder` with `sets`).
 - A page with only directories counts ungrouped files in `total`. Later pages count set entries.
 
 ### 19. Folder sort and previews differ for a file with several locations
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/folder_operations.ts`.
 - Files sort by whole-file values, but directories sort by sums for each location. The default folder previews can repeat a file id.
+- Only the repeated preview was a defect. The sort difference is the documented rule (`docs/server/search.md`, Folder listing): a folder sorts by what is below it, and a file sorts as in search.
+
+### 40. A URL with a bad percent escape gets `500`
+
+- Status: Fixed.
+- Where: `server/src/app.ts` (error handler).
+- A path parameter such as `%E0%A4%A` makes the router throw `URIError`, and the reply was `500`.
+
+### 41. A tag value with a space cannot be searched as a tag
+
+- Status: Confirmed (test run). Needs a decision on the query syntax.
+- Where: `server/src/db/search_operations.ts` (`tokenize`, `completeTagWord`).
+- After `actor:#`, autocomplete suggests `"big cat"`, and `actor:#"big cat"` is a syntax error. Without `#`, a quoted value matches text only.
 
 ## Tests
 

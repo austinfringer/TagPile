@@ -9,7 +9,7 @@ This page gives the request, reply, errors, and permission of each route. The be
 ### Base path and bodies
 
 - Every route is under `/api`. A request to an unknown `/api` path gets `404 { error: 'Not found' }`.
-- Request and reply bodies are JSON. The JSON body limit is 100 kB. `POST /api/libraries/:libraryId/tag-import` is the only exception: its limit is 50 MB, and the route parses the body after the auth and capability checks. A larger or malformed body goes to the app error handler, which at present answers `500`.
+- Request and reply bodies are JSON. The JSON body limit is 100 kB. `POST /api/libraries/:libraryId/tag-import` is the only exception: its limit is 50 MB, and the route parses the body after the auth and capability checks. A body that is too large gets `413`, a body that does not parse gets `400`, and a charset or encoding that the server cannot read gets `415`.
 - Ids in a path are positive integers. User, invitation, job, automation, and undo ids are UUID strings.
 
 ### Authentication
@@ -19,6 +19,8 @@ Every route needs a valid `jwt` cookie, else the reply is `401 { error: 'Invalid
 ### Errors
 
 The error body is `{ error, ...extra }`. Some routes add fields, for example `opIndex`, `fileId`, or `tagId`.
+
+A path parameter with a bad percent escape gets `400`.
 
 `sendError` (`server/src/routes/util.ts`) maps the errors of the database layer:
 
