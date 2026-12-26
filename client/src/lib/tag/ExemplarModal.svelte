@@ -18,12 +18,9 @@
     onClose,
   }: {
     fileId: number;
-    /** Shown in the text. Optional. */
     fileName?: string | null;
-    /** Null: the modal shows a tag picker. */
     tagId?: number | null;
     tagName?: string | null;
-    /** The polarity that is selected when the modal opens. */
     polarity: ExemplarPolarity;
     libraryId?: number | null;
     debounceMs?: number;
@@ -34,7 +31,6 @@
   const pickTag = $derived(tagId === null);
 
   let resolvedLibraryId = $state<number | null>(null);
-  // The props give only the initial values; the user changes them in the modal.
   let selectedTag = $state<SelectedTag | null>(
     untrack(() => (tagId === null ? null : { tagId, name: tagName ?? `#${tagId}`, color: null })),
   );
@@ -59,7 +55,6 @@
     };
   });
 
-  // Load the stored exemplar of the chosen tag, if the file has one.
   $effect(() => {
     const lib = resolvedLibraryId;
     const tag = selectedTag?.tagId ?? null;
@@ -72,9 +67,7 @@
         existing = found;
         if (found) description = found.description;
       })
-      .catch(() => {
-        // The field stays empty.
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };

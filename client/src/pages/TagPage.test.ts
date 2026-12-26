@@ -34,7 +34,7 @@ const LAKE: QueriedFile = {
   path: 'photos/alpine-lake.jpg',
   type: 'image',
   extension: 'jpg',
-  size: 4_410_457, // ≈ 4.2 MB
+  size: 4_410_457,
   missing: false,
   locationCount: 1,
   variantCount: 1,
@@ -66,8 +66,8 @@ const DETAIL: QueriedFile = {
       missing: 0,
       extension: 'jpg',
       type: 'image',
-      created_at: 1_710_806_400_000, // 2024-03-19
-      modified_at: 1_710_892_800_000, // 2024-03-20
+      created_at: 1_710_806_400_000,
+      modified_at: 1_710_892_800_000,
     },
   ],
   instances: [
@@ -82,7 +82,6 @@ const DETAIL: QueriedFile = {
 
 const FOLDER_FILE = LAKE;
 
-/** The tag graph of a tag list: each `parentName` becomes a primary parent edge. */
 function graphOf(tags: TagSummary[]): TagGraph {
   const byName = new Map(tags.map((t) => [t.name, t.tagId]));
   return {
@@ -107,7 +106,6 @@ function graphOf(tags: TagSummary[]): TagGraph {
   };
 }
 
-/** Stubs global fetch: libraries, tags, files, file queries, batch/tag writes recorded. */
 function stubFetch(
   options: {
     tags?: TagSummary[];
@@ -215,7 +213,6 @@ function stubFetch(
       const total = url.includes('count=0') ? null : (options.filesTotal ?? 2);
       return json({ total, files: [LAKE, NOTES] });
     }
-    // No file has a preview here, so the tiles and inspector deck use their placeholders.
     if (url === '/api/previews' && init?.method === 'POST') {
       const { ids } = JSON.parse(String(init.body)) as { ids: number[] };
       return json({ previews: [], notFound: ids });
@@ -240,18 +237,15 @@ describe('TagPage', () => {
     stubFetch();
     render(TagPage, { debounceMs: 1 });
 
-    // With no category and no search: the most used tags, without the categories.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Landscape' })));
     expect(screen.getByRole('button', { name: 'Moody' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Art' })).not.toBeInTheDocument();
 
-    // "/" shows the full tree: the category Art is open and holds Landscape.
     const category = screen.getByLabelText<HTMLInputElement>('Category');
     await fireEvent.input(category, { target: { value: '/' } });
     expect(screen.getByRole('button', { name: 'Collapse Art' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Landscape' })).toBeInTheDocument();
 
-    // On the Tag page, a click on a category shows only the tags in it.
     const tree = () => within(screen.getByLabelText('Tag tree'));
     await fireEvent.click(tree().getByRole('button', { name: 'Art' }));
     expect(category).toHaveValue('Art/');
@@ -278,9 +272,8 @@ describe('TagPage', () => {
     await waitFor(() => expect(screen.getByText('File Name')).toBeInTheDocument());
     expect(screen.getByText('4.2 MB')).toBeInTheDocument();
     expect(screen.getByText('2024-03-19')).toBeInTheDocument();
-    // The valued tag renders as a full row with its value; the plain tag as a grid chip.
     expect(screen.getByText('Taken at dawn')).toBeInTheDocument();
-    expect(screen.getAllByText('Moody').length).toBeGreaterThanOrEqual(2); // palette + inspector
+    expect(screen.getAllByText('Moody').length).toBeGreaterThanOrEqual(2);
   });
 
   it('clicking again removes the file from the selection', async () => {
@@ -310,7 +303,6 @@ describe('TagPage', () => {
         (c) => c.url.startsWith('/api/libraries/3/files/batch') && c.init?.method === 'POST',
       );
 
-    // Tag buttons are never disabled; clicking with an empty selection sends no request.
     const chip = screen.getByRole('button', { name: 'Landscape' });
     expect(chip).not.toBeDisabled();
     await fireEvent.click(chip);
@@ -331,7 +323,6 @@ describe('TagPage', () => {
     render(TagPage, { debounceMs: 1 });
     await waitFor(() => expect(screen.getByRole('button', { name: /alpine-lake/ })));
 
-    // With no selection, the key only explains what to do.
     await fireEvent.keyDown(window, { key: '`' });
     expect(screen.queryByLabelText('Tags to apply')).not.toBeInTheDocument();
 
@@ -360,7 +351,6 @@ describe('TagPage', () => {
   });
 
   it('paginates file results with Prev/Next buttons and a page readout', async () => {
-    // 50 results over the page size of 24 land on 3 pages.
     const calls = stubFetch({ filesTotal: 50 });
     render(TagPage, { debounceMs: 1 });
 
@@ -378,7 +368,6 @@ describe('TagPage', () => {
 
     await waitFor(() => expect(screen.getByText('Page 1 of 3')).toBeInTheDocument());
 
-    // Only the first search asks for the count; the page changes keep its total.
     const searches = calls.filter((c) => c.url.includes('/files?'));
     expect(searches.map((c) => c.url.includes('count=0'))).toEqual([false, true, true]);
   });
@@ -530,7 +519,6 @@ describe('TagPage', () => {
     await fireEvent.input(screen.getByLabelText('Category'), { target: { value: '/' } });
     const tree = within(screen.getByLabelText('Tag tree'));
     expect(tree.getByRole('button', { name: 'EmptyCat' })).toBeInTheDocument();
-    // A plain parent is closed by default; a category is open by default.
     expect(screen.queryByRole('button', { name: 'ChildOfPlain' })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Expand PlainParent' }));
     expect(screen.getByRole('button', { name: 'ChildOfPlain' })).toBeInTheDocument();
@@ -544,8 +532,6 @@ describe('TagPage', () => {
     await fireEvent.click(screen.getByRole('button', { name: /alpine-lake/ }));
     await waitFor(() => expect(screen.getByText('Taken at dawn')).toBeInTheDocument());
 
-    // Category heading 'Art' and tag colors for 'Landscape' (#10b981) and 'Moody' (#ec4899)
-    // come from queryFiles.tags via the shared reactive tag store.
     expect(screen.getByRole('heading', { name: 'Art' })).toBeInTheDocument();
     const moodyChip = screen.getByText('Moody');
     expect(moodyChip.style.backgroundColor).toBe('rgb(236, 72, 153)');

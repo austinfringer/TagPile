@@ -63,7 +63,6 @@ describe('merge undo', () => {
     expect(one('SELECT file_count n FROM tags WHERE tag_id = ?', t1)).toBe(2);
     expect(one('SELECT file_count n FROM tags WHERE tag_id = ?', t2)).toBe(1);
     expect(one('SELECT COUNT(*) n FROM locations WHERE file_id = ?', a)).toBe(1);
-    //The merge set the cover. The undo gives b the cover it had before: none.
     expect(one('SELECT cover_location_id n FROM files WHERE file_id = ?', b)).toBeNull();
   });
 

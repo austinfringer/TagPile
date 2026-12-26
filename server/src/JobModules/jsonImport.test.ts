@@ -12,7 +12,6 @@ import { fakeFs, SymLink } from '../test/fakeFs.ts';
 
 const ROOT = '/library';
 
-/** Runs a job to completion (or failure), driving it the same way JobManager would. */
 function runJob(
   module: JsonImportModule | LibraryScanModule,
   db: Db,
@@ -33,7 +32,6 @@ function runJob(
   return { callbacks, status: job.status() };
 }
 
-/** Populates the db with the library's files, the way a user would before importing. */
 function scanIntoDb(db: Db, libraryId: number, fs: ScanFs) {
   runJob(new LibraryScanModule({ fs }), db, { libraryId });
 }
@@ -170,7 +168,6 @@ describe('JsonImportModule.parseOptions', () => {
     ).toEqual({
       libraryId: 1,
       selection: { directories: ['.'], fileIds: [], ignorePaths: [], query: null },
-      //The legacy top-level createIfMissing moves to the direct paths only.
       paths: [
         { path: 'author.name', tagId: 7, tagName: 'Author', direct: undefined },
         { path: 'people', direct: true, createIfMissing: true, color: null },
@@ -294,7 +291,6 @@ describe('JsonImportJob', () => {
     const fileId = fileIdAt(db, 'photo.jpg', libraryId);
     expect(tagsOn(db, fileId)).toEqual([authorTag]);
     expect(textValues(db, fileId, authorTag)).toEqual(['Ada']);
-    //The sidecar itself is never a target
     expect(status.imports).toEqual([{ json: 'photo.jpg.json', targets: ['photo.jpg'] }]);
   });
 
@@ -340,7 +336,6 @@ describe('JsonImportJob', () => {
       'lonely.json': JSON.stringify({ a: 'x' }),
     });
     const module = new JsonImportModule({ fs });
-    //Scan before the data file appears, so "known.json" has a sibling on disk but no location row.
     scanIntoDb(
       db,
       libraryId,
@@ -380,7 +375,7 @@ describe('JsonImportJob', () => {
 
     expect(status).toMatchObject({ valuesApplied: 3, skippedValues: 1 });
     const fileId = fileIdAt(db, 'a.jpg', libraryId);
-    expect(tagsOn(db, fileId)).toEqual([authorTag]); //null still applies the tag
+    expect(tagsOn(db, fileId)).toEqual([authorTag]);
     expect(textValues(db, fileId, authorTag)).toEqual(['true', 'two']);
     expect(numberValues(db, fileId, authorTag)).toEqual([1]);
   });
@@ -504,8 +499,6 @@ describe('JsonImportJob', () => {
   });
 
   it('honors the ignore list and the subpath', () => {
-    //The data files carry distinct bytes; files are content-addressed and shared rows would
-    //make the assertion meaningless.
     const fs = fakeFs({
       in: {
         'a.jpg': 'jpeg-a',
@@ -763,7 +756,6 @@ describe('JsonImportJob', () => {
     expect(parentOf('Ada')).toEqual([authors]);
     expect(parentOf('Saga')).toEqual([series]);
     expect(taggingOps.searchTagByAlias(db, 'Drama', libraryId)).toBeUndefined();
-    //No color given: the created tag inherits the color of its parent.
     const saga = taggingOps.searchTagByAlias(db, 'Saga', libraryId)!;
     expect(taggingOps.getTag(db, saga.tag_id)).toMatchObject({ color: null });
     expect(resolveTagColors(db, [saga.tag_id]).get(saga.tag_id)).toBe('#00ff00');

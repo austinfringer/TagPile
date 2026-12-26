@@ -1,6 +1,4 @@
 <script lang="ts" generics="T extends string">
-  /** The tab row of a page. The page draws the panel itself: give the panel the id
-   *  `{idPrefix}-panel`, the role `tabpanel`, and `aria-labelledby="{idPrefix}-tab-{active}"`. */
   let {
     items,
     active,
@@ -10,7 +8,6 @@
   }: {
     items: { id: T; label: string; count?: number }[];
     active: T;
-    /** The accessible name of the tab list. */
     label: string;
     idPrefix: string;
     onSelect: (id: T) => void;

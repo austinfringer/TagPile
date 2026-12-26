@@ -19,8 +19,6 @@ type StoredRow = {
 let dir: string;
 let fileCount = 0;
 
-/** Builds a `getSource` callback over the given files (written to a temp directory) and
- *  tracks how often each hash is fetched. */
 function fakeFileSource(files: Record<string, FakeFile>) {
   const fetchCounts: Record<string, number> = {};
   const paths: Record<string, string> = {};
@@ -49,9 +47,9 @@ function readRow(db: InstanceType<typeof Database>, hash: string): StoredRow {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-let largePng: Buffer; // 800x600 -> needs a resized preview
-let smallPng: Buffer; // 100x100 -> small enough to serve as the original
-let smallPngB: Buffer; // 64x64, second "original" file so collections can mix
+let largePng: Buffer;
+let smallPng: Buffer;
+let smallPngB: Buffer;
 const txtFile: FakeFile = { buffer: Buffer.from('plain text, not an image'), extension: 'TXT' };
 
 beforeAll(async () => {
@@ -124,18 +122,15 @@ it('serves cached hashes from the db and only generates previews for new files',
   const hashesB = ['a-large', 'a-text', 'b-large', 'b-small', 'b-text'];
   const rowsB = await service.getPreviews(hashesB, source.getOriginal);
 
-  // Every requested hash gets exactly one row back.
   expect(rowsB).toHaveLength(hashesB.length);
   const byHash = new Map(rowsB.map((row) => [row.hash, row]));
   for (const hash of hashesB) {
     expect(byHash.has(hash)).toBe(true);
   }
 
-  // The subset of A came from the db: no re-fetch, no re-generation.
   expect(source.fetchCounts['a-large']).toBe(1);
   expect(source.fetchCounts['a-text']).toBe(1);
 
-  // The new files were fetched once each and generated.
   for (const hash of ['b-large', 'b-small', 'b-text']) {
     expect(source.fetchCounts[hash]).toBe(1);
   }
@@ -232,7 +227,6 @@ it('shrinks the table to maxSize after generating more previews than it can hold
   const db = new Database(':memory:');
   const service = new PreviewService(db, { maxSize });
 
-  // Collections A and B together generate 6 previews (3 shared hashes are already cached).
   const hashesA = Object.keys(filesA);
   await service.getPreviews(hashesA, source.getOriginal);
   await service.getPreviews(
@@ -267,7 +261,6 @@ it('does not trim the cache when every preview came from the cache', async () =>
 });
 
 describe('generation queue', () => {
-  /** A generator that holds every call until the test releases it. */
   function heldGenerator() {
     const started: string[] = [];
     const releases: (() => void)[] = [];
@@ -311,7 +304,6 @@ describe('generation queue', () => {
     await flush();
     expect(started).toEqual(['a1', 'a2']);
 
-    //A newer request goes before the older queued hashes; a3 moves up with it.
     service.requestPreviews('u', ['b1', 'a3'], heldSource);
     releaseAll();
     await flush();

@@ -8,9 +8,6 @@ import {
   previewSource,
 } from './previews.svelte';
 
-/** Stubs global fetch for the batch endpoint: `resolver` maps each requested chunk to the
- *  file ids that have a preview (and optionally the ids still pending); the rest are answered
- *  without one. All previews are a fixed webp payload. */
 function stubFetch(
   resolver: (ids: number[]) => number[] | { ready: number[]; pending: number[] } | Response,
 ) {
@@ -100,8 +97,6 @@ describe('preview store', () => {
     const calls = stubFetch((ids) => ids);
     ensurePreviews([5, 6]);
     ensurePreviews([6, 7]);
-    // Both calls are one render, so the first request keeps their order: the top of the page
-    // first.
     await vi.waitFor(() => expect(previewSource(7)).not.toBeNull());
     expect(calls).toEqual([[5, 6, 7]]);
   });
@@ -151,7 +146,6 @@ describe('preview store', () => {
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(calls[2]).toEqual([7]);
-    // 7 got no preview: it is answered with the placeholder and polling stops.
     expect(previewPending(7)).toBe(false);
     expect(previewSource(7)).toBeNull();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);

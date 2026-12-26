@@ -1,5 +1,3 @@
-/** Counts failed attempts for each key in a fixed time window. State is in memory, so a
- *  restart clears it. */
 export class RateLimiter {
   private readonly entries = new Map<string, { count: number; resetAt: number }>();
   private readonly maxFailures: number;
@@ -12,7 +10,6 @@ export class RateLimiter {
     this.now = now;
   }
 
-  /** Seconds until `key` can try again, or 0 when it is not blocked. */
   retryAfter(key: string): number {
     const entry = this.entries.get(key);
     if (!entry || entry.resetAt <= this.now()) return 0;
@@ -30,8 +27,6 @@ export class RateLimiter {
     }
   }
 
-  /** Takes back one `fail`. Callers count an attempt before a slow check, so parallel
-   *  requests cannot pass the limit, and call this when the attempt succeeds. */
   undo(key: string): void {
     const entry = this.entries.get(key);
     if (entry && --entry.count <= 0) this.entries.delete(key);

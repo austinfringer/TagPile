@@ -72,7 +72,6 @@ describe('JobDetailPage', () => {
     expect(screen.getByText('Message: completed in 2m 14s')).toBeInTheDocument();
     expect(screen.getByText('Files scanned')).toBeInTheDocument();
     expect(screen.getByText('1,284')).toBeInTheDocument();
-    // Type-specific sections
     expect(screen.getByRole('heading', { name: 'Duplicate files' })).toBeInTheDocument();
     expect(screen.getByText('temple-gate-01.jpg')).toBeInTheDocument();
     expect(screen.getByText('Migrated files')).toBeInTheDocument();

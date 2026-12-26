@@ -289,7 +289,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. For the commands, the tests, the project layout, and the rules for changes, see [AGENTS.md](AGENTS.md).
+Open http://localhost:5173. For the commands, the tests, the project layout, and the rules for changes, see [AGENTS.md](AGENTS.md) and [docs/development.md](docs/development.md).
 
 TagPile does not accept pull requests from other people at this time. You can report a bug or propose a feature in the [issue tracker](https://github.com/austinfringer/TagPile/issues).
 

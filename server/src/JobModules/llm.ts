@@ -15,16 +15,13 @@ import { isPositiveInt } from '../routes/util.ts';
 import { DbSelectionWalker } from './dbSelection.ts';
 import { parseSelection, type JobSelection, type SelectionSupport } from './selection.ts';
 
-/** The tools that a run can give to the model. */
 export const TOOL_NAMES = ['add_tag', 'get_tag', 'recommend_tag'] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 export type LlmTagOptions = {
   tagId: number;
-  tagName?: string; //Presentation only: name of tagId, for the jobs UI
-  hint?: string; //Per-tag instruction for the model
-  /** Also gives the model each descendant of the tag, with the same hint. A category tag of
-   *  the expansion is not given. */
+  tagName?: string;
+  hint?: string;
   recursive?: boolean;
 };
 
@@ -35,9 +32,7 @@ export type LlmOptions = {
   tools: ToolName[];
   tags: LlmTagOptions[];
   maxImageSize?: number;
-  /** The most requests for one file. With 1, the job does not send tool results back. */
   maxTurns: number;
-  /** A description for a tool, in place of the default in DEFAULT_TOOL_DESCRIPTIONS. */
   toolDescriptions?: Partial<Record<ToolName, string>>;
 };
 
@@ -49,7 +44,6 @@ export const MAX_PROMPT_LENGTH = 20_000;
 export const MAX_HINT_LENGTH = 2_000;
 export const MAX_TOOL_DESCRIPTION_LENGTH = 4_000;
 export const MAX_TAGS = 50;
-/** The most tags of a run, after the recursive entries expand. */
 export const MAX_RESOLVED_TAGS = 200;
 export const MAX_EXCHANGES = 50;
 export const MAX_REVIEW_FILES = 500;
@@ -63,8 +57,6 @@ export const MAX_RECOMMENDED_DESCRIPTION_LENGTH = 4_000;
 export const MAX_TAG_LOOKUP_RESULTS = 10;
 export const MAX_LOOKUP_WIKI_LENGTH = 2_000;
 export const MAX_LOOKUP_CHILDREN = 50;
-/** The user message at the end of the last turn, when the job has more than 1 turn. It names the
- *  tools of the run that change something. */
 export function finalTurnMessage(tools: readonly ToolName[]): string {
   const text = ['This is the final turn. No tool results come back after this reply.'];
   const writes = tools.filter((tool) => tool !== 'get_tag');
@@ -95,7 +87,6 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
     throw new Error(`prompt may hold at most ${MAX_PROMPT_LENGTH} characters`);
   }
 
-  //A saved auto-tag job has no tool list: it used apply_tag, which is add_tag now.
   const toolList = tools === undefined ? ['add_tag'] : tools;
   if (!Array.isArray(toolList)) throw new Error('tools must be an array');
   const parsedTools: ToolName[] = [];
@@ -113,7 +104,6 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
   const seen = new Set<number>();
   const parsedTags = tags.map((entry): LlmTagOptions => {
     if (typeof entry !== 'object' || entry === null) throw new Error('each tag must be an object');
-    //A saved auto-tag job also has valueKind. The model now gives the value type, so it is ignored.
     const { tagId, tagName, hint, recursive } = entry as Record<string, unknown>;
     if (!isPositiveInt(tagId)) throw new Error('tagId must be a positive integer');
     if (seen.has(tagId)) throw new Error('tags must not repeat a tagId');
@@ -142,7 +132,6 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
   ) {
     throw new Error('maxImageSize must be an integer from 256 to 4096');
   }
-  //A saved job from before turns has no maxTurns: it had one turn.
   const turns = maxTurns === undefined ? 1 : maxTurns;
   if (!isInteger(turns) || turns < 1 || turns > MAX_TURNS) {
     throw new Error(`maxTurns must be an integer from 1 to ${MAX_TURNS}`);
@@ -163,7 +152,6 @@ export function parseLlmOptions(raw: unknown, support: SelectionSupport): LlmOpt
   };
 }
 
-/** Reads `toolDescriptions`. An empty description is dropped, so the tool uses its default. */
 function parseToolDescriptions(raw: unknown): Partial<Record<ToolName, string>> | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) {
@@ -186,8 +174,6 @@ function parseToolDescriptions(raw: unknown): Partial<Record<ToolName, string>> 
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-/** A tag the model may name. `name` is unique in the job: a duplicate gets ` (#id)`.
- *  `aliases` are the other aliases of the tag; the model may use them too. */
 export type TagChoice = {
   tagId: number;
   name: string;
@@ -207,17 +193,8 @@ export function buildTagChoices(
   }));
 }
 
-/** A tag of the run, before buildTagChoices makes the names unique. */
 export type RunTag = { tagId: number; name: string; aliases: string[]; hint?: string };
 
-/**
- * Turns the tag entries into the tags of the run. An entry without `recursive` gives its tag
- * (a category too, as before). A recursive entry gives the tag and each of its descendants, but
- * no category tag. The entries without `recursive` come first, so their hint wins when a
- * recursive entry also has the tag. Throws a NotFoundError for a tag of another library and a
- * ValidationError for more than MAX_RESOLVED_TAGS tags. Keep `expandLlmTags`
- * (client `lib/jobs/llm/tags.ts`) in step with it.
- */
 export function resolveRunTags(db: Db, libraryId: number, entries: LlmTagOptions[]): RunTag[] {
   const descendants = db.prepare(
     `SELECT t.tag_id AS tagId, t.is_category AS isCategory
@@ -266,13 +243,8 @@ export function resolveRunTags(db: Db, libraryId: number, entries: LlmTagOptions
 
 export type TagResolver = (text: string) => { choice: TagChoice } | { error: string };
 
-/** Finds the tags of the library that a text names. An exact match first, else a match that
- *  ignores case. */
 export type LibraryTagFinder = (text: string) => TagChoice[];
 
-/** Finds the tag that a name or an alias names. The tags of the run come first: an exact
- *  match, then a match that ignores case. Else `findInLibrary` looks in the whole library. A
- *  text that names two tags is ambiguous. */
 export function buildTagResolver(
   choices: TagChoice[],
   findInLibrary?: LibraryTagFinder,
@@ -300,7 +272,6 @@ export function buildTagResolver(
   };
 }
 
-/** A LibraryTagFinder that reads the aliases of one library. */
 export function libraryTagFinder(db: Db, libraryId: number): LibraryTagFinder {
   const find = db.prepare(
     `SELECT DISTINCT a.tag_id, p.text AS name FROM aliases a
@@ -335,7 +306,6 @@ export type ToolDefinition = {
   };
 };
 
-/** The description of each tool when the options give none. */
 export const DEFAULT_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   add_tag:
     'Add one tag of the library to the file, with an optional value. The tag can be any tag ' +
@@ -442,8 +412,6 @@ export function buildRecommendTagTool(
   };
 }
 
-/** The definitions of the tools, in the order of `tools`. A tool with no entry in
- *  `descriptions` gets its default description. */
 export function buildToolDefinitions(
   tools: readonly ToolName[],
   descriptions: Partial<Record<ToolName, string>> = {},
@@ -493,10 +461,6 @@ export function describeAppliedTags(
   });
 }
 
-/** The tag part of the first message: the data that get_tag gives for each tag of the run
- *  (`details`, in the same order as `choices`), with the hint of the tag. It is the same for
- *  each file, and it comes before the file part, so an endpoint with a prompt cache can use the
- *  cache. Empty when the run has no tags. */
 export function buildTagText(choices: TagChoice[], details: TagLookup[]): string {
   if (choices.length === 0) return '';
   const tags = choices.map((choice, index) => ({
@@ -506,7 +470,6 @@ export function buildTagText(choices: TagChoice[], details: TagLookup[]): string
   return ['Tags you can use:', JSON.stringify({ tags }, null, 2)].join('\n');
 }
 
-/** The file part of the first message. */
 export function buildUserText(metadata: FileMetadata): string {
   return ['File metadata:', JSON.stringify(metadata, null, 2)].join('\n');
 }
@@ -623,8 +586,6 @@ function parseRecommendTag(args: Record<string, unknown>): ParsedToolCall {
   return { ok: true, tool: 'recommend_tag', name: text, description: description.trim() };
 }
 
-/** Reads the tool calls of one model reply. A call that is not usable gets a reason. Only the
- *  tools of the run are accepted. The result has one entry for each call, in the same order. */
 export function parseToolCalls(
   toolCalls: unknown,
   tools: ToolName[],
@@ -666,16 +627,13 @@ export type AppliedOutcome = 'applied' | 'duplicate' | 'invalid' | 'found' | 're
 
 export type AppliedEntry = {
   tool: string | null;
-  /** add_tag: the tag. get_tag: the alias. recommend_tag: the name of the new tag. */
   tag: string | null;
   value: string | null;
   valueType: ValueType | null;
   unsure: boolean;
   outcome: AppliedOutcome;
   reason?: string;
-  /** recommend_tag only. */
   description?: string;
-  /** get_tag only: the JSON that the model gets back. */
   result?: string;
 };
 
@@ -687,35 +645,25 @@ export type ApplyTotals = {
   tagLookups: number;
 };
 
-/** One relationship of a tag to another tag, with its values. A parent is in `parents`, not
- *  here. */
 export type TagLookupRelation = {
   tag: string;
-  /** The text, number, and tag values of the relationship. A tag value is the tag name. */
   values?: (string | number)[];
-  /** True when the tag is a component of the other tag. */
   component?: boolean;
 };
 
-/** One tag that get_tag returns to the model. The job also puts one for each tag of the run
- *  in the first message. */
 export type TagLookup = {
   name: string;
   aliases: string[];
   isCategory: boolean;
   parents: string[];
   children: string[];
-  /** The number of children that are not in `children`, when the list is cut. */
   moreChildren?: number;
   relationships: TagLookupRelation[];
   wiki: string;
   fileCount: number;
-  /** The text to give to add_tag. It is the name, or the name with the tag id when two tags
-   *  of the run have the same name. */
   addTagName: string;
 };
 
-/** Describes one tag of the library for the model. */
 export function describeTag(
   db: Db,
   libraryId: number,
@@ -765,8 +713,6 @@ export function describeTag(
   };
 }
 
-/** Finds the tags of the library with this alias: an exact match first, else a match that
- *  ignores case. */
 export function lookupTags(
   db: Db,
   libraryId: number,
@@ -793,7 +739,6 @@ function tagNameExists(db: Db, libraryId: number, name: string): boolean {
   );
 }
 
-/** The text that the model gets back for one entry, in the next turn. */
 function toolResultText(entry: AppliedEntry): string {
   switch (entry.outcome) {
     case 'applied':
@@ -809,10 +754,6 @@ function toolResultText(entry: AppliedEntry): string {
   }
 }
 
-/** Writes the calls for one file in one transaction. Adding a tag is idempotent; each value
- *  is added again, so two calls with the same value give two values. get_tag and
- *  recommend_tag change nothing in the database. `results` has the text for the model, one
- *  for each call. */
 export function applyToolCalls(
   db: Db,
   libraryId: number,
@@ -946,15 +887,13 @@ export function applyToolCalls(
 
 export type LoadedImage = {
   jpeg: Buffer;
-  width: number; //Size of the resized image that the model gets
+  width: number;
   height: number;
   sourceWidth: number | null;
   sourceHeight: number | null;
   sourceFormat: string | null;
 };
 
-/** Reads and resizes one file. Returns null when the file has no readable copy in the library
- *  or is too large. Throws when sharp cannot decode the bytes. */
 export type ImageLoader = (
   db: Db,
   fileId: number,
@@ -1020,7 +959,6 @@ export default class LlmModule implements JobModule<LlmOptions> {
 type Exchange = {
   fileId: number;
   path: string;
-  /** 1 for the first request of the file. A later turn logs only its new messages. */
   turn: number;
   durationMs: number;
   request: { messages: unknown[] };
@@ -1034,21 +972,16 @@ type Exchange = {
   };
   error?: string;
   applied: AppliedEntry[];
-  /** The tool result text for each entry of `applied`, in order. The next turn sends it to the
-   *  model; after the last turn the job does not send it. */
   results?: string[];
   note?: string;
 };
 
-/** A file with at least one tag or value that the model marked as unsure. */
 type ReviewFile = {
   fileId: number;
   path: string;
   entries: AppliedEntry[];
 };
 
-/** A new tag that the model recommends. The same name (case ignored) from more files adds to
- *  `count` and to `files` (the first MAX_RECOMMENDATION_FILES). The first description stays. */
 type Recommendation = {
   name: string;
   description: string;
@@ -1071,7 +1004,7 @@ type Counters = {
   invalidToolCalls: number;
   turnLimitReached: number;
   requestErrors: number;
-  filesProcessed: number; //Files whose processing ended, for any reason
+  filesProcessed: number;
   skippedNotImage: number;
   unreadableImages: number;
   filesNotInLibrary: number;
@@ -1096,7 +1029,6 @@ class LlmJob implements Job {
 
   private walker: DbSelectionWalker;
   private choices: TagChoice[];
-  /** The tags of the run with their get_tag data, read one time when the job is created. */
   private tagText: string;
   private tools: ToolDefinition[];
   private findInLibrary: LibraryTagFinder;
@@ -1154,7 +1086,6 @@ class LlmJob implements Job {
 
     const record = libOps.getLibraryById(db, options.libraryId);
     if (!record) throw new Error('Library not found');
-    //Resolving the tags now fails job creation (400) instead of failing mid-run.
     this.choices = buildTagChoices(resolveRunTags(db, options.libraryId, options.tags));
     this.tagText = buildTagText(
       this.choices,
@@ -1169,11 +1100,6 @@ class LlmJob implements Job {
     });
   }
 
-  /**
-   * Takes at most one walker step, then starts its request without waiting for the reply.
-   * Up to `settings.maxConcurrentRequests` requests run at the same time. When that many run,
-   * the next step waits until one of them ends.
-   */
   execute() {
     if (this.finished) return;
     if (!this.walkerDone) {
@@ -1185,8 +1111,6 @@ class LlmJob implements Job {
         return;
       }
       if (step.done) this.walkerDone = true;
-      //The image comes from the file's shown location (`findContent` by file id).
-      //The tags go to entry.fileId.
       else if (step.entry) this.start(step.entry.path, step.entry.fileId);
     }
     this.advance();
@@ -1212,7 +1136,6 @@ class LlmJob implements Job {
       });
   }
 
-  /** Asks for the next step, completes the job, or parks until a request ends. */
   private advance() {
     if (this.finished) return;
     if (this.walkerDone) {
@@ -1295,7 +1218,6 @@ class LlmJob implements Job {
         content: [...tagPart, { type: 'text', text }, { type: 'image_url', image_url: { url } }],
       },
     ];
-    //The log copy has the image marker in place of the bytes.
     let logged: unknown[] = [
       { role: 'system', content: cap(this.options.prompt) },
       {
@@ -1312,8 +1234,6 @@ class LlmJob implements Job {
     const fileEntries: AppliedEntry[] = [];
     try {
       for (let turn = 1; turn <= this.options.maxTurns; turn++) {
-        //With more than 1 turn, the last request tells the model that no result comes back.
-        //It is a user message: some chat templates accept a system message only at the start.
         if (turn === this.options.maxTurns && turn > 1) {
           const notice = { role: 'user', content: finalTurnMessage(this.options.tools) };
           messages.push(notice);
@@ -1372,7 +1292,6 @@ class LlmJob implements Job {
         }
         this.record(exchange);
 
-        //The next turn sends the reply and one tool result for each call.
         const ids = rawCalls.map((_, i) => `call_${turn}_${i}`);
         const assistantCalls = rawCalls.map((call, i) => {
           const c = call as { id?: unknown; type?: unknown; function?: Record<string, unknown> };
@@ -1398,7 +1317,6 @@ class LlmJob implements Job {
     }
   }
 
-  /** Sends one request and logs a failed one. Returns null when the file stops here. */
   private async send(
     messages: unknown[],
     exchange: Exchange,
@@ -1448,7 +1366,6 @@ class LlmJob implements Job {
     this.errorsInARow = 0;
 
     const message = choice.message;
-    //Some servers (Ollama, OpenRouter) put the reasoning in `reasoning`.
     const reasoning =
       typeof message.reasoning_content === 'string'
         ? message.reasoning_content
@@ -1489,7 +1406,6 @@ class LlmJob implements Job {
     if (this.errorsInARow >= MAX_REQUEST_ERRORS_IN_A_ROW) this.fail(error);
   }
 
-  /** Keeps the first MAX_RECOMMENDATIONS names; `tagsRecommended` counts all of them. */
   private addRecommendation(entry: AppliedEntry, fileId: number, path: string) {
     const key = (entry.tag ?? '').toLowerCase();
     let recommendation = this.recommendations.get(key);
@@ -1516,7 +1432,6 @@ class LlmJob implements Job {
     }
   }
 
-  /** Keeps the first MAX_REVIEW_FILES files; `filesToReview` counts all of them. */
   private addReview(file: ReviewFile) {
     this.counters.filesToReview++;
     if (this.review.length < MAX_REVIEW_FILES) this.review.push(file);

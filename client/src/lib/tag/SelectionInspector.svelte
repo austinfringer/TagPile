@@ -20,32 +20,21 @@
     canTag = false,
     onResetPreview,
   }: {
-    /** The most recently selected file, with locations and instances. */
     detail: QueriedFile | null;
-    /** Selected file ids in selection order. */
     selection: number[];
     filesById: ReadonlyMap<number, FileSummary>;
     tagInfo?: ReadonlyMap<number, TagSummary>;
-    /** The tag graph of the library. The tag list groups the tags by category with it. */
     tagIndex?: TagGraphIndex | null;
-    /** Set when the most recent entry is a folder. It replaces the deck and the file detail. */
     folder?: FolderInfo | null;
-    /** Selected folder paths, for the selection count. */
     directories?: string[];
-    /** The user may tag files, so they may reset a custom folder preview. */
     canTag?: boolean;
-    /** Called when the user resets the custom folder preview. */
     onResetPreview?: () => void;
   } = $props();
 
-  /** The deck shows the last files selected, most recent on top, fanned to the top-left.
-   *  Clicking it opens the full-screen stack viewer. */
   const deckFiles = $derived(selection.slice(-3));
 
   let viewerOpen = $state(false);
 
-  /** Preview images for the deck cards; a file with no preview keeps its extension
-   *  placeholder. */
   $effect(() => ensurePreviews(deckFiles));
   const deckSources = $derived(deckFiles.map((fileId) => previewSource(fileId)));
 

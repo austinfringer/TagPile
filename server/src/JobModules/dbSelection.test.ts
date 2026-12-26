@@ -104,7 +104,6 @@ describe('DbSelectionWalker', () => {
     expect(counters.missing).toBe(1);
   });
 
-  /** A second location with other bytes, on the same file. */
   const addVariant = (fileId: number, path: string) =>
     seedLocation(db, fileId, {
       libraryId: lib,

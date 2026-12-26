@@ -1,16 +1,3 @@
-//Routes for the preview cache: one preview per request, or a batch for grids, and the named
-//assets of a preview (for example the hover strip of a video). Previews are content-addressed,
-//but every endpoint resolves its inputs through the caller's visible libraries first, so a
-//preview never crosses a visibility boundary. The routes do not know any media format: the
-//preview service and its generators decide what a file gets.
-//
-//A file with no preview (an unsupported type, or anything that could not be generated)
-//answers 204 on the single route and is omitted from the batch response. The client falls
-//back to its placeholder in both cases.
-//
-//The batch route does not wait for generation. It returns the cached previews, queues the
-//rest, and lists their ids in `pending`. The client asks again for those ids later.
-
 import { Router, type Request, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { NotFoundError } from '../db/errors.ts';
@@ -27,11 +14,8 @@ type PreviewsDeps = {
 
 export const MAX_BATCH_PREVIEWS = 500;
 
-/** The asset URL carries `?v=<hash prefix>`, so the browser may keep an asset. */
 const ASSET_CACHE_CONTROL = 'private, max-age=86400';
 
-/** Builds the `getSource` callback the preview service expects: a non-missing location in a
- *  library the caller can read (see `findContent`). */
 function sourceLookup(db: Db, libraryIds: readonly number[]): GetSource {
   return async (hash) => {
     const location = await findContent(db, { contentHash: hash }, libraryIds);
@@ -40,7 +24,6 @@ function sourceLookup(db: Db, libraryIds: readonly number[]): GetSource {
   };
 }
 
-/** The wire form of a preview: the thumbnail inline, and a URL for each asset. */
 function previewEntry(fileId: number, hash: string, record: PreviewRecord) {
   const assets = Object.fromEntries(
     record.assets.map(({ name, mime, info }) => [
@@ -60,7 +43,6 @@ function previewEntry(fileId: number, hash: string, record: PreviewRecord) {
 export function previewsRouter({ db, previewService }: PreviewsDeps) {
   const router = Router();
 
-  /** The hash and source lookup of the `:id` file, or null after a 400 or 404 reply. */
   function visibleFile(req: Request, res: Response) {
     const fileId = parseId(req.params.id);
     if (fileId === null) {
@@ -94,7 +76,6 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
     }
   });
 
-  /** The thumbnail of one location's content. 404 when the caller cannot read the library. */
   router.get('/previews/locations/:locationId', async (req, res) => {
     const locationId = parseId(req.params.locationId);
     if (locationId === null) {
@@ -170,8 +151,6 @@ export function previewsRouter({ db, previewService }: PreviewsDeps) {
     for (const { fileId, hash } of visible) {
       const lookup = lookups.get(hash);
       if (lookup === 'pending') pending.push(fileId);
-      //A failed generation and an empty record both mean no preview: the client uses its
-      //placeholder.
       else if (lookup && lookup !== 'failed' && lookup.thumbnail) {
         previews.push(previewEntry(fileId, hash, lookup));
       }

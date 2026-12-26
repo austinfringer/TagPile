@@ -65,7 +65,6 @@ registerJobType('json-import', {
     if (Array.isArray(options.paths)) {
       const paths = options.paths as JsonImportPathOptions[];
       parts.push(`Paths: ${paths.map(pathDescription).join('; ')}`);
-      //Legacy: one set of create options for the whole job.
       if (options.createIfMissing === true) {
         const text = createDescription(options);
         parts.push(text.charAt(0).toUpperCase() + text.slice(1));

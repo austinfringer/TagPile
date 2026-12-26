@@ -8,12 +8,12 @@ import { mergeFiles } from '../db/group_operations.ts';
 
 describe('library file routes', () => {
   const { app, db } = createTestApp();
-  let alice: string; //owner of A
-  let carol: string; //viewer of A
-  let bob: string; //owner of B, not a member of A
+  let alice: string;
+  let carol: string;
+  let bob: string;
   let libA: number;
   let libB: number;
-  let files: number[]; //in A, by path a.jpg, b.png, c.txt
+  let files: number[];
   let fileB: number;
   let seq = 0;
 
@@ -234,7 +234,7 @@ describe('library file routes', () => {
     it('adds exemplar to each instance of GET /files/:fileId', async () => {
       const t1 = tag();
       const t2 = tag();
-      const t3 = tag(); //exemplar only, not on the file
+      const t3 = tag();
       tagOps.tagFile(db, files[2]!, t1, libA);
       tagOps.tagFile(db, files[2]!, t2, libA);
       const userId = (db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string }).id;
@@ -432,7 +432,6 @@ describe('library file routes', () => {
       await send('post', path, { kind: 'text', text: '' }).expect(400);
       await send('post', path, { kind: 'colour' }).expect(400);
       await send('post', path, { kind: 'anchor', anchor: { tStart: 'x' } }).expect(400);
-      //Passes the shape check; the DB layer rejects the range.
       await send('post', path, { kind: 'anchor', anchor: { tStart: 5, tEnd: 1 } }).expect(400);
       await send('post', path, { kind: 'tag', refTagId: tag(libB) }).expect(404);
       await send('post', path, { kind: 'tag', refTagId: t }).expect(400);
@@ -505,7 +504,7 @@ describe('library file routes', () => {
         ops: [
           { op: 'tag', tagId: t },
           { op: 'addValue', tagId: t, value: { kind: 'tag', refTagId: ref } },
-          { op: 'addValue', tagId: t, value: { kind: 'tag', refTagId: ref } }, //duplicate ref
+          { op: 'addValue', tagId: t, value: { kind: 'tag', refTagId: ref } },
         ],
       });
       expect(res.status).toBe(409);

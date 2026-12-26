@@ -8,7 +8,7 @@ import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/he
 describe('library selection routes', () => {
   const { app, db } = createTestApp();
   let alice: string;
-  let carol: string; //viewer
+  let carol: string;
   let libA: number;
   let ids: Record<string, number>;
   let cat: number;

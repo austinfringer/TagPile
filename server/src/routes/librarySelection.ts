@@ -1,6 +1,3 @@
-//Library-scoped routes that act on a client selection: files and folders, with an optional
-//search query for the folders. Mounted under /api/libraries/:libraryId behind libraryScope.
-
 import { Router } from 'express';
 import type { Db } from '../db/index.ts';
 import { getFileSummaries } from '../db/file_operations.ts';
@@ -22,14 +19,11 @@ import { requireCapability, scopeOf } from './libraryScope.ts';
 import { sendError } from './util.ts';
 
 export const MAX_RESOLVE_FILES = 5000;
-/** The most files that `/tag-counts` walks for a selection. Past it, the counts cover the first files only. */
 export const MAX_COUNT_FILES = 100_000;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Reads `{ fileIds?, directories?, query? }` with API paths. Returns the job selection
- *  (stored paths, '.' for the library root), or an error message. */
 export function parseClientSelection(raw: unknown): JobSelection | string {
   if (!isObject(raw)) return 'selection must be an object';
   let directories: string[] = [];
@@ -58,7 +52,6 @@ export function librarySelectionRouter({ db }: { db: Db }) {
   const canRead = requireCapability('can_read');
   const canTag = requireCapability('can_tag_files');
 
-  /** Walks the selection. Keeps at most `keep` ids; returns them with the total. */
   const walk = (selection: JobSelection, libraryId: number, keep: number) => {
     const walker = new DbSelectionWalker({ db, libraryId, selection });
     const fileIds: number[] = [];
@@ -138,8 +131,6 @@ export function librarySelectionRouter({ db }: { db: Db }) {
                 tagOps.untagFile(db, fileId, op.tagId, libraryId);
                 break;
               case 'addValue':
-                //Applies the tag first. A value that the file has already is not added
-                //again, so the same op twice changes nothing.
                 tagOps.tagFile(db, fileId, op.tagId, libraryId);
                 if (!hasEqualValue(db, fileId, op.tagId, op.value)) {
                   applyValue(db, fileId, op.tagId, op.value, libraryId);
@@ -155,8 +146,6 @@ export function librarySelectionRouter({ db }: { db: Db }) {
     }
   });
 
-  /** Tag counts over a set of files: `{ query }` counts the files that match a search query
-   *  (all pages), `{ selection }` counts a client selection. Returns `{ counts, total, truncated }`. */
   router.post('/tag-counts', canRead, (req, res) => {
     const body = isObject(req.body) ? req.body : {};
     const libraryId = scopeOf(res).library.library_id;

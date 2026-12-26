@@ -41,7 +41,6 @@ const TAGS: TagSummary[] = [
   },
 ];
 
-/** The tag graph: Landscape is a child of the category Art. */
 const GRAPH: TagGraph = {
   tags: [...TAGS]
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -51,7 +50,6 @@ const GRAPH: TagGraph = {
   ],
 };
 
-/** The counts in the view. */
 const COUNTS = { 6: 2, 7: 1, 8: 1 };
 
 const file = (fileId: number, name: string, type: string): FileSummary => ({
@@ -75,7 +73,6 @@ const FILES = [
 
 const FOLDER_FILE = file(10, 'alpine-lake.jpg', 'image');
 
-/** Stubs global fetch: one library, the tags, and three files for each search. */
 function stubFetch() {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -134,7 +131,6 @@ function stubFetch() {
   });
   return {
     calls,
-    /** The `q` parameter of each file search, in request order. */
     searches: () =>
       calls
         .filter((c) => /\/files(\?|$)/.test(c.url))
@@ -153,7 +149,6 @@ async function renderLoaded() {
   return fetched;
 }
 
-/** Renders the page in Folders mode (the stored mode). */
 function stubFetch2() {
   localStorage.setItem('tagpile.viewMode', 'folders');
   const fetched = stubFetch();
@@ -176,7 +171,6 @@ describe('BrowsePage', () => {
     await renderLoaded();
 
     expect(screen.getByRole('heading', { name: 'Browse' })).toBeInTheDocument();
-    // With no category and no tag search, the browser ranks the common tags, without categories.
     expect(screen.getByLabelText('Category')).toHaveValue('');
     expect(screen.getByText('Most used tags in the library')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Art' })).not.toBeInTheDocument();
@@ -201,12 +195,10 @@ describe('BrowsePage', () => {
     expect(chip).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(searches()).toContain('Landscape'));
 
-    // A name with a space goes in quotes.
     await fireEvent.click(screen.getByRole('button', { name: 'black cat' }));
     expect(searchInput()).toHaveValue('Landscape "black cat"');
     await waitFor(() => expect(searches()).toContain('Landscape "black cat"'));
 
-    // A second click removes the tag from the query.
     await fireEvent.click(chip);
     expect(searchInput()).toHaveValue('"black cat"');
     expect(chip).not.toHaveAttribute('aria-pressed');
@@ -246,7 +238,6 @@ describe('BrowsePage', () => {
     expect(searchInput()).toHaveValue('sort:-size');
     await waitFor(() => expect(searches()).toContain('sort:-size'));
 
-    // The control shows a query that the user typed.
     await fireEvent.input(searchInput(), { target: { value: 'Moody sort:created_at' } });
     await waitFor(() => expect(screen.getByLabelText('Sort')).toHaveValue('created_at'));
   });
@@ -387,7 +378,6 @@ describe('BrowsePage', () => {
     await fireEvent.dblClick(await screen.findByRole('button', { name: /trips/ }));
     await waitFor(() => expect(queryParam('path')).toBe('trips'));
 
-    // The user goes to another page and comes back to `/` with no `?path=`.
     cleanup();
     setQueryParam('path', null, { replace: true });
     render(BrowsePage, { debounceMs: 1 });
@@ -410,7 +400,6 @@ describe('BrowsePage', () => {
     expect(selectionIds()).toEqual([10]);
     expect(screen.queryByText('forest.png')).not.toBeInTheDocument();
 
-    // Escape closes the view first, and keeps the selection.
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(await screen.findByText('clip.mp4')).toBeInTheDocument();
     expect(selectionIds()).toEqual([10]);

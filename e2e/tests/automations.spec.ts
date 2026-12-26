@@ -8,7 +8,6 @@ test('an admin saves an automation and runs it from the file context menu', asyn
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL('/');
 
-  // Another spec can own a library on this root already (roots may not overlap): reuse it.
   const rootPath = process.env.E2E_LIBRARY_ROOT;
   const created = await page.request.post('/api/libraries', {
     data: { name: 'E2E', rootPath },

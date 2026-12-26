@@ -14,7 +14,6 @@
 
   const source = $derived(previewSource(log.fileId));
   const entries = $derived(sortedEntries(log.entries));
-  /** The closed row shows the applied and uncertain tags; the table shows every tag. */
   const shown = $derived(
     entries.filter((entry) => entry.verdict === 'applied' || entry.verdict === 'uncertain'),
   );

@@ -48,7 +48,6 @@ const GRAPH: TagGraph = {
   ],
 };
 
-/** The tag page data of a graph node: enough for the tag view in the center. */
 function detail(tagId: number): TagDetail {
   const tag = GRAPH.tags.find((t) => t.tagId === tagId)!;
   return {
@@ -117,7 +116,6 @@ describe('ManageTagsPage', () => {
     expect(await screen.findByLabelText('Category')).toHaveValue('/');
     await waitFor(() => expect(within(tree()).getByText('Character')).toBeInTheDocument());
     expect(within(tree()).getByText('Pet')).toBeInTheDocument();
-    // The category Character and the plain tag Pet are both closed.
     expect(within(tree()).queryByText('Mario')).not.toBeInTheDocument();
     expect(graphNode('Mario')).toBeInTheDocument();
     expect(graphNode('Overalls')).toBeInTheDocument();
@@ -132,7 +130,6 @@ describe('ManageTagsPage', () => {
     render(ManageTagsPage, { debounceMs: 0 });
     await fireEvent.input(await screen.findByLabelText('Category'), { target: { value: '' } });
     await waitFor(() => expect(screen.getByText('Most used tags')).toBeInTheDocument());
-    // The list is flat: Mario shows without its parents open.
     expect(within(tree()).getByText('Mario')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Expand / })).not.toBeInTheDocument();
   });
@@ -161,7 +158,6 @@ describe('ManageTagsPage', () => {
       within(screen.getByRole('region', { name: 'Components' })).getByText('Overalls'),
     ).toBeInTheDocument();
 
-    // The center shows the tag view of the selected tag, and the path names the tag.
     expect(window.location.pathname).toBe('/tags/3');
     expect(await within(tagView()).findByRole('heading', { name: 'Mario' })).toBeInTheDocument();
     expect(await within(tagView()).findByText('About Mario.')).toBeInTheDocument();

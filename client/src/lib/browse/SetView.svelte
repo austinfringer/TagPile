@@ -4,7 +4,6 @@
   import FolderView from '../folders/FolderView.svelte';
   import { setsStamp } from '../setsStamp.svelte';
 
-  /** The files of one set, shown as plain tiles in place of the grid. */
   let {
     libraryId,
     setId,
@@ -17,9 +16,7 @@
     setId: number;
     tileSize?: 'small' | 'medium' | 'large';
     onClose: () => void;
-    /** Called with the summaries of the files after they load. */
     onFiles?: (files: FileSummary[]) => void;
-    /** A double-click on a file: the ids of all files of the set, then the one that opened. */
     onOpenFile?: (fileIds: number[], fileId: number, locationId: number) => void;
   } = $props();
 

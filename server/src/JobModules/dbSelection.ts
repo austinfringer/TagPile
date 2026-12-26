@@ -1,7 +1,3 @@
-//The selection walker for jobs with `source: 'database'`. It finds the files in a selected
-//directory from the scanned `locations` rows, not from the disk, so an unscanned file is not
-//in the selection. The selection query filters the directory contents only.
-
 import * as Path from 'node:path';
 import type Database from 'better-sqlite3';
 import { childRange } from '../db/folder_paths.ts';
@@ -15,13 +11,8 @@ import {
   type QueuedFile,
 } from './selection.ts';
 
-/** The number of locations that one database call reads. */
 export const DB_SELECTION_PAGE = 500;
 
-/**
- * One file that the walker found, at one of its present locations. `path` and `locationId` name
- * the location. `fileId` is the file that holds it.
- */
 export type DbSelectionEntry = {
   source: 'file';
   path: string;
@@ -32,20 +23,10 @@ export type DbSelectionEntry = {
 type Statement = Database.Statement<SqlValue[]>;
 type LocationRow = { location_id: number; path: string; file_id: number; missing: number };
 
-/** A selection directory ('.' is the library root) in the stored form ('' is the root). */
 const storedDirectory = (dir: string) => (dir === '.' ? '' : dir);
 
-/**
- * Walks the selected directories in path order, then the selected file IDs. It reads the
- * directories in pages of `pageSize` locations with a keyset on `locations.path`, so it has no
- * size limit. Each step does one database call or gives at most one entry. It skips ignored
- * paths and missing locations. Without `eachLocation` it gives each file one time, at its
- * first present location. With `eachLocation`, it gives every present location, so a file with
- * 2 locations comes 2 times.
- */
 export class DbSelectionWalker {
   readonly counters = { ignored: 0, skipped: 0, notInLibrary: 0, missing: 0 };
-  /** The directories that the walk covers, after the walker removed nested ones. */
   readonly roots: string[];
 
   private db: Db;
@@ -57,16 +38,13 @@ export class DbSelectionWalker {
   private isIgnored: (path: string) => boolean;
   private hasIgnores: boolean;
   private eachLocation: boolean;
-  /** The file IDs that the walk has given. */
   private seen = new Set<number>();
   private statements = new Map<boolean, Statement>();
 
   private rootIndex = 0;
-  /** The last path read in the current root, or null before its first page. */
   private cursor: string | null = null;
   private page: LocationRow[] = [];
   private pageIndex = 0;
-  /** True when the last page of the current root was full, so more rows can follow. */
   private morePages = true;
   private fileQueue: QueuedFile[] | null = null;
 
@@ -76,7 +54,6 @@ export class DbSelectionWalker {
     selection: JobSelection;
     pageSize?: number;
     sep?: string;
-    /** Give every location in the directories, not only the first location of each file. */
     eachLocation?: boolean;
   }) {
     this.db = args.db;
@@ -141,8 +118,6 @@ export class DbSelectionWalker {
     if (last) this.cursor = last.path;
   }
 
-  /** The page query, with or without an upper bound. A path is never equal to `lo`, so
-   *  `path > lo` holds the full range. */
   private statement(bounded: boolean): Statement {
     let statement = this.statements.get(bounded);
     if (statement) return statement;
@@ -172,8 +147,6 @@ export class DbSelectionWalker {
     return { source: 'file', path: row.path, fileId: row.file_id, locationId: row.location_id };
   }
 
-  /** True when the path, or a directory between the root and the path, is on the ignore
-   *  list. The disk walk checks the same paths, so both walkers ignore the same files. */
   private ignoredBelow(root: string, path: string): boolean {
     if (!this.hasIgnores) return false;
     const sep = this.sep;

@@ -32,7 +32,7 @@ const serverPkg = JSON.parse(readFileSync(join(repoRoot, 'server/package.json'),
 const lockfile = JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8'));
 
 const version = serverPkg.version || rootPkg.version || '0.0.0';
-const nodeVersion = process.version; // e.g. v24.20.0
+const nodeVersion = process.version;
 
 const ALL_TARGETS = [
   {
@@ -117,9 +117,6 @@ function collectFilesRecursive(dir, baseDir = dir) {
   return results;
 }
 
-/** Downloads `url` to `destPath` unless the file is cached. When `expected` is set, the file
- *  (new or cached) must have that digest, `{ algorithm, digest }` with a base64 or hex digest;
- *  a file that does not match is deleted and the build stops. */
 async function downloadFile(url, destPath, expected) {
   if (!existsSync(destPath)) {
     mkdirSync(dirname(destPath), { recursive: true });
@@ -142,7 +139,6 @@ async function downloadFile(url, destPath, expected) {
   }
 }
 
-/** The SHA-256 of a Node.js release file, from the release's `SHASUMS256.txt`. */
 async function nodeArchiveSha256(archiveName) {
   const sumsPath = join(cacheDir, 'archives', `SHASUMS256-${nodeVersion}.txt`);
   await downloadFile(`https://nodejs.org/dist/${nodeVersion}/SHASUMS256.txt`, sumsPath);
@@ -153,7 +149,6 @@ async function nodeArchiveSha256(archiveName) {
   throw new Error(`${archiveName} is not in SHASUMS256.txt for Node.js ${nodeVersion}`);
 }
 
-/** The lockfile entry (version and `sha512-...` integrity) of an npm package. */
 function lockedPackage(pkgName) {
   const entry = lockfile.packages?.[`node_modules/${pkgName}`];
   if (!entry?.version || !entry.integrity?.startsWith('sha512-')) {
@@ -213,8 +208,6 @@ async function ensureNodeBinary(target) {
   return cachedBin;
 }
 
-/** Copies an npm package into `destDir`: from `node_modules` when npm installed it for this
- *  host, otherwise from the registry tarball at the version and integrity in the lockfile. */
 async function ensureNpmPackageDir(pkgName, destDir) {
   const localDir = join(repoRoot, 'node_modules', ...pkgName.split('/'));
   if (existsSync(localDir)) {
@@ -242,7 +235,6 @@ function stageNodeModules(target, stageDir) {
   const nm = join(stageDir, 'node_modules');
   mkdirSync(nm, { recursive: true });
 
-  // 1. better-sqlite3 (only lib/, package.json, LICENSE, and the single target prebuild)
   const sqliteSrc = join(repoRoot, 'node_modules/better-sqlite3');
   const sqliteDest = join(nm, 'better-sqlite3');
   mkdirSync(join(sqliteDest, 'prebuilds'), { recursive: true });
@@ -254,7 +246,6 @@ function stageNodeModules(target, stageDir) {
     join(sqliteDest, 'prebuilds', target.sqlitePrebuild),
   );
 
-  // 2. sharp (only CJS dist files, package.json, LICENSE) + its small pure-JS dependencies
   const sharpSrc = join(repoRoot, 'node_modules/sharp');
   const sharpDest = join(nm, 'sharp');
   mkdirSync(join(sharpDest, 'dist'), { recursive: true });
@@ -384,7 +375,6 @@ async function main() {
   mkdirSync(workDir, { recursive: true });
   mkdirSync(distDir, { recursive: true });
 
-  // Step 1: Build client
   console.log('1. Building client assets...');
   execFileSync('npm', ['run', 'build', '-w', 'client'], {
     cwd: repoRoot,
@@ -394,7 +384,6 @@ async function main() {
   const clientDistDir = join(repoRoot, 'client/dist');
   const seaAssets = collectFilesRecursive(clientDistDir);
 
-  // Step 2: Bundle server JS into a single CJS file with esbuild
   console.log('2. Bundling server into single CommonJS bundle...');
   const bundlePath = join(workDir, 'server-bundle.cjs');
   await esbuild.build({
@@ -427,7 +416,6 @@ async function main() {
     logLevel: 'warning',
   });
 
-  // Step 3: Build SEA preparation blob
   console.log('3. Generating Node SEA preparation blob...');
   const seaBlobPath = join(workDir, 'sea-prep.blob');
   const seaConfigPath = join(workDir, 'sea-config.json');
@@ -453,7 +441,6 @@ async function main() {
 
   const seaBlobBuffer = readFileSync(seaBlobPath);
 
-  // Step 4: Package each target OS
   for (const target of targets) {
     console.log(`4. Packaging target: ${target.id}...`);
     const stageRoot = join(workDir, `stage-${target.id}`);
@@ -469,13 +456,10 @@ async function main() {
       chmodSync(outBinPath, 0o755);
     }
 
-    // On macOS, remove existing signature before injecting SEA blob if codesign is present
     if (target.platform === 'darwin') {
       try {
         execFileSync('codesign', ['--remove-signature', outBinPath], { stdio: 'ignore' });
-      } catch {
-        // codesign not available on non-macOS hosts
-      }
+      } catch {}
     }
 
     await inject(outBinPath, 'NODE_SEA_BLOB', seaBlobBuffer, {
@@ -486,16 +470,13 @@ async function main() {
     if (target.platform === 'darwin') {
       try {
         execFileSync('codesign', ['--sign', '-', outBinPath], { stdio: 'ignore' });
-      } catch {
-        // codesign not available on non-macOS hosts
-      }
+      } catch {}
     }
 
     if (target.platform !== 'win32') {
       chmodSync(outBinPath, 0o755);
     }
 
-    // Stage native addons
     stageNodeModules(target, stageDir);
     for (const pkgName of [target.sharpPkgName, target.libvipsPkgName].filter(Boolean)) {
       await ensureNpmPackageDir(pkgName, join(stageDir, 'node_modules', ...pkgName.split('/')));

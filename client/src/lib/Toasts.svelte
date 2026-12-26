@@ -14,7 +14,6 @@
 <style lang="scss">
   @use '../styles/variables' as *;
 
-  /* Sits above the fixed .sticky-error at the bottom-right of the Tag page. */
   .toasts {
     position: fixed;
     right: 16px;

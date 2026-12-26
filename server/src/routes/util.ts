@@ -11,7 +11,6 @@ export const userIdOf = (req: Request): string => {
   return userId;
 };
 
-/** Returns the caller's user id when the caller is an admin; replies 403 and returns null otherwise. */
 export function requireAdmin(db: Db, req: Request, res: Response): string | null {
   const userId = userIdOf(req);
   const user = getUserById(db, userId);
@@ -28,16 +27,12 @@ export const parseId = (raw: unknown): number | null =>
 export const isPositiveInt = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-/** Reads a non-negative integer query parameter. A missing value gives `fallback`, a value
- *  above `max` gives `max`, and anything that is not a non-negative integer gives null. */
 export function parseQueryInt(raw: unknown, fallback: number, max = Infinity): number | null {
   if (raw === undefined) return fallback;
   if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null;
   return Math.min(Number(raw), max);
 }
 
-/** Reads a string query parameter; a missing value gives ''. Returns null for a repeated or
- *  nested parameter. */
 export function parseQueryString(raw: unknown): string | null {
   if (raw === undefined) return '';
   return typeof raw === 'string' ? raw : null;
@@ -46,8 +41,6 @@ export function parseQueryString(raw: unknown): string | null {
 export const isUniqueViolation = (error: unknown) =>
   error instanceof Error && /UNIQUE constraint failed/.test(error.message);
 
-/** Maps a db-layer error to its HTTP status and replies. Anything unknown is rethrown so the
- *  app's error handler answers 500. `extra` goes into the JSON body. */
 export function sendError(res: Response, err: unknown, extra: object = {}): void {
   const status =
     err instanceof NotFoundError

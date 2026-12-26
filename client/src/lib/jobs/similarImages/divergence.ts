@@ -1,14 +1,7 @@
-//Pure pixel math for the rapid review "overlay" view. No DOM: works on RGBA byte arrays.
-
-//Multiplier on the raw difference, so a small re-encode change still shows.
 export const DIVERGENCE_GAIN = 4;
 
-//Highlight color at full divergence (R, G, B).
 const HOT: readonly [number, number, number] = [255, 0, 110];
 
-//Write the overlay of two same-size RGBA images into `out`.
-//Where the two images agree, the pixel is their grey average, dimmed. Where they differ,
-//the pixel moves to a bright hot color: the larger the difference, the higher the saturation.
 export function overlayDivergence(
   a: Uint8ClampedArray,
   b: Uint8ClampedArray,
@@ -37,8 +30,6 @@ export function overlayDivergence(
   }
 }
 
-//Size for the shared canvas: the larger image's aspect is not assumed to match, so use the
-//first image's shape, scaled down so that no side is above `maxSide`.
 export function overlaySize(
   width: number,
   height: number,

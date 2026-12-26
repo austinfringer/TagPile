@@ -18,7 +18,6 @@
     type QuickContext,
   } from './quickApply';
 
-  /** The most ops in one batch call (`MAX_BATCH_OPS` on the server). */
   const MAX_OPS = 50;
 
   type Row =
@@ -36,13 +35,9 @@
     onClose,
   }: {
     libraryId: number;
-    /** Offer to create a tag that does not exist, and create it when the box is applied. */
     canCreate: boolean;
-    /** What the box applies to, such as "3 files". */
     targetLabel: string;
     debounceMs?: number;
-    /** Sends the ops. Throwing keeps the box open and shows the error. The parent closes the
-     *  box when it resolves. */
     onApply: (ops: BatchOp[]) => Promise<void>;
     onClose: () => void;
   } = $props();
@@ -51,7 +46,6 @@
   let caret = $state(0);
   let input = $state<HTMLInputElement | null>(null);
   let tags = $state<TagSummary[]>([]);
-  /** The context that `tags` belongs to, so stale results do not show. */
   let tagsFor = $state<string | null>(null);
   let active = $state(0);
   let dismissed = $state<string | null>(null);
@@ -82,7 +76,6 @@
         ...(create ? [{ kind: 'create', text: partial } as Row] : []),
       ];
     }
-    // Values: the number and the text go above the tags, because they are more common.
     const typed: Row[] = [];
     if (!c.ref) {
       if (!c.quoted && isNumberText(c.partial)) typed.push({ kind: 'number', text: c.partial });
@@ -105,9 +98,7 @@
           tags = res.tags;
           tagsFor = key;
         })
-        .catch(() => {
-          // Autocomplete is best-effort.
-        });
+        .catch(() => {});
     }, debounceMs);
     return () => {
       cancelled = true;
@@ -115,7 +106,6 @@
     };
   });
 
-  // A new context starts on the first row.
   $effect(() => {
     void contextKey;
     active = 0;
@@ -125,7 +115,6 @@
     caret = input?.selectionStart ?? draft.length;
   }
 
-  /** Replaces the context part with `text` and puts the caret after it. */
   async function replace(text: string, addSpace: boolean) {
     const c = context;
     if (!c) return;
@@ -145,7 +134,6 @@
     if (c.mode === 'tag') {
       if (row.kind === 'tag') void replace(quoteName(row.tag.name), false);
       else {
-        // The new tag is made when the box is applied. Close the list for this text.
         void replace(quoteName(c.partial.trim()), false).then(() => (dismissed = draft));
       }
       return;
@@ -163,7 +151,6 @@
     }
   }
 
-  /** Finds the tag with this exact name or alias, or creates it when the user may. */
   async function resolveTag(name: string): Promise<number> {
     const res = await listTags(libraryId, name, { limit: 50 });
     const match =
@@ -203,7 +190,6 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.isComposing) return;
-    // Enter applies the box; Tab picks a suggestion.
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();

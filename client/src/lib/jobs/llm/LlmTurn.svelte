@@ -16,7 +16,6 @@
     entryShown = () => true,
   }: {
     exchange: Exchange;
-    /** The turn before this one, when the log has it: it names the calls of the tool results. */
     previous?: Exchange | null;
     nextTurnLogged?: boolean;
     entryShown?: (entry: AppliedEntry) => boolean;

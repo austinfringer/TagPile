@@ -56,8 +56,6 @@ export function updatePasswordHash(db: Db, userId: string, passwordHash: string)
   );
 }
 
-/** Deletes a user and the user's sessions. Invitations and jobs keep their rows; their
- *  reference to the user becomes null. Library memberships go by `ON DELETE CASCADE`. */
 export function deleteUser(db: Db, userId: string): boolean {
   return db.transaction(() => {
     db.prepare('UPDATE refresh_tokens SET replaces = NULL WHERE user_id = ?').run(userId);
@@ -76,14 +74,12 @@ export function invalidateRefreshToken(db: Db, tokenId: string) {
   );
 }
 
-/** Revokes every session of a user. */
 export function invalidateAllRefreshTokens(db: Db, userId: string) {
   db.prepare(
     'UPDATE refresh_tokens SET revoked = 1, updated_at = ? WHERE user_id = ? AND revoked = 0',
   ).run(new Date().toISOString(), userId);
 }
 
-/** True when a newer token replaced this one, that is, the token was used for a refresh. */
 export function wasRefreshTokenRotated(db: Db, tokenId: string): boolean {
   return (
     db
@@ -92,8 +88,6 @@ export function wasRefreshTokenRotated(db: Db, tokenId: string): boolean {
   );
 }
 
-/** Deletes refresh tokens that expired before `now`. A revoked token stays until it expires,
- *  so a reuse of a rotated token is still detected. */
 export function deleteExpiredRefreshTokens(db: Db, now = new Date()): number {
   const iso = now.toISOString();
   return db.transaction(() => {

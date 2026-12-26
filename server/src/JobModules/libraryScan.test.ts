@@ -10,7 +10,6 @@ import { fakeFs, SymLink, type Tree } from '../test/fakeFs.ts';
 
 const ROOT = '/library';
 
-/** Routes lookups to one of several fake trees by library root. */
 function multiRootFs(trees: Record<string, Tree>): ScanFs {
   const fss = Object.entries(trees).map(([root, tree]) => [root, fakeFs(tree, root)] as const);
   const pick = (p: string) => {
@@ -93,7 +92,6 @@ const tagsOn = (db: Db, fileId: number) =>
     .all(fileId)
     .map((r) => r.tag_id);
 
-/** Runs the job to completion (or failure), driving it the same way JobManager would. */
 function runScan(module: LibraryScanModule, db: Db, rawOptions: unknown) {
   const callbacks = {
     stepComplete: vi.fn(),
@@ -283,7 +281,6 @@ describe('LibraryScanJob', () => {
       ].sort(),
     );
     expect(status).toMatchObject({ state: 'complete', filesCreated: 2 });
-    // The walker stats and expands entries in separate steps, then hashing takes three more steps.
     expect(steps).toBe(10);
     expect(closeSync).toHaveBeenCalledTimes(2);
   });
@@ -294,10 +291,10 @@ describe('LibraryScanJob', () => {
     const module = new LibraryScanModule({ fs, chunkSize: 4 });
     const callbacks = { stepComplete: vi.fn(), jobComplete: vi.fn(), jobFailed: vi.fn() };
     const job = module.createJob(module.parseOptions({ libraryId }), db, callbacks);
-    job.execute(); // stat the root
-    job.execute(); // read the root
-    job.execute(); // stat big.bin
-    job.execute(); // first chunk of big.bin
+    job.execute();
+    job.execute();
+    job.execute();
+    job.execute();
     job.halt?.();
     expect(closeSync).toHaveBeenCalledOnce();
     expect(files(db)).toEqual([]);
@@ -547,7 +544,6 @@ describe('LibraryScanJob', () => {
     runScan(module, db, { libraryId });
 
     delete fs.tree['gone.jpg'];
-    // Both scans can run within the same millisecond; age the rows so they count as stale.
     db.prepare('UPDATE locations SET last_seen = 1').run();
     const { status } = runScan(module, db, { libraryId });
 
@@ -557,8 +553,6 @@ describe('LibraryScanJob', () => {
   });
 
   it('counts a stale location whose file still exists on disk as on disk rather than missing', () => {
-    // A location that is stale (never seen) but whose file exists: the forward walk doesn't list
-    // it (empty root) yet existsSync says it is there.
     seedFile(db, { libraryId, path: 'a.jpg', hash: 'x', metadata: null, lastSeen: 0 });
     const fs = fakeFs({});
     fs.existsSync = () => true;
@@ -582,7 +576,6 @@ describe('LibraryScanJob', () => {
     db.prepare('UPDATE locations SET last_seen = 0').run();
     const { status } = runScan(module, db, { libraryId, subpath: 'in' });
 
-    // `inner/` shares the prefix string but is a different directory and must be left alone
     expect(status).toMatchObject({ missingLocations: 0, idleFiles: 1 });
     expect(locations(db).every((l) => l.missing === 0)).toBe(true);
   });
@@ -731,7 +724,6 @@ describe('makeIgnoreMatcher', () => {
     expect(isIgnored('docs/private/secret.txt')).toBe(true);
     expect(isIgnored('docs/public/secret.txt')).toBe(false);
     expect(isIgnored('a.txt')).toBe(false);
-    // `cache` is a name, not a substring: it must not match `mycache`
     expect(isIgnored('mycache')).toBe(false);
   });
 

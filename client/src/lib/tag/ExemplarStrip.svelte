@@ -4,7 +4,6 @@
   import { ensurePreviews, previewSource } from '../previews.svelte';
   import { navigate } from '../router.svelte';
 
-  /** A small row of exemplar previews under the wiki. The Exemplars tab edits them. */
   let {
     libraryId,
     tagId,
@@ -27,7 +26,6 @@
         if (!cancelled) exemplars = list;
       })
       .catch(() => {
-        // The strip is a preview of the Exemplars tab; that tab shows the error.
         if (!cancelled) exemplars = [];
       });
     return () => {

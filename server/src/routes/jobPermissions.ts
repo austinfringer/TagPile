@@ -3,11 +3,9 @@ import { getUserById } from '../db/auth_operations.ts';
 import { getMemberRole } from '../db/library_operations.ts';
 import type { Capability } from './libraryScope.ts';
 
-/** The capabilities each library job needs in its library. Other job types are admin-only. */
 export const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => Capability[]> = {
   'library-scan': () => ['can_manage_library'],
   'json-import': (options) => {
-    //Each path has its own createIfMissing; the top-level one is the legacy form.
     const paths = Array.isArray(options.paths) ? (options.paths as unknown[]) : [];
     const creates =
       options.createIfMissing === true ||
@@ -21,8 +19,6 @@ export const LIBRARY_JOBS: Record<string, (options: Record<string, unknown>) => 
   'similar-images': () => ['can_tag_files'],
 };
 
-/** Job types that only an admin starts by a direct `POST /api/jobs`. An automation run still
- *  uses `LIBRARY_JOBS`, so the automation visibility decides who runs these. */
 export const ADMIN_ONLY_DIRECT_START = new Set(['llm', 'decision']);
 
 export const libraryIdOf = (options: unknown): unknown =>
@@ -30,9 +26,6 @@ export const libraryIdOf = (options: unknown): unknown =>
 
 export type JobStartCheck = { ok: true } | { ok: false; status: 403 | 404; error: string };
 
-/** The rule for starting a job. A library job needs its capabilities in its library.
- *  Every other job type is admin-only. A missing or malformed libraryId passes, so that
- *  parseOptions gives the 400. */
 export function checkJobStart(
   db: Db,
   userId: string,

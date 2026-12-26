@@ -9,15 +9,12 @@
     iconSize = 48,
   }: {
     previewFileIds: number[];
-    /** True when the ids are pinned: more than 4 give a random 4. */
     pinned: boolean;
     iconSize?: number;
   } = $props();
 
   const ids = $derived(pickPreviews(previewFileIds, pinned));
-  /** The loaded previews fill the first slots, so a file with no preview leaves no gap. */
   const sources = $derived(ids.map((id) => previewSource(id)).filter((src) => src !== null));
-  /** No file has a preview: every answer is in, and none has one. */
   const none = $derived(sources.length === 0 && ids.every((id) => !previewPending(id)));
 
   $effect(() => ensurePreviews(ids));

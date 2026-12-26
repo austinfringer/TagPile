@@ -1,15 +1,4 @@
 <script lang="ts">
-  //Rapid review: one candidate pair at a time, decided with the arrow keys.
-  //The smaller file is always on the left. Left or Right merges the pair and keeps that
-  //side's cover picture. Down marks the pair as not similar. Up skips the pair; it stays pending for later.
-  //A merge or a rejection changes other pairs on the server (a pair of a merged file moves to the
-  //survivor, a rejection moves with it). So after each of them the queue is fetched again, and
-  //the review never shows a pair that the server no longer holds.
-  //Z undoes the last decision (up to 10): a merge is restored on the server, a rejection goes back
-  //to pending, a skip returns to the queue, and the undone pair shows again.
-  //A "Canon" badge marks a file that already holds more than one version: it is the canonical
-  //file of its group, and the other side is folded into it.
-  //Backslash switches to the overlay view: both images on one canvas, with bright color where they differ.
   import { onMount } from 'svelte';
   import {
     ApiError,
@@ -29,7 +18,6 @@
 
   let { libraryId, onClose }: { libraryId: number; onClose: (changed: boolean) => void } = $props();
 
-  //A small page: the queue is fetched again after each merge or rejection.
   const PAGE_SIZE = 4;
   const MAX_HISTORY = 10;
 
@@ -37,17 +25,13 @@
   type Done = {
     kind: 'merge' | 'reject' | 'skip';
     pair: SimilarCandidate;
-    /** Set for a merge: the server's handle for the undo. */
     undoId?: string;
   };
 
   let queue = $state<SimilarCandidate[]>([]);
   let total = $state(0);
-  //Keys (`fileA-fileB`, smaller id first) of the pairs skipped in this session. The server
-  //leaves them out of the list and the total.
   let skippedKeys = $state<string[]>([]);
   let decided = $state(0);
-  //The last decisions, newest last.
   let history = $state<Done[]>([]);
   let loading = $state(true);
   let busy = $state(false);
@@ -59,7 +43,6 @@
   let diffError = $state('');
 
   const current = $derived(queue[0] ?? null);
-  //Smaller file on the left; a tie keeps the server's order.
   const sides = $derived(
     current
       ? current.fileB.size < current.fileA.size
@@ -79,7 +62,6 @@
       total = page.total;
       queue = page.candidates;
     } catch (error) {
-      //A stale queue could show a pair that is gone, so show none.
       queue = [];
       showToast(error instanceof Error ? error.message : 'Could not load candidates', 'error');
     } finally {
@@ -92,7 +74,6 @@
     void load();
   });
 
-  //Load the cover images of the next pair early, so the next decision shows at once.
   $effect(() => {
     const next = queue[1];
     if (!next) return;
@@ -109,7 +90,6 @@
     });
   }
 
-  //Draw the overlay when the view is on and the pair changes. A newer run cancels an older one.
   $effect(() => {
     const order = sides;
     const canvas = diffCanvas;
@@ -174,7 +154,6 @@
         skippedKeys = skippedKeys.filter((k) => k !== key);
       }
     } catch (error) {
-      //404: the server no longer holds the pair or the merge. The entry cannot work again.
       if (error instanceof ApiError && (error.status === 404 || error.status === 400)) {
         history = history.slice(0, -1);
       }
@@ -184,7 +163,6 @@
     }
     history = history.slice(0, -1);
     await load();
-    //Show the undone pair first, then the rest.
     const key = pairKey(pair.fileA.fileId, pair.fileB.fileId);
     queue = [pair, ...queue.filter((p) => pairKey(p.fileA.fileId, p.fileB.fileId) !== key)];
     busy = false;
@@ -195,7 +173,6 @@
     const order = sides;
     if (!pair || !order || busy) return;
     if (action === 'skip') {
-      //A skip changes nothing on the server, so the queue stays valid.
       skippedKeys = [...skippedKeys, pairKey(pair.fileA.fileId, pair.fileB.fileId)];
       remember({ kind: 'skip', pair });
       total = Math.max(0, total - 1);
@@ -210,7 +187,6 @@
         await rejectCandidate(libraryId, a, b);
         remember({ kind: 'reject', pair });
       } else {
-        //The chosen side's cover becomes the cover of the merged file.
         const cover = order[action === 'left' ? 0 : 1].coverLocationId;
         const merged = await mergeCandidate(libraryId, a, b, cover);
         remember({ kind: 'merge', pair, undoId: merged.undoId });
@@ -218,8 +194,6 @@
       changed = true;
       decided++;
     } catch (error) {
-      //404: the pair is gone (another merge joined the files, or another session decided it).
-      //The fetch below shows the pairs that remain.
       if (!(error instanceof ApiError && error.status === 404)) {
         showToast(error instanceof Error ? error.message : 'The action failed', 'error');
         busy = false;
@@ -491,7 +465,6 @@
     }
   }
 
-  //Image in the middle; each file's badge and data sit beside it, next to the image.
   .stage {
     display: flex;
     flex: 1;
@@ -571,7 +544,6 @@
     gap: 12px;
   }
 
-  //The row keeps its height with no badge, so the images stay level.
   .badges {
     display: flex;
     align-items: center;

@@ -40,7 +40,6 @@
     return drafts;
   }
 
-  //A saved auto-tag job has no tool list; it used add_tag.
   function initialTools(value: unknown): string[] {
     if (!Array.isArray(value)) return ['add_tag'];
     return value.filter((name): name is string => TOOLS.some((tool) => tool.name === name));
@@ -63,7 +62,6 @@
   let maxImageSize = $state(
     typeof initialOptions.maxImageSize === 'number' ? initialOptions.maxImageSize : 1024,
   );
-  /** The description text of each tool. A tool with no saved description gets its default. */
   let descriptions = $state<Record<string, string>>(
     initialDescriptions(initialOptions.toolDescriptions),
   );
@@ -95,17 +93,14 @@
     descriptions[name] = fallback?.function.description ?? '';
   }
 
-  //A saved job from before turns has no maxTurns: it had one turn.
   let maxTurns = $state(typeof initialOptions.maxTurns === 'number' ? initialOptions.maxTurns : 1);
   const turnsValid = $derived(Number.isInteger(maxTurns) && maxTurns >= 1 && maxTurns <= MAX_TURNS);
-  /** The checked tools that need 2 or more turns, when the form has fewer. */
   const toolsThatNeedTurns = $derived(
     turnsValid && maxTurns < 2
       ? TOOLS.filter((tool) => tool.needsTurns && tools.includes(tool.name)).map((t) => t.name)
       : [],
   );
 
-  //The tag graph shows which tags a recursive entry adds. Without it the form still works.
   let graph = $state<TagGraph | null>(null);
   $effect(() => {
     const id = libraryId;

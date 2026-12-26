@@ -5,9 +5,6 @@
   import { beginLocalSelection, clientSelection, selectionCount } from '../selection.svelte';
   import { showToast } from '../toast.svelte';
 
-  /** A full Browse view in a modal. The user selects files or folders and adds them with
-   *  one button. The modal has its own selection. The shared one comes back when it
-   *  closes. */
   let {
     libraryId,
     title = 'Browse files',
@@ -20,7 +17,6 @@
     title?: string;
     addLabel?: string;
     debounceMs?: number;
-    /** Adds the selection. Throwing keeps the modal open and shows the error. */
     onAdd: (selection: ClientSelection) => Promise<void>;
     onClose: () => void;
   } = $props();

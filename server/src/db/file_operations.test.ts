@@ -50,7 +50,6 @@ describe('file_operations', () => {
     });
   });
 
-  /** Inserts a tag directly, so these tests do not depend on tagging_operations. */
   const insertTag = (lib: number = libraryId) => {
     const now = new Date().toISOString();
     return db
@@ -85,7 +84,6 @@ describe('file_operations', () => {
       const b = insertTag();
       applyTag(oldFile, a);
       applyTag(oldFile, b);
-      //The new content already has `b`, so copying must not count it again.
       applyTag(newFile, b);
 
       copyFileData(db, oldFile, newFile);

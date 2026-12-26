@@ -1,8 +1,8 @@
 # HTTP API
 
-The reference for every route of the TagPile server. The routers are in `server/src/routes/`, and `server/src/app.ts` mounts them. The client wrappers are in `client/src/lib/api.ts`.
+The reference for every route of the TagPile server. The routers are in `server/src/routes/`, and `server/src/app.ts` mounts them (see [architecture.md](architecture.md)). The client wrappers are in `client/src/lib/api.ts`.
 
-For the query language of `q`, `query`, and the `query` of a selection, see [search.md](search.md). For the tag data model, see [tags.md](tags.md).
+This page gives the request, reply, errors, and permission of each route. The behavior behind a route is in the subsystem documents: [auth.md](auth.md), [data-model.md](data-model.md), [tags.md](tags.md), [search.md](search.md), [jobs.md](jobs.md), [llm-jobs.md](llm-jobs.md), [similar-images.md](similar-images.md), [previews.md](previews.md). For the query language of `q`, `query`, and the `query` of a selection, see [the search guide](../search.md).
 
 ## Conventions
 
@@ -14,15 +14,7 @@ For the query language of `q`, `query`, and the `query` of a selection, see [sea
 
 ### Authentication
 
-| Cookie         | Holds                                                                          |
-| -------------- | ------------------------------------------------------------------------------ |
-| `jwt`          | An HS256 JWT with `userId`. It expires after 15 minutes.                       |
-| `refreshToken` | A random token. It expires 7 days after it is issued. The server keeps a hash. |
-
-- Both cookies are `HttpOnly` and `SameSite=Strict`. They are `Secure` when `COOKIE_SECURE` is on (the default with TLS).
-- Every route that is not public needs a valid `jwt`. Without it the reply is `401 { error: 'Invalid JWT' }`. A JWT is also invalid when its user is gone, or when it was issued before the user row last changed (for example a password change).
-- On a `401`, the client calls `POST /api/auth/refresh` and tries again. Each refresh rotates the refresh token, so the 7 days start again. A rotated token that comes back more than 30 seconds later revokes every session of that user.
-- The public routes are `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /health`, and `POST /invitation/redeem`.
+Every route needs a valid `jwt` cookie, else the reply is `401 { error: 'Invalid JWT' }`. The public routes are `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /health`, and `POST /invitation/redeem`. For cookies, sessions, and rate limits, see [auth.md](auth.md).
 
 ### Errors
 
@@ -41,18 +33,10 @@ Routes also use `401` (no session, or a bad username or password), `403` (no adm
 
 ### Admins, roles, and capabilities
 
-- A global admin has `users.is_admin`. An admin-only route answers `403 { error: 'Forbidden' }` to other users.
-- A library member has one role in that library. Each role gives a set of capabilities:
-
-| Role     | `can_read` | `can_create_tag` | `can_tag_files` | `can_manage_library` |
-| -------- | ---------- | ---------------- | --------------- | -------------------- |
-| `owner`  | yes        | yes              | yes             | yes                  |
-| `editor` | yes        | yes              | yes             | no                   |
-| `viewer` | yes        | no               | no              | no                   |
-
-- Under `/api/libraries/:libraryId`, the `libraryScope` middleware (`server/src/routes/libraryScope.ts`) finds the library and the role of the caller. A caller who is not a member gets `404 { error: 'Library not found' }`, the same as for a library that does not exist. A caller whose role does not have the capability of the route gets `403`.
-- A file id or tag id that is not a file or tag of the library gets `404`.
-- The global file, location, and preview routes show only data of the libraries where the caller has `can_read`. Any other id gets `404`, the same as an unknown id.
+- An admin-only route answers `403 { error: 'Forbidden' }` to other users.
+- Under `/api/libraries/:libraryId`, a caller who is not a member gets `404 { error: 'Library not found' }`. A caller whose role lacks the capability of the route gets `403`. For the roles, see [auth.md](auth.md#admins-roles-and-capabilities).
+- A file id or tag id that is not a file or tag of the library gets `404`, unless a section says otherwise.
+- The global file, location, and preview routes show only data of the libraries where the caller has `can_read`. Any other id gets `404`.
 
 ## Authentication and account
 
@@ -66,10 +50,8 @@ Routes also use `401` (no session, or a bad username or password), `403` (no adm
 | GET    | `/health`            |                                    | `{ status: 'ok' }`. With a valid `jwt`, also `version` and `uptime` (seconds).                                                                                                            |
 | POST   | `/invitation/redeem` | `{ username, password, code }`     | `200 { message }`. Creates the user and gives the roles of the invitation. It does not start a session.                                                                                   |
 
-- A password has at least 8 characters and at most 72 UTF-8 bytes. `server/src/validation.ts` and `passwordProblem` in `client/src/lib/api.ts` must agree.
-- A username has only letters, digits, and `_`.
+- For the password and username rules, see [auth.md](auth.md#passwords). A login, refresh, or password body with a wrong type gets `400`.
 - `POST /invitation/redeem` answers `400` for bad input, `401` for a code that is unknown, used, expired, or revoked, `409` for a username that exists, and `429` after 10 code failures from one IP address in 15 minutes.
-- The rate limits are in memory. A restart clears them.
 
 ## Admin: invitations, users, and LLM settings
 
@@ -90,7 +72,7 @@ All routes in this section are admin-only.
 - `expiresInSeconds` defaults to 86,400 (24 hours). The maximum is 2,592,000 (30 days).
 - `libraryRoles` is `[{ libraryId, role }]`, with `role` one of `owner`, `editor`, `viewer`. A library id can occur one time only. An unknown library gets `404`.
 - `InvitationDetails` = `{ id, createdAt, updatedAt, expiresAt, revoked, used, status, isAdmin, issuerId, issuerUsername, claimantId, claimantUsername, libraryRoles: [{ libraryId, libraryName, role }] }`. `status` is `pending`, `used`, `revoked`, or `expired`.
-- When an admin removes a user, the sessions and library memberships of the user go too. Invitations and jobs keep their rows, with a null user reference.
+- For what a user removal deletes, see [auth.md](auth.md#removing-a-user).
 - `LlmSettingsView` = `{ baseUrl, model, hasApiKey, timeoutSeconds, maxConcurrentRequests, decisionBaseUrl, decisionModel, applyThreshold, uncertainThreshold }`. The API key is write-only.
 - `LlmSettingsInput` needs `baseUrl` and `model` as strings. An empty `baseUrl` clears the endpoint. An omitted `apiKey` keeps the stored key, and `''` clears it. An omitted `timeoutSeconds` (1 to 600) or `maxConcurrentRequests` (1 to 50) goes back to its default. An omitted decision field keeps its stored value. `applyThreshold` and `uncertainThreshold` are 0 to 1, and `uncertainThreshold` must not be above `applyThreshold`. A URL must use `http` or `https`.
 
@@ -106,24 +88,14 @@ All routes in this section are admin-only.
 | DELETE | `/jobs/:id`  |                        | `204`. Deletes the job. Needs manage access.                                         |
 | DELETE | `/jobs`      |                        | `204`. Deletes every job that the caller manages.                                    |
 
-- `options` holds `libraryId`, an optional `selection`, and the fields of the job type. The job modules in `server/src/JobModules/` check them.
-- Start rule (`server/src/routes/jobPermissions.ts`): only an admin starts `llm` and `decision` by `POST /jobs` (`ADMIN_ONLY_DIRECT_START`). Then `checkJobStart` applies: a library job needs its capabilities in its library (`LIBRARY_JOBS`), and a caller who is not a member gets `404`. Any other job type is admin-only.
-
-| Job type         | Capabilities                                                                          | Selection                       |
-| ---------------- | ------------------------------------------------------------------------------------- | ------------------------------- |
-| `library-scan`   | `can_manage_library`                                                                  | disk, directories only          |
-| `json-import`    | `can_tag_files`, and `can_create_tag` when an option or a path sets `createIfMissing` | database, directories and files |
-| `llm`            | `can_tag_files`                                                                       | database, directories and files |
-| `decision`       | `can_tag_files`                                                                       | database, directories and files |
-| `similar-images` | `can_tag_files`                                                                       | database, directories and files |
-
-- Only a job that reads the database accepts a `query` in its selection.
-- Access: an admin and the user who started a job manage it. A member of the job's library sees it, and a member with `can_manage_library` also manages it. Other users do not see it.
+- `options` holds `libraryId`, an optional `selection`, and the fields of the job type (see [jobs.md](jobs.md) and [llm-jobs.md](llm-jobs.md)).
+- Who can start each job type, and who can see and manage a job: see [jobs.md](jobs.md). A library job needs its capabilities in its library; a caller who is not a member gets `404`. A direct start of `llm` or `decision` also needs an admin.
+- `PUT` and `DELETE` on a job answer `404` when the caller cannot see it, and `403` when the caller can see it but not manage it.
 - `JobSummary` = `{ id, type, status, userId, createdAt, updatedAt, startedAt, completedAt, error, options, statusData, canManage, automationId, automationName }`. `status` is `queued`, `running`, `complete`, `error`, or `halted`. `statusData` holds the counters of the job.
 
 ## Automations
 
-An automation is a saved job: a job type, its options, and an optional saved selection, in one library.
+An automation is a saved job: a job type, its options, and an optional saved selection, in one library. See [jobs.md](jobs.md).
 
 | Method | Path                   | Body                                                             | Reply                                                             |
 | ------ | ---------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -154,7 +126,7 @@ An automation is a saved job: a job type, its options, and an optional saved sel
 | DELETE | `/libraries/:id` | `can_manage_library`                                       |                        | `204`                                                    |
 
 - `Library` = `{ library_id, name, root_path, created_at, updated_at, role, permissions: { canRead, canCreateTag, canTagFiles, canManageLibrary } }`. `root_path` is `null` unless the caller is an admin or has `can_manage_library`.
-- `rootPath` must be the absolute path of an existing directory. With symbolic links resolved, it must be inside one of the `LIBRARY_ROOTS` and must not overlap the database directory. Else the reply is `400` with one fixed message. A root that overlaps another library, or a name or root that exists, gets `409`.
+- `rootPath` must pass the [library root checks](auth.md#library-roots), else the reply is `400` with one fixed message. A root that overlaps another library, or a name or root that exists, gets `409`. `name` must not be empty.
 - There are no routes to change library membership after an invitation.
 
 ## Global files and content
@@ -166,9 +138,9 @@ An automation is a saved job: a job type, its options, and an optional saved sel
 | GET    | `/locations/:locationId/content` | The bytes of one location.                                                                                                   |
 
 - In `GET /files/:id`, `locations` are the location rows with `library_name`, and `tags` are `{ tag_id, library_id, name, color }` with the resolved color. The library route `GET /libraries/:libraryId/files/:fileId` gives more detail.
-- Content: a web-ready type (the common image, video, and audio types) goes out as it is, with `Range` support. Another image converts to PNG with sharp. Other content gets `415`.
-- Content headers: `ETag: "<content hash>"`, `Cache-Control: private, no-cache`, a sandbox `Content-Security-Policy`, and `X-Content-Type-Options: nosniff`. A matching `If-None-Match` gets `304`. A file id does not name fixed bytes, because the cover can change.
-- The server reads only present locations that are regular files. It resolves symbolic links, and the real path must stay inside the real library root.
+- A bad id on these routes and on the preview routes gets `400`.
+- Content: a web-ready type supports `Range`. Another image comes as PNG. Other content gets `415`.
+- Content replies have `ETag: "<content hash>"`, and a matching `If-None-Match` gets `304`. For the headers, types, and file system checks, see [previews.md](previews.md).
 
 ## Previews
 
@@ -181,7 +153,7 @@ An automation is a saved job: a job type, its options, and an optional saved sel
 
 - `POST /previews` does not wait. It returns the cached previews, queues the others, and lists their ids in `pending`. The client asks again for those ids. A file with no preview is in no list.
 - Each entry of `previews` is `{ fileId, kind, mime, data, assets }`. `data` is the thumbnail in base64. `assets` maps a name to `{ url, mime, info }`.
-- An asset URL has `?v=<first 12 characters of the content hash>`, and the asset reply has `Cache-Control: private, max-age=86400`. The route ignores `v`.
+- For the cache and asset URLs, see [previews.md](previews.md).
 
 ## Library routes
 
@@ -217,7 +189,7 @@ All routes in the sections that follow are under `/api/libraries/:libraryId`.
 
 ### Selections
 
-A selection is `{ fileIds?: number[], directories?: string[], query?: string }`. A directory is an API folder path (`''` is the library root). `query` filters the files in `directories` only, not `fileIds`. The server reads the scanned locations (not the disk), skips missing locations, and counts each file one time.
+A selection is `{ fileIds?: number[], directories?: string[], query?: string }`. A directory is an API folder path (`''` is the library root). `query` filters the files in `directories` only, not `fileIds`. The server reads the scanned locations (not the disk), skips missing locations, and counts each file one time. `/selection/batch` does not accept `clearValues`.
 
 | Method | Path                 | Capability      | Request and reply                                                                                                                                                                                                                                                                                                                   |
 | ------ | -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -227,7 +199,7 @@ A selection is `{ fileIds?: number[], directories?: string[], query?: string }`.
 
 ### Folders
 
-The folder view comes from the paths of the locations (`server/src/db/folder_operations.ts`). There is no folder table. A folder exists when at least one location, missing or not, is below it. The root always exists.
+A folder exists when at least one location, missing or not, is below it. The root always exists. For how folders work, see [search.md](search.md).
 
 A folder path is relative to the library root. It uses `/` between segments and has no leading or trailing `/`. `''` is the root. The server reads `\` as `/` and removes repeated, leading, and trailing `/`. It rejects `.` and `..` segments and drive letters with `400`. Replies give paths in this form.
 
@@ -254,7 +226,7 @@ Preview files: when a folder has pins, `previewFileIds` holds all of them (in pi
 
 ### File groups and similar images
 
-A merged file is one file with several locations. Each file id in a request must be a file of the library, else the reply is `404 { error: 'File not found' }`. Writes need `can_tag_files`. The candidate list needs `can_read`.
+A merged file is one file with several locations (see [data-model.md](data-model.md) and [similar-images.md](similar-images.md)). Each file id in a request must be a file of the library, else the reply is `404 { error: 'File not found' }`. Writes need `can_tag_files`. The candidate list needs `can_read`.
 
 | Method | Path                                          | Body                                                                  | Reply                                                                                       |
 | ------ | --------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -270,15 +242,14 @@ A merged file is one file with several locations. Each file id in a request must
   - With `coverLocationId`, the file of that location stays, and the location becomes its cover. `400` when it is not a location of the files.
   - With `survivor: 'largest'`, the file whose shown location is the largest stays, and it keeps its cover. On a tie, the lowest id stays.
   - With neither, the file with the most tags stays. On a tie, the lowest id stays.
-  - The other files give their tags, values, exemplars, and locations to the file that stays, and then the server deletes them. Their candidate rows move to the file that stays, with a new distance. A rejected row beats a pending row.
-- Detach: moves the locations with the same content hash as the location to a new file with a copy of the tags, and records the pair as rejected. `400` when the file has one content hash only. `404` when the location is not in the library.
+  - The other files go into the file that stays.
+- Detach: `400` when the file has one content hash only. `404` when the location is not in the library.
 - Candidates: pending pairs, by distance, then by ids. `limit` defaults to 50, max 200. `exclude` is a list such as `1-2,3-4` (at most 500 pairs). The list and `total` leave these pairs out. The two ids in a pair path can be in any order.
-- Only the merge of a candidate pair gives an `undoId`. The undo restores the files, their data, locations, covers, and candidate rows from before the merge. It drops changes made to the kept file after the merge. The server keeps the last 100 snapshots in memory and loses them on restart.
-- The `similar-images` job does not add a rejected pair again.
+- Only the merge of a candidate pair gives an `undoId`. The server keeps the last 100 undo snapshots in memory and loses them on restart.
 
 ### Sets
 
-A set links files of one library that are variants of one original.
+A set links files of one library that are variants of one original (see [data-model.md](data-model.md)).
 
 | Method | Path                   | Capability      | Body and reply                                                            |
 | ------ | ---------------------- | --------------- | ------------------------------------------------------------------------- |
@@ -318,11 +289,11 @@ Reads need `can_read`. Writes need `can_create_tag`.
 | PATCH  | `/tags/:tagId/values/:valueId`         | Body `{ kind, ... }`. `kind` must be the kind of the value. Besides the three kinds above, the body can be `{ kind: 'parent', primary }` or `{ kind: 'component', recursive, attributed }`. Reply `200 { value }`.                                                                                                            |
 | DELETE | `/tags/:tagId/values/:valueId`         | `204`                                                                                                                                                                                                                                                                                                                         |
 | GET    | `/tag-graph`                           | `{ tags, edges }`. See below.                                                                                                                                                                                                                                                                                                 |
-| GET    | `/tag-export`                          | The tag export, as a JSON download. See [tag-export.md](tag-export.md).                                                                                                                                                                                                                                                       |
-| POST   | `/tag-import`                          | Body: a tag export (at most 50 MB). Reply `{ tagsCreated, tagsMatched, aliasesAdded, relationshipsAdded, valuesAdded }`. See [tag-export.md](tag-export.md).                                                                                                                                                                  |
+| GET    | `/tag-export`                          | The tag export, as a JSON download. See [tag-export.md](../tag-export.md).                                                                                                                                                                                                                                                    |
+| POST   | `/tag-import`                          | Body: a tag export (at most 50 MB). Reply `{ tagsCreated, tagsMatched, aliasesAdded, relationshipsAdded, valuesAdded }`. See [tag-export.md](../tag-export.md).                                                                                                                                                               |
 
-- `TagDetail` = `{ tag, effectiveColor, aliases, instances, parents, ancestors, children, descendants, tags }`. `tag.color` is the own color of the tag (`null` inherits). `effectiveColor` and every other `color` in a reply is the resolved color. Tag lists and the tag graph also give `colorInherited: true` for a tag with no own color. For the color rule, see [tags.md](tags.md#tags-and-aliases).
-- Alias text: the empty text and `*` get `400`. A clash among siblings gets `409`. For the rule, see [tags.md](tags.md#parents-and-names).
+- `TagDetail` = `{ tag, effectiveColor, aliases, instances, parents, ancestors, children, descendants, tags }`. `tag.color` is the own color of the tag (`null` inherits). `effectiveColor` and every other `color` in a reply is the resolved color. Tag lists and the tag graph also give `colorInherited: true` for a tag with no own color. For the color rule, see [tags.md](tags.md).
+- Alias text: the empty text and `*` get `400`. A clash among siblings gets `409`. For the rule, see [tags.md](tags.md).
 - Alias flags: `primary: true` moves the primary flag to this alias. `shorthand: true` moves the shorthand flag to this alias, and `shorthand: false` clears it. `primary: false` is valid only with `shorthand: true`: it moves the primary flag to the oldest other alias.
 - `GET /tag-graph` is for the tag browser and the Manage tags page. `tags` holds every tag of the library, ordered by name: `{ tagId, name, color, colorInherited?, isCategory, fileCount, parentName, aliases }`. `edges` holds every tag-tag relationship: `{ subjectTagId, tagId, parent, primary, component, valueCount }`. `valueCount` counts the values that are not `parent` or `component`.
 

@@ -16,8 +16,6 @@ export interface AppServices {
   llmClient: LlmClient;
 }
 
-/** `previewsDb` is the preview cache's own database, kept separate from the core db so
- *  disposable thumbnail bytes never bloat or lock the main file. */
 export function createServices(
   db: Db,
   previewsDb: Db,

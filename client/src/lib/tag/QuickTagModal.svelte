@@ -7,17 +7,12 @@
     onCancel,
     parentName,
   }: {
-    /** Create the tag. `color` is null when the tag inherits the color of its parent.
-     *  Throwing keeps the modal open and shows the error; the parent should close the
-     *  modal once it resolves. */
     onCreate: (alias: string, color: string | null) => void | Promise<void>;
     onCancel: () => void;
-    /** The name of the parent of the new tag, if it has one. */
     parentName?: string;
   } = $props();
 
   let alias = $state('');
-  /** The new tag's own color; null inherits (a tag with no parent shows the default color). */
   let color = $state<string | null>(null);
   let creating = $state(false);
   let error = $state<string | null>(null);

@@ -321,7 +321,6 @@ describe('EditTagModal', () => {
     expect(primaryBoxes[1]!.checked).toBe(false);
     expect(shorthandBoxes[1]!.checked).toBe(true);
 
-    // Selecting Primary on the second alias ('land', which was Shorthand) makes it Primary and removes Shorthand from it.
     await fireEvent.click(primaryBoxes[1]!);
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -333,13 +332,11 @@ describe('EditTagModal', () => {
       });
       const updatedPrimary = screen.getAllByLabelText('Primary alias') as HTMLInputElement[];
       const updatedShorthand = screen.getAllByLabelText('Shorthand alias') as HTMLInputElement[];
-      // 'land' is now sorted first as primary, with shorthand unchecked.
       expect(updatedPrimary[0]!.checked).toBe(true);
       expect(updatedShorthand[0]!.checked).toBe(false);
       expect(updatedPrimary[1]!.checked).toBe(false);
     });
 
-    // Add a new alias.
     const newAliasInput = screen.getByLabelText('New alias');
     await fireEvent.input(newAliasInput, { target: { value: 'scenery' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Add Alias' }));
@@ -353,7 +350,6 @@ describe('EditTagModal', () => {
       }),
     });
 
-    // Edit an alias text.
     const allAliasInputs = screen.getAllByLabelText('Alias text');
     await fireEvent.input(allAliasInputs[2]!, { target: { value: 'vista' } });
     const saveButtons = screen.getAllByRole('button', { name: 'Save' });
@@ -386,7 +382,6 @@ describe('EditTagModal', () => {
     expect((screen.getByLabelText('Recursive component') as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText('Attributed component') as HTMLInputElement).checked).toBe(true);
 
-    // Toggle Recursive on existing component value.
     await fireEvent.click(screen.getByLabelText('Recursive component'));
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -398,12 +393,10 @@ describe('EditTagModal', () => {
       });
     });
 
-    // Edit text value on tag-tag relationship.
     await fireEvent.input(screen.getByLabelText('Text value'), {
       target: { value: 'Mountain & lake views' },
     });
     const textSaveBtns = screen.getAllByRole('button', { name: 'Save' });
-    // First 2 Save buttons are for the 2 aliases; 3rd is for Text value.
     await fireEvent.click(textSaveBtns[2]!);
 
     await waitFor(() => {
@@ -416,13 +409,11 @@ describe('EditTagModal', () => {
       });
     });
 
-    // Add a new component relationship using the search bar -> displays tag chip -> Add Value.
     const relatedTagInput = screen.getByLabelText('Related tag');
     await fireEvent.input(relatedTagInput, { target: { value: 'gold' } });
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
     await fireEvent.mouseDown(screen.getByText('Golden Hour'));
 
-    // Tag chip is now displayed instead of the search input.
     expect(screen.queryByLabelText('Related tag')).not.toBeInTheDocument();
     expect(screen.getByText('Golden Hour')).toHaveClass('tag-chip');
 

@@ -32,34 +32,24 @@
     tagIndex,
   }: {
     libraryId: number;
-    /** The files to show, in order. */
     fileIds: number[];
     filesById: ReadonlyMap<number, FileSummary>;
-    /** Index in `fileIds` to open on. */
     startIndex?: number;
-    /** The location of the first slide, when the viewer opens from the folder view. */
     startLocationId?: number;
-    /** Starts the slideshow when the viewer opens. */
     autoplay?: boolean;
     onClose: () => void;
-    /** A click on a tag in the info panel. Omit to show the tags as plain chips. */
     onTagClick?: (tagName: string) => void;
-    /** The tag graph of the library. Omit it to load the graph in the info panel. */
     tagIndex?: TagGraphIndex | null;
   } = $props();
 
-  /** Choices for the time that the slideshow shows each file. */
   const INTERVALS = [2, 3, 5, 10, 30];
-  /** Number of thumbnails on each side of the current file in the filmstrip. */
   const STRIP_RADIUS = 6;
 
   let index = $state(untrack(() => startIndex));
-  /** The file list can change under the viewer; keep the index in range. */
   const clamped = $derived(Math.min(Math.max(index, 0), fileIds.length - 1));
   const fileId = $derived(fileIds[clamped] as number | undefined);
   const file = $derived(fileId === undefined ? undefined : filesById.get(fileId));
 
-  /** A file whose content the browser could not load or decode. */
   let failedId = $state<number | null>(null);
   const kind = $derived(fileId === failedId ? 'none' : viewerKind(file));
 
@@ -68,11 +58,6 @@
     index = (clamped + delta + fileIds.length) % fileIds.length;
   }
 
-  // ---- Zoom and pan (images) ----
-
-  // ---- Versions of a file (one thumbnail for each content hash) ----
-
-  /** The location the user picked on a slide. It applies to that file only. */
   let pick = $state<{ fileId: number; locationId: number } | null>(
     untrack(() => {
       const id = fileIds[Math.min(Math.max(startIndex, 0), fileIds.length - 1)];
@@ -89,7 +74,6 @@
     locationId !== undefined ? locationContentUrl(locationId) : fileContentUrl(fileId ?? 0),
   );
 
-  /** The locations of the current file, loaded when it has more than one content hash. */
   let versionList = $state<{ fileId: number; locations: FileDetailLocation[] } | null>(null);
 
   $effect(() => {
@@ -128,7 +112,6 @@
     );
   });
 
-  /** The location that represents a cluster: its first present location. */
   const representative = (cluster: LocationCluster) =>
     cluster.locations.find((l) => !l.missing) ?? cluster.locations[0]!;
 
@@ -137,7 +120,6 @@
     pick = { fileId, locationId: representative(cluster).locationId };
   }
 
-  /** Shows the next or previous version, wrapping at the ends. */
   function stepCopy(delta: number) {
     const next = clusters[(currentCluster + delta + clusters.length) % clusters.length];
     if (next) pickCluster(next);
@@ -145,7 +127,6 @@
 
   let zoom = $state<ZoomState>(FIT);
   let stage = $state<HTMLElement | null>(null);
-  /** The last pointer position of a pan in progress. */
   let drag = $state<{ x: number; y: number } | null>(null);
 
   $effect(() => {
@@ -156,7 +137,6 @@
 
   const stageSize = () => ({ width: stage?.clientWidth ?? 0, height: stage?.clientHeight ?? 0 });
 
-  /** The pointer position in pixels from the center of the stage. */
   function pointOf(event: MouseEvent): { x: number; y: number } {
     const rect = stage?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
@@ -176,7 +156,6 @@
     zoomBy(event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, pointOf(event));
   }
 
-  /** The Previous and Next buttons are on the stage; they do not zoom or pan. */
   const onButton = (event: Event) =>
     event.target instanceof Element && event.target.closest('button') !== null;
 
@@ -197,8 +176,6 @@
     drag = { x: event.clientX, y: event.clientY };
   }
 
-  // ---- Slideshow ----
-
   let playing = $state(untrack(() => autoplay));
   let seconds = $state(5);
   let media = $state<HTMLMediaElement | null>(null);
@@ -206,7 +183,6 @@
   $effect(() => {
     if (!playing || fileIds.length < 2) return;
     void fileId;
-    // Video and audio go to the next file when they end.
     if (kind === 'video' || kind === 'audio') return;
     const timer = setTimeout(() => step(1), seconds * 1000);
     return () => clearTimeout(timer);
@@ -216,14 +192,11 @@
     if (playing && fileIds.length > 1) step(1);
   }
 
-  // The browser has the next image ready when the user or the slideshow goes to it.
   $effect(() => {
     const next = fileIds[(clamped + 1) % fileIds.length];
     if (next === undefined || next === fileId) return;
     if (viewerKind(filesById.get(next)) === 'image') new Image().src = fileContentUrl(next);
   });
-
-  // ---- Filmstrip ----
 
   const strip = $derived.by(() => {
     const start = Math.max(0, clamped - STRIP_RADIUS);
@@ -233,8 +206,6 @@
   });
 
   $effect(() => ensurePreviews(strip.map((entry) => entry.id)));
-
-  // ---- Info panel ----
 
   let infoOpen = $state(false);
   let loaded = $state<QueriedFile | null>(null);
@@ -250,15 +221,11 @@
       .then((res) => {
         if (!cancelled) loaded = res.files.find((f) => f.fileId === id) ?? null;
       })
-      .catch(() => {
-        // The panel keeps the data that the grid already has.
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   });
-
-  // ---- Full screen and keyboard ----
 
   let overlay = $state<HTMLElement | null>(null);
   let fullscreen = $state(false);
@@ -269,7 +236,6 @@
   }
 
   $effect(() => {
-    // Keyboard input goes to the viewer, not to the grid tile below it.
     overlay?.focus();
     return () => {
       if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => {});

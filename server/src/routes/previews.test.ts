@@ -16,16 +16,16 @@ type TestFile = { fileId: number; path: string; bytes: Buffer };
 
 describe('preview routes', () => {
   const { app, db } = createTestApp();
-  let alice: string; //owner of A
+  let alice: string;
   let libraryA: number;
   let rootA: string;
   let rootB: string;
-  let large: TestFile; //800x600 -> resized webp preview
-  let small: TestFile; //100x100 -> served as the original
-  let text: TestFile; //txt -> no preview
-  let secret: TestFile; //in B, invisible to alice
-  let fresh: TestFile; //only requested by one batch test, so it is not cached before it
-  let broken: TestFile; //png extension, bytes that do not decode
+  let large: TestFile;
+  let small: TestFile;
+  let text: TestFile;
+  let secret: TestFile;
+  let fresh: TestFile;
+  let broken: TestFile;
 
   const getBinary = async (path: string, cookie = alice) =>
     request(app)
@@ -187,7 +187,6 @@ describe('preview routes', () => {
     const postPreviews = (ids: number[]) =>
       request(app).post('/api/previews').set('Cookie', alice).send({ ids });
 
-    /** Asks again while the server reports pending ids, as the client does. */
     async function pollPreviews(ids: number[]) {
       for (let attempt = 0; attempt < 100; attempt++) {
         const res = await postPreviews(ids);
@@ -326,7 +325,6 @@ describe('preview routes: locations and asset URLs', () => {
   });
 
   it('adds ?v=<12 characters of the content hash> to batch asset URLs', async () => {
-    //A generator that makes an asset, since the real image generator makes none.
     const previewService = new PreviewService(openDatabase(':memory:'), {
       generators: [
         {

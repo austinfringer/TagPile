@@ -24,7 +24,6 @@ import * as libOps from './library_operations.ts';
 import { migrations } from './migrations.ts';
 import * as tagOps from './tagging_operations.ts';
 
-/** Extensions that can have a preview, as `PreviewService.extensions` gives them. */
 const previewExtensions = ['png', 'jpg', 'jpeg', 'webp', 'mp4'];
 
 describe('folder_operations', () => {
@@ -37,7 +36,6 @@ describe('folder_operations', () => {
   });
   afterEach(() => db.close());
 
-  /** Adds a location at `path`. A new file is made unless `fileId` is given. */
   const add = (
     path: string,
     {
@@ -194,7 +192,6 @@ describe('folder_operations', () => {
         'd:big',
         'f:file.png',
       ]);
-      //The query filters the files that count.
       expect(names(list('', { query: 'type:image sort:-size' }).entries)).toEqual([
         'd:big',
         'd:tie',
@@ -277,7 +274,6 @@ describe('folder_operations', () => {
       add('p/sub/aa.png');
       const dir = () => list('').entries[0] as DirectoryEntry;
       expect(dir().pinned).toBe(false);
-      //By path: a.jpg, b.mp4, c.webp, d.png
       expect(dir().previewFileIds).toEqual([p[1], p[3], p[2], p[4]]);
 
       tagOps.tagFile(db, p[0]!, cat, libraryId);
@@ -298,7 +294,6 @@ describe('folder_operations', () => {
       const dir = () => list('').entries.find((e) => e.name === 'p') as DirectoryEntry;
       expect(dir()).toMatchObject({ pinned: true, previewFileIds: ids });
 
-      //A query does not filter the pins.
       expect(
         (list('', { query: 'size:>100' }).entries as DirectoryEntry[]).find((e) => e.name === 'p'),
       ).toBeUndefined();
@@ -498,7 +493,6 @@ describe('0003_folder_previews migration', () => {
         { kind: 'directory', path: 'a', pinned: true, previewFileIds: [1] },
       ]);
 
-      //The pins go with their library and with their file.
       db.prepare('DELETE FROM files WHERE file_id = 1').run();
       expect(db.prepare('SELECT COUNT(*) AS n FROM folder_previews').get()).toEqual({ n: 0 });
     } finally {

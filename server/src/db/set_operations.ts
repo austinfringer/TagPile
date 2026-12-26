@@ -1,6 +1,3 @@
-// Sets: a set links files of one library that are variants of one original. A file keeps its
-// own tags, and can be in many sets. The list views collapse the matching members of a set
-// into one entry (`groupBySets`). A set with fewer than two matching files does not show.
 import type { Db } from './index.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
 import { filesInLibrary, getFileSummaries, type FileSummary } from './file_operations.ts';
@@ -11,7 +8,6 @@ export const MAX_SET_FILES = 500;
 
 export type FileSet = { setId: number; name: string; fileIds: number[] };
 
-/** True when the library has a set with at least 2 files. Without one, a list view skips grouping. */
 export function libraryHasSets(db: Db, libraryId: number): boolean {
   return (
     db
@@ -45,7 +41,6 @@ function cleanName(name: string | undefined): string {
   return value;
 }
 
-/** Creates a set of 2 or more files. Returns the set id. */
 export function createSet(
   db: Db,
   libraryId: number,
@@ -88,7 +83,6 @@ export function addToSet(db: Db, libraryId: number, setId: number, fileIds: read
   })();
 }
 
-/** Removes files from a set. A set with no file left is deleted. */
 export function removeFromSet(
   db: Db,
   libraryId: number,
@@ -121,7 +115,6 @@ export function deleteSet(db: Db, libraryId: number, setId: number): void {
   if (changed === 0) throw new NotFoundError('Set not found');
 }
 
-/** The sets that hold a file, with the ids of all their files. */
 export function setsOfFile(db: Db, libraryId: number, fileId: number): FileSet[] {
   const sets = db
     .prepare(
@@ -140,7 +133,6 @@ export function setsOfFile(db: Db, libraryId: number, fileId: number): FileSet[]
   }));
 }
 
-/** A set with its files as summaries. */
 export function getSet(
   db: Db,
   libraryId: number,
@@ -160,7 +152,6 @@ export function getSet(
   return { setId, name: row.name, files: getFileSummaries(db, ids, libraryId) };
 }
 
-/** For each file id, the ids of the sets that hold it. */
 export function setIdsByFile(db: Db, fileIds: readonly number[]): Map<number, number[]> {
   const out = new Map<number, number[]>();
   const unique = [...new Set(fileIds)];
@@ -195,16 +186,12 @@ export function setNames(db: Db, setIds: readonly number[]): Map<number, string>
 
 export type Grouped<T> = { kind: 'item'; item: T } | { kind: 'set'; setId: number; items: T[] };
 
-/** Collapses ordered items into entries. A set with 2 or more different matching files becomes
- *  one entry at the place of its first item, and its items keep their order. An item that is in
- *  such a set shows only inside it (inside each such set, if it is in many). Any other item
- *  stays a plain entry. */
 export function groupBySets<T>(
   items: readonly T[],
   fileIdOf: (item: T) => number,
   setsOf: Map<number, number[]>,
 ): Grouped<T>[] {
-  const files = new Map<number, Set<number>>(); //set id -> distinct matching file ids
+  const files = new Map<number, Set<number>>();
   for (const item of items) {
     const fileId = fileIdOf(item);
     for (const setId of setsOf.get(fileId) ?? []) {
@@ -239,8 +226,6 @@ export type SearchEntry =
   | { kind: 'file'; file: FileSummary }
   | { kind: 'set'; setId: number; name: string; files: FileSummary[] };
 
-/** One page of the entries of ordered matching file ids, with the sets collapsed.
- *  `total` is the number of entries on all pages. */
 export function collapseFileIds(
   db: Db,
   libraryId: number,

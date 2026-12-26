@@ -24,8 +24,6 @@ export type AliasRecord = {
   is_shorthand: number;
 };
 
-/** An anchor has a time part (`tStart`, optional `tEnd`), a region part (all of `rx`, `ry`,
- *  `rw`, `rh`, as fractions from 0 to 1), or both (see docs/tags.md). */
 export type AnchorInput = {
   tStart?: number | null;
   tEnd?: number | null;
@@ -75,9 +73,7 @@ export type FileInstance = { tagId: number; name: string | null; values: FileVal
 export type TagListItem = {
   tagId: number;
   name: string;
-  /** The resolved color: the tag's own color, else the color it inherits from its parent chain. */
   color: string | null;
-  /** True when the tag has no color of its own, so `color` comes from a parent. */
   colorInherited?: boolean;
   isCategory: boolean;
   fileCount: number;
@@ -87,14 +83,11 @@ export type TagListItem = {
 export type TagHierarchyItem = {
   tagId: number;
   name: string | null;
-  /** The resolved color (see `TagListItem.color`). */
   color: string | null;
 };
 
 export type TagDetail = {
-  /** `tag.color` is the tag's own color; null means that it inherits. */
   tag: TagRecord;
-  /** The resolved color of the tag: its own color, else the inherited color. */
   effectiveColor: string | null;
   aliases: AliasRecord[];
   instances: { tagId: number; name: string | null; values: TagValue[] }[];
@@ -111,7 +104,6 @@ export function getTag(db: Db, tagId: number): TagRecord | undefined {
   return db.prepare(`SELECT * FROM tags WHERE tag_id = ?`).get(tagId) as TagRecord | undefined;
 }
 
-/** Returns the tag, or throws NotFoundError when it does not exist or is in another library. */
 export function requireTagInLibrary(db: Db, tagId: number, libraryId: number): TagRecord {
   const tag = getTag(db, tagId);
   if (!tag || tag.library_id !== libraryId) {
@@ -130,7 +122,6 @@ function touchTag(db: Db, tagId: number) {
   db.prepare(`UPDATE tags SET updated_at = ? WHERE tag_id = ?`).run(now(), tagId);
 }
 
-/** Trims the alias text. Rejects a non-string, an empty text, and the reserved text `*`. */
 export function validateAliasText(text: unknown): string {
   if (typeof text !== 'string') throw new ValidationError('Alias text must be a string');
   const trimmed = text.trim();
@@ -160,10 +151,6 @@ function aliasTextsOf(db: Db, tagId: number): string[] {
     .map((row) => (row as { text: string }).text);
 }
 
-/** Alias text is unique among siblings (docs/tags.md "Parents and names"). Throws ConflictError
- *  when another tag in the library has one of `texts` and shares a direct parent in
- *  `parentIds`, or when `parentIds` is empty and the other tag is a root too. `parentIds`
- *  defaults to the current direct parents of `tagId`. */
 export function assertSiblingUnique(
   db: Db,
   tagId: number,
@@ -202,8 +189,6 @@ export function assertSiblingUnique(
   }
 }
 
-/** Creates a tag with `alias` as its primary alias, in one transaction. When `parentId` is
- *  set, the tag gets that parent (see createParentTagValue). Returns the new tag id. */
 export function createTag(
   db: Db,
   {
@@ -244,7 +229,6 @@ export function createTag(
     );
     if (parentId !== undefined) {
       requireTagInLibrary(db, parentId, libraryId);
-      //Checks the alias against the parent's other children.
       createParentTagValue(db, tagId, parentId);
     } else {
       assertSiblingUnique(db, tagId, [text], []);
@@ -254,8 +238,6 @@ export function createTag(
   })();
 }
 
-/** Changes the given fields of the tag and sets `updated_at`. A wiki change also adds and
- *  removes the relationships of its `[[links]]` (see syncWikiLinks). */
 export function updateTag(
   db: Db,
   tagId: number,
@@ -294,10 +276,6 @@ export function updateTag(
   })();
 }
 
-//Closure maintenance. `tag_ancestors` is derived from the `parent` values, so any change
-//to the parent edges — removing one (untagTag, deleteTagValue) or deleting a tag — repairs
-//the rows of the affected tag and its descendants in the same transaction (see docs/tags.md).
-
 function properDescendantsOf(db: Db, tagId: number) {
   return db
     .prepare(`SELECT descendant_id FROM tag_ancestors WHERE ancestor_id = ? AND descendant_id != ?`)
@@ -305,9 +283,6 @@ function properDescendantsOf(db: Db, tagId: number) {
     .map((row) => (row as { descendant_id: number }).descendant_id);
 }
 
-/** Clears the non-self ancestor rows of each tag in `tagIds` and rebuilds them from the
- *  `parent` values that remain. The rebuild climbs the parent edges themselves, so the
- *  result does not depend on the (possibly stale) closure rows of other tags. */
 function rebuildAncestorsOf(db: Db, tagIds: number[]) {
   const clearAncestors = db.prepare(
     `DELETE FROM tag_ancestors WHERE descendant_id = ? AND ancestor_id != ?`,
@@ -340,26 +315,16 @@ function hasParentValue(db: Db, subjectTagId: number, tagId: number) {
   );
 }
 
-/** Repairs the closure after a `parent` edge from `subjectTagId` was removed: the rows of
- *  the subject and its descendants are rebuilt from the edges that remain. Removing an edge
- *  that points up cannot change which tags sit below the subject, so reading the descendants
- *  from the closure after the delete still gives the right set. */
 function repairClosureAfterEdgeRemoval(db: Db, subjectTagId: number) {
   const descendants = properDescendantsOf(db, subjectTagId);
   rebuildAncestorsOf(db, [subjectTagId, ...descendants]);
 }
 
-/** After a `parent` value of the subject was removed: repairs the closure, and checks the
- *  subject's aliases against its remaining siblings (it can have become a root). */
 function afterParentRemoval(db: Db, subjectTagId: number) {
   repairClosureAfterEdgeRemoval(db, subjectTagId);
   assertSiblingUnique(db, subjectTagId, aliasTextsOf(db, subjectTagId));
 }
 
-/** Deletes the tag and repairs the closure: descendants of the tag lose the rows that
- *  only existed through it, so their ancestor rows are rebuilt from the parent edges
- *  that remain (see docs/tags.md). Throws ConflictError when a child that becomes a root
- *  has an alias that another root already uses. */
 export function deleteTag(db: Db, tagId: number, libraryId: number) {
   requireTagInLibrary(db, tagId, libraryId);
   db.transaction(() => {
@@ -368,8 +333,6 @@ export function deleteTag(db: Db, tagId: number, libraryId: number) {
       .prepare(`SELECT subject_tag_id FROM tag_tag_values WHERE tag_id = ? AND kind = 'parent'`)
       .all(tagId)
       .map((row) => (row as { subject_tag_id: number }).subject_tag_id);
-    //Values that point at instances of this tag: the foreign key only cascades their
-    //payload rows.
     db.prepare(
       `DELETE FROM file_tag_values WHERE value_id IN
          (SELECT value_id FROM file_tag_value_tag WHERE ref_tag_id = ?)`,
@@ -388,9 +351,6 @@ export function deleteTag(db: Db, tagId: number, libraryId: number) {
   })();
 }
 
-//Alias Management
-
-/** Adds a non-primary alias. Its `library_id` comes from the tag. Returns the alias id. */
 export function addAlias(db: Db, tagId: number, text: string, libraryId: number): number {
   const aliasText = validateAliasText(text);
   return db.transaction(() => {
@@ -417,8 +377,6 @@ function findAliasByText(db: Db, tagId: number, text: string): AliasRecord {
   return alias;
 }
 
-/** Deletes the alias. When it was the primary, the oldest remaining alias becomes primary.
- *  The last alias of a tag cannot be deleted. */
 function removeAlias(db: Db, tagId: number, target: AliasRecord) {
   const remaining = db
     .prepare(
@@ -462,8 +420,6 @@ export function getAliasById(
   return alias;
 }
 
-/** Sets one flag column on exactly one alias of the tag. An unknown alias throws
- *  NotFoundError and changes nothing. */
 function setAliasFlag(
   db: Db,
   tagId: number,
@@ -474,7 +430,6 @@ function setAliasFlag(
   db.transaction(() => {
     requireTagInLibrary(db, tagId, libraryId);
     const alias = findAliasByText(db, tagId, text);
-    //Only one alias can hold the flag per tag. Flip all to 0, then set the new one to 1.
     db.prepare(`UPDATE aliases SET ${column} = 0 WHERE tag_id = ?`).run(tagId);
     db.prepare(`UPDATE aliases SET ${column} = 1 WHERE alias_id = ?`).run(alias.alias_id);
     touchTag(db, tagId);
@@ -489,7 +444,6 @@ export function setAliasShorthand(db: Db, tagId: number, text: string, libraryId
   setAliasFlag(db, tagId, text, libraryId, 'is_shorthand');
 }
 
-/** Updates the text of an existing alias on the tag, checking for duplicate and sibling clashes. */
 export function updateAliasText(
   db: Db,
   tagId: number,
@@ -510,7 +464,6 @@ export function updateAliasText(
   })();
 }
 
-/** Clears `is_shorthand` on one alias of the tag. */
 export function clearAliasShorthand(db: Db, tagId: number, aliasId: number, libraryId: number) {
   db.transaction(() => {
     getAliasById(db, tagId, aliasId, libraryId);
@@ -519,7 +472,6 @@ export function clearAliasShorthand(db: Db, tagId: number, aliasId: number, libr
   })();
 }
 
-/** Clears `is_primary` on one alias of the tag, promoting the oldest other alias when one exists. */
 export function clearAliasPrimary(db: Db, tagId: number, aliasId: number, libraryId: number) {
   db.transaction(() => {
     getAliasById(db, tagId, aliasId, libraryId);
@@ -540,8 +492,6 @@ export function clearAliasPrimary(db: Db, tagId: number, aliasId: number, librar
     touchTag(db, tagId);
   })();
 }
-
-//Alias Tag Interactions
 
 export function getTagPrimaryAlias(
   db: Db,
@@ -569,7 +519,6 @@ export function searchTagByAlias(
     .get(alias, libraryId) as { tag_id: number } | undefined;
 }
 
-/** The aliases of the tag, primary first. */
 export function getTagAliases(db: Db, tagId: number, libraryId: number): AliasRecord[] {
   return db
     .prepare(
@@ -577,8 +526,6 @@ export function getTagAliases(db: Db, tagId: number, libraryId: number): AliasRe
     )
     .all(tagId, libraryId) as AliasRecord[];
 }
-
-//Add and remove relationships
 
 type componentEdgeRecord = {
   component_tag_id: number;
@@ -600,8 +547,6 @@ function fileHasInstance(db: Db, fileId: number, tagId: number) {
   );
 }
 
-/** Applies `tagId` to the file, flattened: the tag's component tags come along (see docs/tags.md).
- *  The file must have a location in `libraryId` — a library may only tag content in it. */
 export function tagFile(db: Db, fileId: number, tagId: number, libraryId: number) {
   requireTagInLibrary(db, tagId, libraryId);
   requireFileInLibrary(db, fileId, libraryId);
@@ -613,7 +558,6 @@ export function tagFile(db: Db, fileId: number, tagId: number, libraryId: number
     const incrementCount = db.prepare(
       `UPDATE tags SET file_count = file_count + 1 WHERE tag_id = ?`,
     );
-    //A re-tag adds no instance, so the count only moves when the insert does.
     const addInstance = (addedTagId: number) => {
       if (insertInstance.run(fileId, addedTagId).changes > 0) incrementCount.run(addedTagId);
     };
@@ -630,7 +574,6 @@ export function tagFile(db: Db, fileId: number, tagId: number, libraryId: number
     const insertValueTag = db.prepare(
       `INSERT INTO file_tag_value_tag (value_id, file_id, ref_tag_id) VALUES (?, ?, ?)`,
     );
-    //Links instance (file, fromTagId) at instance (file, toTagId), at most one per pair.
     const ensureLink = (fromTagId: number, toTagId: number) => {
       if (findLink.get(fileId, fromTagId, toTagId)) return;
       const valueId = insertValue.run(fileId, fromTagId).lastInsertRowid;
@@ -644,7 +587,6 @@ export function tagFile(db: Db, fileId: number, tagId: number, libraryId: number
        WHERE v.subject_tag_id = ? AND v.kind = 'component'`,
     );
 
-    //One instance per (file, tag); the visited set keeps cycles from recursing forever.
     const visited = new Set<number>([tagId]);
     const applyComponents = (subjectTagId: number) => {
       for (const edge of componentEdges.all(subjectTagId) as componentEdgeRecord[]) {
@@ -663,8 +605,6 @@ export function tagFile(db: Db, fileId: number, tagId: number, libraryId: number
 export function untagFile(db: Db, fileId: number, tagId: number, libraryId: number) {
   requireTagInLibrary(db, tagId, libraryId);
   db.transaction(() => {
-    //The foreign key only cascades the payload rows of values that point at this
-    //instance; their base rows go here.
     db.prepare(
       `DELETE FROM file_tag_values WHERE value_id IN
          (SELECT value_id FROM file_tag_value_tag WHERE file_id = ? AND ref_tag_id = ?)`,
@@ -678,14 +618,10 @@ export function untagFile(db: Db, fileId: number, tagId: number, libraryId: numb
   })();
 }
 
-/** Deletes every value of the instance of `tagId` on the file; the payload rows cascade
- *  on `value_id`. The instance itself stays. */
 export function deleteFileValue(db: Db, fileId: number, tagId: number) {
   db.prepare(`DELETE FROM file_tag_values WHERE file_id = ? AND tag_id = ?`).run(fileId, tagId);
 }
 
-/** Deletes one value of the file. Throws NotFoundError when the value is not on the file or
- *  its tag is not in the library. */
 export function deleteFileValueById(db: Db, fileId: number, valueId: number, libraryId: number) {
   const value = db
     .prepare(
@@ -698,8 +634,6 @@ export function deleteFileValueById(db: Db, fileId: number, valueId: number, lib
   db.prepare(`DELETE FROM file_tag_values WHERE value_id = ?`).run(valueId);
 }
 
-/** The checks every file value writer runs: the tag is in the library, the file has a
- *  location in it, and the tag is applied to the file. */
 function requireFileInstance(db: Db, fileId: number, tagId: number, libraryId: number) {
   requireTagInLibrary(db, tagId, libraryId);
   requireFileInLibrary(db, fileId, libraryId);
@@ -768,8 +702,6 @@ export function createNumberFileValue(
   })();
 }
 
-/** True when the file already has this exact value for the tag: the same text, or the same
- *  number. A string checks text values only and a number checks number values only. */
 export function hasFileValue(
   db: Db,
   fileId: number,
@@ -787,7 +719,6 @@ export function hasFileValue(
   return db.prepare(sql).get(fileId, tagId, value) !== undefined;
 }
 
-/** True when the instance (fileId, tagId) already has a tag value that points at `refTagId`. */
 export function hasRefFileValue(db: Db, fileId: number, tagId: number, refTagId: number): boolean {
   return (
     db
@@ -800,9 +731,6 @@ export function hasRefFileValue(db: Db, fileId: number, tagId: number, refTagId:
   );
 }
 
-/** Normalizes an anchor to all six fields (missing parts are null). It must have a time part
- *  (`tStart` >= 0, `tEnd` null or >= `tStart`), a full region part (each field in [0, 1],
- *  `rx + rw <= 1`, `ry + rh <= 1`), or both. */
 function validateAnchor(anchor: AnchorInput) {
   const field = (name: keyof AnchorInput) => {
     const value = anchor[name] ?? null;
@@ -864,9 +792,6 @@ export function createAnchorFileValue(
   })();
 }
 
-/** Adds a `tag` value on instance (file, tagId) that points at instance (file, refTagId).
- *  When `refTagId` is not yet on the file, it is applied first (see docs/tags.md). Rejects
- *  `refTagId = tagId` and a second value with the same ref on the instance. */
 export function createRefFileValue(
   db: Db,
   fileId: number,
@@ -892,8 +817,6 @@ export function createRefFileValue(
   })();
 }
 
-/** Updates one value of the file in place, keeping its `value_id` and its kind. When a `tag`
- *  value points at a tag that is not yet on the file, that tag is applied first. */
 export function updateFileValueById(
   db: Db,
   fileId: number,
@@ -968,8 +891,6 @@ export function updateFileValueById(
   })();
 }
 
-/** Checks a tag-tag pair: both tags exist (NotFoundError), are in the same library and are
- *  not the same tag (ValidationError). */
 function requireTagPair(db: Db, subjectTagId: number, tagId: number, selfMessage: string) {
   const subject = requireTag(db, subjectTagId);
   const tag = requireTag(db, tagId);
@@ -979,7 +900,6 @@ function requireTagPair(db: Db, subjectTagId: number, tagId: number, selfMessage
   if (subjectTagId === tagId) throw new ValidationError(selfMessage);
 }
 
-/** Applies `tagId` to `subjectTagId`. Does nothing when the instance already exists. */
 export function tagTag(db: Db, subjectTagId: number, tagId: number) {
   requireTagPair(db, subjectTagId, tagId, `Tag ${tagId} cannot tag itself`);
   db.prepare(
@@ -987,14 +907,9 @@ export function tagTag(db: Db, subjectTagId: number, tagId: number) {
   ).run(subjectTagId, tagId);
 }
 
-/** Removes the instance of `tagId` on `subjectTagId`; its values cascade. When the
- *  instance carried a `parent` value, the closure is repaired for the subject and its
- *  descendants (see docs/tags.md), and the subject's aliases are checked against its new
- *  siblings. */
 export function untagTag(db: Db, subjectTagId: number, tagId: number) {
   db.transaction(() => {
     const hadParentEdge = hasParentValue(db, subjectTagId, tagId);
-    //Values that point at this instance: the foreign key only cascades their payload rows.
     db.prepare(
       `DELETE FROM tag_tag_values WHERE value_id IN
          (SELECT value_id FROM tag_tag_value_tag WHERE subject_tag_id = ? AND ref_tag_id = ?)`,
@@ -1007,9 +922,6 @@ export function untagTag(db: Db, subjectTagId: number, tagId: number) {
   })();
 }
 
-/** Deletes every value of the instance of `tagId` on `subjectTagId`; the payload rows
- *  cascade on `value_id`. The instance itself stays. When a `parent` value was removed,
- *  the closure is repaired for the subject and its descendants (see docs/tags.md). */
 export function deleteTagValue(db: Db, subjectTagId: number, tagId: number) {
   db.transaction(() => {
     const hadParentEdge = hasParentValue(db, subjectTagId, tagId);
@@ -1021,7 +933,6 @@ export function deleteTagValue(db: Db, subjectTagId: number, tagId: number) {
   })();
 }
 
-/** Deletes one value on the subject tag. Throws NotFoundError when the value is not on it. */
 export function deleteTagValueById(db: Db, subjectTagId: number, valueId: number) {
   db.transaction(() => {
     const value = db
@@ -1033,7 +944,6 @@ export function deleteTagValueById(db: Db, subjectTagId: number, valueId: number
   })();
 }
 
-/** Deletes the values of one kind on the instance of `tagId` on `subjectTagId`. */
 export function deleteTagValuesOfKind(db: Db, subjectTagId: number, tagId: number, kind: string) {
   db.transaction(() => {
     const removed = db
@@ -1043,8 +953,6 @@ export function deleteTagValuesOfKind(db: Db, subjectTagId: number, tagId: numbe
   })();
 }
 
-//Values
-
 function insertTagValue(db: Db, subjectTagId: number, tagId: number, kind: string): number {
   return Number(
     db
@@ -1053,8 +961,6 @@ function insertTagValue(db: Db, subjectTagId: number, tagId: number, kind: strin
   );
 }
 
-/** Adds a text value on the instance of `tagId` on `subjectTagId`; the instance is created
- *  when missing. Returns the value id. */
 export function createTextTagValue(
   db: Db,
   subjectTagId: number,
@@ -1073,8 +979,6 @@ export function createTextTagValue(
   })();
 }
 
-/** Adds a number value on the instance of `tagId` on `subjectTagId`; the instance is created
- *  when missing. Returns the value id. */
 export function createNumberTagValue(
   db: Db,
   subjectTagId: number,
@@ -1093,9 +997,6 @@ export function createNumberTagValue(
   })();
 }
 
-/** Adds a `tag` value on instance (subject, tagId) that points at instance (subject, refTagId).
- *  Both instances are created when missing. Rejects `refTagId = tagId` and a second value
- *  with the same ref on the instance. Returns the value id. */
 export function createRefTagValue(
   db: Db,
   subjectTagId: number,
@@ -1128,12 +1029,6 @@ export function createRefTagValue(
   })();
 }
 
-/** Makes `parentTagId` a parent of `tagId`: the relationship, its `parent` value, and the
- *  new `tag_ancestors` rows, in one transaction. Both tags must be in the same library.
- *  The edge is rejected when it would close a cycle — `parentTagId = tagId`, or `tagId`
- *  already an ancestor of `parentTagId`, one lookup in the closure table (see docs/tags.md) —
- *  when it already exists, or when an alias of `tagId` clashes with a child of the parent.
- *  `primary` makes it the only primary parent of `tagId`. Returns the value id. */
 export function createParentTagValue(
   db: Db,
   tagId: number,
@@ -1173,8 +1068,6 @@ export function createParentTagValue(
     db.prepare(
       `INSERT INTO tag_tag_value_parent (value_id, subject_tag_id, is_primary) VALUES (?, ?, ?)`,
     ).run(valueId, tagId, primary ? 1 : 0);
-    //Every descendant of the subject gains every ancestor of the new parent; the
-    //self rows in the closure make the parent and the subject take part themselves.
     db.prepare(
       `INSERT OR IGNORE INTO tag_ancestors (ancestor_id, descendant_id)
        SELECT a.ancestor_id, d.descendant_id
@@ -1186,13 +1079,10 @@ export function createParentTagValue(
   })();
 }
 
-/** Makes `parentTagId` the only primary parent of `tagId`. Throws NotFoundError when it is
- *  not a parent of `tagId`. */
 export function setPrimaryParent(db: Db, tagId: number, parentTagId: number) {
   setParentPrimary(db, tagId, parentTagId, true);
 }
 
-/** Sets or clears `is_primary` on the parent edge `(tagId, parentTagId)`. */
 export function setParentPrimary(db: Db, tagId: number, parentTagId: number, primary: boolean) {
   db.transaction(() => {
     const value = db
@@ -1216,7 +1106,6 @@ export function setParentPrimary(db: Db, tagId: number, parentTagId: number, pri
   })();
 }
 
-/** Updates one value of the subject tag in place, keeping its `value_id` and its kind. */
 export function updateTagValueById(
   db: Db,
   subjectTagId: number,
@@ -1292,12 +1181,6 @@ export function updateTagValueById(
   })();
 }
 
-/** Adds a `component` value to the `(tagId, componentTagId)` relationship, marking
- *  `componentTagId` as a component of `tagId`. `recursive`: the component's own components
- *  come along when the subject is applied. `attributed`: the subject instance also gets a
- *  `tag` value pointing at the component instance. Defaults match docs/tags.md's common case:
- *  applied once, linked both ways. When the component value already exists, its flags are
- *  updated. Returns the value id. */
 export function createComponentTagValue(
   db: Db,
   tagId: number,
@@ -1325,8 +1208,6 @@ export function createComponentTagValue(
   })();
 }
 
-//Reads
-
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 type tagListRow = {
@@ -1339,11 +1220,6 @@ type tagListRow = {
   matchedAlias?: string | null;
 };
 
-/** Lists the tags of the library, most used first. `q` keeps tags that have an alias
- *  starting with `q` (case-insensitive) and puts the closest match (shortest alias) first.
- *  When that shortest matching alias is not the primary alias, it is in `matchedAlias`.
- *  `parentName` is the name of the primary parent, else of any parent, for telling tags
- *  with the same name apart. */
 export function listTags(
   db: Db,
   libraryId: number,
@@ -1405,10 +1281,6 @@ export type TagGraphEdge = {
 
 export type TagGraph = { tags: TagGraphNode[]; edges: TagGraphEdge[] };
 
-/** Every tag of the library, ordered by name, and every tag-tag relationship between
- *  them. An edge is the instance of `tagId` on `subjectTagId`: `parent` and `component`
- *  tell its structural values, `valueCount` counts its other values. `aliases` holds the
- *  alias texts other than the name. */
 export function getTagGraph(db: Db, libraryId: number): TagGraph {
   const rows = db
     .prepare(
@@ -1478,9 +1350,6 @@ export function getTagGraph(db: Db, libraryId: number): TagGraph {
   };
 }
 
-/** Tag summaries keyed by `tagId`, for tags of `libraryId` only. When `includeParents` is set,
- *  the direct parents of the requested tags are included too so callers can resolve category
- *  parents without a second query. */
 export function getTagSummaries(
   db: Db,
   libraryId: number,
@@ -1519,8 +1388,6 @@ export function getTagSummaries(
   return out;
 }
 
-/** Collects every tag referenced in `instancesByFile` (instance tags, `tag` value refs, and
- *  their direct parents) and returns their summaries keyed by `tagId`. */
 export function getFileInstanceTags(
   db: Db,
   instancesByFile: Iterable<readonly FileInstance[]>,
@@ -1574,7 +1441,6 @@ function toTagValue(row: tagValueRow): TagValue | undefined {
   }
 }
 
-/** The tag, its aliases, its hierarchy, and its instances (the tags applied to it) with their values. */
 export function getTagDetail(db: Db, tagId: number, libraryId: number): TagDetail {
   const tag = requireTagInLibrary(db, tagId, libraryId);
   const aliases = getTagAliases(db, tagId, libraryId);
@@ -1677,8 +1543,6 @@ export function getTagDetail(db: Db, tagId: number, libraryId: number): TagDetai
   };
 }
 
-/** The instances of each file with their values, for tags of the library only. One query per
- *  table. Every id in `fileIds` gets an entry; instances are ordered by name. */
 export function getFileInstances(
   db: Db,
   fileIds: number[],

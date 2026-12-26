@@ -37,9 +37,6 @@ const parent = (subjectTagId: number, tagId: number) => ({
   valueCount: 0,
 });
 
-// People(1, category) > Actors(2, category) > alice(3)
-// People(1) > group(4, plain) > Musicians(5, category) > bob(6)
-// Places(7, category) > paris(8); loose(9) has no parent.
 const GRAPH: TagGraph = {
   tags: [
     node(2, 'Actors', { isCategory: true }),
@@ -133,7 +130,6 @@ describe('browseView', () => {
     if (view.kind !== 'tree') throw new Error('expected a tree');
     expect(view.roots).toEqual([2, 4]);
     expect(view.rootKey).toBe('/1');
-    // "bob" matches; "Musicians" matches by its alias "bands"; "People" is out of scope.
     expect([...view.matches!].sort()).toEqual([5, 6]);
     expect([...view.visible!].sort()).toEqual([4, 5, 6]);
   });

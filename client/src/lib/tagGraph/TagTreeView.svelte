@@ -23,22 +23,15 @@
     index: TagGraphIndex;
     rows: TreeRow[];
     selectedId?: number | null;
-    /** Lets the user drag a row onto another row (with `onLink` and `onMakeRoot`). */
     canEdit?: boolean;
-    /** The counts in the view or the selection. Omit it to show the total count only. */
     counts?: TagCounts | null;
-    /** The tags that match the search; the other rows show dim. */
     matches?: ReadonlySet<number> | null;
-    /** A flat list (the common tags): each row also shows the name of its parent. */
     flat?: boolean;
     markOf?: (tagId: number) => 'included' | 'excluded' | undefined;
     onSelect: (tagId: number, event: MouseEvent | KeyboardEvent) => void;
     onToggle: (key: string) => void;
-    /** Shows a button on category rows that shows only the tags in that category. */
     onOpenCategory?: (tagId: number) => void;
-    /** The user dropped the row of `sourceId` on the row of `targetId`. */
     onLink?: (sourceId: number, targetId: number, x: number, y: number) => void;
-    /** The user dropped the row of `sourceId` on the root area. */
     onMakeRoot?: (sourceId: number) => void;
   } = $props();
 
@@ -84,7 +77,6 @@
     if (source !== null) onMakeRoot?.(source);
   }
 
-  /** `aria-pressed` of a row: the search mark when there is one, else the selection. */
   function pressedState(tagId: number): boolean | 'mixed' | undefined {
     const mark = markOf?.(tagId);
     if (mark === 'included') return true;

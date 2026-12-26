@@ -6,7 +6,6 @@
 
   let { debounceMs = 300 }: { debounceMs?: number } = $props();
 
-  // The page shows the caller's first library.
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
   const library = $derived(libraries?.[0] ?? null);

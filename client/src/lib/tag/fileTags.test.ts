@@ -22,8 +22,6 @@ const parent = (subjectTagId: number, tagId: number) => ({
   valueCount: 0,
 });
 
-// People(1, category) > Actors(2, category) > Leads(3, plain) > alice(4)
-// Places(5, category) > paris(6); sunset(7) has no parent.
 const GRAPH: TagGraph = {
   tags: [
     node(1, 'People', true),

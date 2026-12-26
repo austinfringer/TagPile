@@ -35,14 +35,12 @@
 
   type JobsTab = 'jobs' | 'automations';
   const uid = $props.id();
-  /** The tab is in `?tab=`, so Back and a reload keep it. */
   const tab = $derived<JobsTab>(queryParam('tab') === 'automations' ? 'automations' : 'jobs');
 
   function selectTab(next: JobsTab) {
     setQueryParam('tab', next === 'jobs' ? null : next);
   }
 
-  /** The automation in the dialog: 'new', a saved id, or null when the dialog is closed. */
   let editing = $state<string | null>(null);
   let deleting = $state<AutomationSummary | null>(null);
 

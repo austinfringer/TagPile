@@ -12,7 +12,6 @@ function syncLibrary(libraryId?: number | null): void {
   storeLibraryId = libraryId;
 }
 
-/** Reactive map of known tags in the active library, keyed by `tagId`. */
 export function tagStore(): ReadonlyMap<number, TagSummary> {
   return tagsById;
 }

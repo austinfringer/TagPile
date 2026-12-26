@@ -7,9 +7,6 @@ export const TEST_USER = {
   password: 'correct-horse-battery-staple',
 };
 
-/** Seeds a single test user directly into the SQLite file the e2e server instance uses.
- *  There's no public signup endpoint (accounts are invite-only), so this mirrors what the
- *  server's own `createTestUser` test helper does, just against the running e2e database. */
 export default function globalSetup() {
   const databasePath = process.env.E2E_DATABASE_PATH;
   if (!databasePath) {

@@ -8,13 +8,10 @@ import type {
   PreviewSource,
 } from './types.ts';
 
-/** Lowercase extensions that get an image preview. Folder tiles use only these files. */
 export const IMAGE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'webp'];
 
-/** Larger originals get no preview, so one huge file cannot fill the server's memory. */
 export const MAX_IMAGE_SOURCE_BYTES = 256 * 1024 * 1024;
 
-/** Width and height of a generated thumbnail. */
 export const THUMBNAIL_SIZE = 256;
 
 const FORMAT_MIME: Record<string, string> = {
@@ -23,7 +20,6 @@ const FORMAT_MIME: Record<string, string> = {
   webp: 'image/webp',
 };
 
-/** A square webp thumbnail of any image that sharp can read. */
 export async function webpThumbnail(image: Buffer): Promise<Buffer> {
   return sharp(image).resize(THUMBNAIL_SIZE, THUMBNAIL_SIZE).webp().toBuffer();
 }
@@ -35,7 +31,6 @@ export class ImagePreviews implements PreviewGenerator {
   async generate({ path, size }: PreviewSource): Promise<GeneratedPreview | null> {
     if (size > MAX_IMAGE_SOURCE_BYTES) return null;
     const buffer = await readFile(path);
-    //A small original is the thumbnail as-is.
     const { width, height, format } = await sharp(buffer).metadata();
     const mime = format && FORMAT_MIME[format];
     if (mime && width && height && width <= 512 && height <= 512 && buffer.length <= 1024 * 1024) {

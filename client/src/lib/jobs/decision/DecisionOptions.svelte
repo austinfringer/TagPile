@@ -52,7 +52,6 @@
     typeof initialOptions.maxImageSize === 'number' ? initialOptions.maxImageSize : 1024,
   );
 
-  //The tag graph shows which tags a recursive question adds. Without it the form still works.
   let graph = $state<TagGraph | null>(null);
   $effect(() => {
     const id = libraryId;

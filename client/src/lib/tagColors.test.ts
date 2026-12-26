@@ -33,7 +33,6 @@ describe('rgb/hsl conversion', () => {
   });
 
   it('computes the known lightness of sample colors', () => {
-    // hsl lightness of #1416b2 is ~0.388, of #ec4899 ~0.604
     expect(rgbToHsl(parseHexColor('#1416b2')!).l).toBeCloseTo(0.388, 2);
     expect(rgbToHsl(parseHexColor('#ec4899')!).l).toBeCloseTo(0.604, 2);
   });
@@ -45,13 +44,13 @@ describe('tagColorSpec', () => {
   });
 
   it('dark colors get a brighter border and white text', () => {
-    const spec = tagColorSpec('#1416b2'); // lightness ~0.388
+    const spec = tagColorSpec('#1416b2');
     expect(spec.text).toBe('#ffffff');
     expect(rgbToHsl(parseHexColor(spec.border)!).l).toBeCloseTo(0.588, 2);
   });
 
   it('light colors get a darker border and dark text in the same hue', () => {
-    const spec = tagColorSpec('#ec4899'); // lightness ~0.604
+    const spec = tagColorSpec('#ec4899');
     const border = rgbToHsl(parseHexColor(spec.border)!);
     const text = parseHexColor(spec.text)!;
     expect(border.l).toBeCloseTo(0.404, 2);
@@ -61,13 +60,12 @@ describe('tagColorSpec', () => {
   });
 
   it('a color at 50% lightness is treated as light', () => {
-    const spec = tagColorSpec('#808080'); // lightness 128/255 ≈ 0.502
+    const spec = tagColorSpec('#808080');
     expect(spec.text).not.toBe('#ffffff');
     expect(rgbToHsl(parseHexColor(spec.border)!).l).toBeCloseTo(0.302, 2);
   });
 
   it('clamps the border lightness at the ends of the scale', () => {
-    // 10/255 + 0.2 ≈ 0.239 and 250/255 - 0.2 ≈ 0.780
     expect(rgbToHsl(parseHexColor(tagColorSpec('#0a0a0a').border)!).l).toBeCloseTo(0.239, 2);
     expect(rgbToHsl(parseHexColor(tagColorSpec('#fafafa').border)!).l).toBeCloseTo(0.78, 2);
   });

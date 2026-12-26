@@ -34,9 +34,6 @@ export interface Job {
 
 export interface JobModule<TOptions = unknown> {
   name: string;
-  /** Which selection kinds this job accepts, and where it finds the files in a directory
-   *  (`source`). `{ directories: false, files: false, source: 'disk' }` for a job that does
-   *  not work on files. */
   selection: SelectionSupport;
   parseOptions(raw: unknown): TOptions;
   createJob(options: TOptions, db: Db, callbacks: JobCallbacks): Job;
@@ -120,7 +117,6 @@ export class JobManager {
     return id;
   }
 
-  /** Parses options as startJob would, without creating a job. Throws on invalid options or an unknown module. */
   public validateOptions(moduleName: string, rawOptions: unknown): unknown {
     const module = this.modules.get(moduleName);
     if (!module) {

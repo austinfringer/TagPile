@@ -1,29 +1,16 @@
-/** Pure graph logic for the Manage tags page: indexes over the tag graph, the tree
- *  rows, and the subgraph that the graph view draws. */
-
 import type { TagGraph, TagGraphEdge, TagGraphNode } from '../api';
 
 export interface TagGraphIndex {
   nodes: Map<number, TagGraphNode>;
-  /** Position of each tag in the name-ordered server list. */
   order: Map<number, number>;
-  /** Parents of each tag, the primary parent first. */
   parents: Map<number, number[]>;
   children: Map<number, number[]>;
-  /** Components of each tag. */
   components: Map<number, number[]>;
-  /** Tags that have the key tag as a component. */
   componentOf: Map<number, number[]>;
-  /** Tags linked from each tag by a plain relationship (not parent, not component),
-   *  such as a `[[link]]` in its wiki. */
   related: Map<number, number[]>;
-  /** Back-links: tags that link to the key tag by a plain relationship. */
   relatedFrom: Map<number, number[]>;
-  /** Instances on each tag that hold values, or that are not structural. */
   others: Map<number, TagGraphEdge[]>;
-  /** Edges keyed by `edgeKey(subjectTagId, tagId)`. */
   edges: Map<string, TagGraphEdge>;
-  /** Tags with no parent. */
   roots: number[];
 }
 
@@ -92,7 +79,6 @@ export function buildIndex(graph: TagGraph | null): TagGraphIndex {
   };
 }
 
-/** Tags reachable from `id` through `step`, up to `maxDepth` steps. `id` is not included. */
 function reach(
   step: Map<number, number[]>,
   id: number,
@@ -119,7 +105,6 @@ export const ancestorsOf = (index: TagGraphIndex, id: number) => reach(index.par
 export const descendantsOf = (index: TagGraphIndex, id: number, maxDepth?: number) =>
   reach(index.children, id, maxDepth);
 
-/** True when the parent edge `childId -> parentId` would close a cycle. */
 export function wouldCycle(index: TagGraphIndex, childId: number, parentId: number): boolean {
   return childId === parentId || descendantsOf(index, childId).has(parentId);
 }
@@ -127,9 +112,6 @@ export function wouldCycle(index: TagGraphIndex, childId: number, parentId: numb
 const sorted = (index: TagGraphIndex, ids: Iterable<number>) =>
   [...ids].sort((a, b) => (index.order.get(a) ?? 0) - (index.order.get(b) ?? 0));
 
-/** The tags drawn around a focus tag: all its ancestors, its descendants down to
- *  `depth` levels, optionally its components and the tags it is a component of, and
- *  optionally the tags it links to and the tags that link to it. */
 export function neighborhood(
   index: TagGraphIndex,
   focusId: number,
@@ -151,8 +133,6 @@ export function neighborhood(
   return sorted(index, ids);
 }
 
-/** The tags drawn when no tag has the focus: tags that take part in a relationship,
- *  level by level from the roots, up to `cap` tags. `hidden` counts the tags left out. */
 export function overview(
   index: TagGraphIndex,
   cap: number,
@@ -191,20 +171,13 @@ export function overview(
 }
 
 export interface ViewEdge {
-  /** Parent edge: the parent. Component edge: the owner. Related edge: the tag that links. */
   from: number;
-  /** Parent edge: the child. Component edge: the component. Related edge: the linked tag. */
   to: number;
   kind: 'parent' | 'component' | 'related';
   primary: boolean;
-  /** Related edge: the two tags link to each other. The edge then has no direction. */
   mutual?: boolean;
 }
 
-/** The edges between the tags in `ids`. `rank` holds the edges that set the columns of
- *  the layout: all parent edges, and a component or related edge only when one of its
- *  ends has no parent edge in the view. Two tags that link to each other get one related
- *  edge with `mutual` set. */
 export function viewEdges(
   index: TagGraphIndex,
   ids: readonly number[],
@@ -237,7 +210,6 @@ export function viewEdges(
       for (const target of index.related.get(id) ?? []) {
         if (!inView.has(target)) continue;
         const mutual = (index.related.get(target) ?? []).includes(id);
-        // Draw a mutual pair one time, from the tag that comes first.
         if (mutual && (index.order.get(target) ?? 0) < (index.order.get(id) ?? 0)) continue;
         edges.push({ from: id, to: target, kind: 'related', primary: false, mutual });
         if (!inHierarchy.has(id) || !inHierarchy.has(target)) rank.push({ from: id, to: target });
@@ -247,8 +219,6 @@ export function viewEdges(
   return { edges, rank };
 }
 
-/** Tags whose name or alias contains `query`, and those tags plus their ancestors.
- *  With `within`, only tags in that set match or show. Returns null for an empty query. */
 export function searchTags(
   index: TagGraphIndex,
   query: string,
@@ -276,7 +246,6 @@ export function searchTags(
 }
 
 export interface TreeRow {
-  /** Path of tag ids from a root, such as `/3/8`. A tag with two parents has two rows. */
   key: string;
   tagId: number;
   depth: number;
@@ -286,12 +255,8 @@ export interface TreeRow {
 
 const MAX_TREE_DEPTH = 64;
 
-/** Which rows are open: a set of row keys, or a test on the key and the tag. */
 export type Expansion = ReadonlySet<string> | ((key: string, tagId: number) => boolean);
 
-/** The rows of the tag tree. A row shows its children when `expanded` says it is open.
- *  When `visible` is set, only those tags show and every row is expanded. `roots` are the
- *  top rows (the library roots by default); `rootKey` is the key prefix of their rows. */
 export function treeRows(
   index: TagGraphIndex,
   expanded: Expansion,
@@ -313,7 +278,6 @@ export function treeRows(
   return rows;
 }
 
-/** The row keys to expand so that the tree shows `tagId`, along its first parents. */
 export function pathKeys(index: TagGraphIndex, tagId: number): string[] {
   const chain: number[] = [];
   const seen = new Set<number>([tagId]);

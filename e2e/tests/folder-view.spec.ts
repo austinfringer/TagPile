@@ -10,7 +10,6 @@ test('an admin browses folders, uses the path bar, and runs an automation on a f
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL('/');
 
-  // Another spec can own a library on this root already (roots may not overlap): reuse it.
   const rootPath = process.env.E2E_LIBRARY_ROOT;
   const created = await page.request.post('/api/libraries', {
     data: { name: 'E2E folders', rootPath },
@@ -54,7 +53,6 @@ test('an admin browses folders, uses the path bar, and runs an automation on a f
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByText('Import folder sidecars', { exact: true })).toBeVisible();
 
-  // Toggle to folders and open the subfolder.
   await page.goto('/');
   await page.getByRole('button', { name: 'Folders', exact: true }).click();
   const tile = page.getByRole('button', { name: /photos/ }).first();
@@ -64,7 +62,6 @@ test('an admin browses folders, uses the path bar, and runs an automation on a f
   const crumbs = page.getByRole('navigation', { name: 'Folder path' });
   await expect(crumbs.getByRole('button', { name: 'photos' })).toBeVisible();
 
-  // Type a path with autocomplete: go back to the root, then type "pho".
   await crumbs.getByRole('button', { name: libraryName }).click();
   await expect(page).toHaveURL(/\?path=$/);
   await page.getByRole('button', { name: 'Edit path' }).click();
@@ -75,11 +72,9 @@ test('an admin browses folders, uses the path bar, and runs an automation on a f
   await input.press('Enter');
   await expect(page).toHaveURL(/\?path=photos$/);
 
-  // Back returns to the root folder.
   await page.goBack();
   await expect(page).not.toHaveURL(/path=photos/);
 
-  // Run the automation on the current folder from the context menu.
   await page
     .getByRole('button', { name: /photos/ })
     .first()

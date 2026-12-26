@@ -8,12 +8,8 @@ export type CandidateRow = { fileA: number; fileB: number; distance: number };
 
 export type MergeOptions = {
   coverLocationId?: number;
-  /** `'largest'` keeps the file whose shown location has the largest size (lowest id on a tie).
-   *  The survivor keeps its own cover. It does not combine with `coverLocationId`. */
   survivor?: 'largest';
-  /** Kept for later logging. It needs no column. */
   distance?: number | null;
-  /** Kept for later logging. It needs no column. */
   userId?: string | null;
 };
 
@@ -21,7 +17,6 @@ function order(a: number, b: number): [number, number] {
   return a < b ? [a, b] : [b, a];
 }
 
-/** Distance between the shown locations of two files, or null when either has no pHash. */
 function shownDistance(db: Db, fileA: number, fileB: number): number | null {
   const shown = getShownLocations(db, [fileA, fileB]);
   const a = shown.get(fileA);
@@ -32,10 +27,6 @@ function shownDistance(db: Db, fileA: number, fileB: number): number | null {
   return hammingDistance({ hi: a.phash_hi, lo: a.phash_lo }, { hi: b.phash_hi, lo: b.phash_lo });
 }
 
-/** Moves the candidate rows of `from` to `to`. Drops a row that pairs `to` with itself. When
- *  `to` has the pair already, `rejected` wins over `pending`. A moved row gets the distance
- *  between the shown locations of `to` and the other file, because the old distance was for
- *  `from`. When a pHash is missing, the row keeps its old distance. */
 function moveCandidates(db: Db, libraryId: number, from: number, to: number): void {
   const rows = db
     .prepare(
@@ -67,8 +58,6 @@ function moveCandidates(db: Db, libraryId: number, from: number, to: number): vo
   }
 }
 
-/** Merges files of one library into one. Returns the survivor's id. Throws ValidationError for
- *  fewer than 2 distinct ids, a file of another library, or a cover location of none of the files. */
 export function mergeFiles(
   db: Db,
   libraryId: number,
@@ -114,7 +103,6 @@ export function mergeFiles(
       survivor = counts.id;
     }
 
-    //The cover is set first, so moved candidates compare with the new canonical picture.
     if (options.coverLocationId !== undefined) {
       db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(
         options.coverLocationId,
@@ -132,9 +120,6 @@ export function mergeFiles(
   })();
 }
 
-/** Moves the cluster of a location (same file, same content_hash) to a new file with a copy of
- *  the tags. Records a rejected candidate between the two files. Returns the new file id.
- *  Throws ValidationError when the cluster is the whole file, NotFoundError for an unknown location. */
 export function detachLocation(db: Db, libraryId: number, locationId: number): number {
   return db.transaction(() => {
     const loc = db
@@ -178,7 +163,6 @@ export function detachLocation(db: Db, libraryId: number, locationId: number): n
   })();
 }
 
-/** Sets the cover. Throws ValidationError when the location is not a location of the file. */
 export function setCover(db: Db, libraryId: number, fileId: number, locationId: number): void {
   const row = db
     .prepare('SELECT 1 FROM locations WHERE location_id = ? AND file_id = ? AND library_id = ?')
@@ -187,8 +171,6 @@ export function setCover(db: Db, libraryId: number, fileId: number, locationId: 
   db.prepare('UPDATE files SET cover_location_id = ? WHERE file_id = ?').run(locationId, fileId);
 }
 
-/** Orders the pair. Ignores a pair that exists (pending or rejected). Returns true when it
- *  adds a row. */
 export function addCandidate(
   db: Db,
   libraryId: number,
@@ -219,7 +201,6 @@ export function rejectCandidate(db: Db, libraryId: number, fileA: number, fileB:
   if (info.changes === 0) throw new NotFoundError('Candidate not found');
 }
 
-/** Sets a rejected pair back to pending. Throws NotFoundError when the pair is not rejected. */
 export function unrejectCandidate(db: Db, libraryId: number, fileA: number, fileB: number): void {
   const [a, b] = order(fileA, fileB);
   const info = db
@@ -246,8 +227,6 @@ export function candidateStatus(
   return row ? row.status : null;
 }
 
-/** Lists pending candidates by distance. `exclude` is a list of pairs to leave out, for a
- *  reviewer who skipped them. The total leaves them out too. */
 export function listPendingCandidates(
   db: Db,
   libraryId: number,

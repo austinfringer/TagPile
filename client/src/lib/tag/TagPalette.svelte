@@ -18,22 +18,16 @@
     hint,
   }: {
     index: TagGraphIndex;
-    /** True before the tag graph first loads. */
     loading?: boolean;
     error?: string | null;
-    /** Tag counts in the current view or selection (see `TagBrowser`). */
     counts?: TagCounts | null;
     countsLabel?: string;
     canCreate?: boolean;
-    /** A click on a category shows the tags in it (the Tag page). */
     openCategoryOnClick?: boolean;
     debounceMs?: number;
     onTagClick: (tag: TagGraphNode, event: MouseEvent | KeyboardEvent) => void;
-    /** Opens the quick tag dialog. Omit to hide the Quick tag button (the Browse page). */
     onQuickTag?: () => void;
-    /** Returns the mark of a tag that is in the search query (the Browse page). */
     markOf?: (tag: TagGraphNode) => 'included' | 'excluded' | undefined;
-    /** A short instruction below the tag list. */
     hint?: string;
   } = $props();
 </script>

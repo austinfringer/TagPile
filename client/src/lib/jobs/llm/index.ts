@@ -38,7 +38,6 @@ function libraryName(ctx: JobTypeContext, options: LlmJobOptions): string {
 }
 
 function toolNames(options: LlmJobOptions): string {
-  //A saved auto-tag job has no tool list; the server gives it add_tag.
   if (options.tools === undefined) return 'add_tag';
   if (!Array.isArray(options.tools)) return 'Unknown tools';
   return options.tools.length > 0 ? options.tools.map(String).join(', ') : 'None';

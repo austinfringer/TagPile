@@ -26,7 +26,6 @@ describe('search_operations', () => {
   afterEach(() => db.close());
 
   let nextHash = 0;
-  /** Creates a file with one location in this library. */
   const makeFile = (path: string, size = 1, metadata?: LocationMetadata) => {
     return seedFile(db, {
       libraryId,
@@ -44,7 +43,6 @@ describe('search_operations', () => {
   const numberValue = (fileId: number, tagId: number, number: number) =>
     tagOps.createNumberFileValue(db, fileId, tagId, number, libraryId);
 
-  /** Adds a `tag` value linking the (file, tagId) instance to the (file, refTagId) instance. */
   const linkValue = (fileId: number, tagId: number, refTagId: number) => {
     const valueId = db
       .prepare(`INSERT INTO file_tag_values (file_id, tag_id, kind) VALUES (?, ?, 'tag')`)
@@ -126,7 +124,6 @@ describe('search_operations', () => {
 
       expect(run('pet/mario')).toEqual([marioFile]);
       expect(run('character/plumber')).toEqual([plumberFile]);
-      //Not an ancestor chain: character is not above mario.
       expect(run('character/mario')).toEqual([]);
     });
   });
@@ -163,14 +160,11 @@ describe('search_operations', () => {
 
     it('cat:orange matches a text value or a tag value', () => {
       const orange = tag('orange');
-      //File 1: text value equal to orange.
       textValue(fileId, cat, 'orange');
-      //File 2: Cat has a tag value pointing at Orange.
       const withTag = makeFile('b.png');
       tagFile(withTag, cat);
       tagFile(withTag, orange);
       linkValue(withTag, cat, orange);
-      //File 3: Cat exists but has no matching value.
       const plain = makeFile('c.png');
       tagFile(plain, cat);
       expect(run('cat:orange')).toEqual([fileId, withTag].sort());
@@ -186,11 +180,9 @@ describe('search_operations', () => {
       const nine = makeFile('c.png');
       tagFile(nine, page);
       numberValue(nine, page, 9);
-      //A text value that mentions a number is not a number value.
       tagFile(fileId, page);
       textValue(fileId, page, '99');
       expect(run('page:>4')).toEqual([nine]);
-      //A bare numeric value unions text and number kinds.
       expect(run('page:4')).toEqual([four]);
     });
 
@@ -205,7 +197,7 @@ describe('search_operations', () => {
       const half = makeFile('b.png');
       tagFile(half, mario);
       tagFile(half, shorts);
-      linkValue(half, mario, shorts); //shorts without the blue value
+      linkValue(half, mario, shorts);
 
       expect(run('mario:shorts:blue')).toEqual([fileId]);
       expect(run('mario:shorts')).toEqual([fileId, half].sort());
@@ -240,7 +232,7 @@ describe('search_operations', () => {
       const author = tag('author');
       const person = tag('person');
       const direct = makeFile('b.png');
-      tagFile(direct, person); //directly tagged, not used as a value
+      tagFile(direct, person);
       tagFile(fileId, author);
       tagFile(fileId, person);
       linkValue(fileId, author, person);
@@ -271,7 +263,6 @@ describe('search_operations', () => {
 
     it('"or" unions and binds looser than "and"', () => {
       expect(run('cat or dog')).toEqual([fCat, fDog, fBoth].sort());
-      //bird dog or cat = (bird AND dog) OR cat
       expect(run('bird dog or cat')).toEqual([fCat, fBoth].sort());
     });
 
@@ -292,7 +283,6 @@ describe('search_operations', () => {
       });
       tagOps.tagFile(db, otherFile, otherCat, otherLib);
       expect(run('cat', otherLib)).toEqual([otherFile]);
-      //This library's view is unchanged; the other file has no location here.
       expect(run('cat')).toEqual([fCat, fBoth].sort());
     });
   });
@@ -346,7 +336,6 @@ describe('search_operations', () => {
       seedLocation(db, two, { libraryId, path: 's/two-b.png', hash: 'h-two-b' });
       seedLocation(db, three, { libraryId, path: 's/three-b.png', hash: 'h-three-b' });
       seedLocation(db, three, { libraryId, path: 's/three-c.png', hash: 'h-three-c' });
-      //Same content hash twice is one cluster, so it adds no similar entry.
       seedLocation(db, one, {
         libraryId,
         path: 's/one-copy.png',
@@ -499,7 +488,6 @@ describe('search_operations', () => {
           detail: string;
         }[]
       ).map((row) => row.detail);
-      //A correlated subquery runs one time for each file; the value lookup must not be one.
       expect(plan.some((d) => d.startsWith('LIST SUBQUERY'))).toBe(true);
       expect(plan.some((d) => d.startsWith('CORRELATED'))).toBe(false);
     });
@@ -509,7 +497,6 @@ describe('search_operations', () => {
     });
 
     it('pages in sort order', () => {
-      //Sizes fall as ids rise, so sort:size reverses the id order.
       const reversed = [...ids].reverse();
       expect(search(db, 'cat sort:size', libraryId, { limit: 3 })).toEqual({
         total: 5,
@@ -582,7 +569,6 @@ describe('search_operations', () => {
       complete(partial, limit)
         .completions.filter((c) => c.kind === 'tag')
         .map((c) => c.text);
-    /** Tags the given number of new files with `tagId`, to raise its file_count. */
     const use = (tagId: number, files: number) => {
       for (let i = 0; i < files; i++) tagFile(makeFile(`use${nextHash}.png`), tagId);
     };
@@ -627,7 +613,6 @@ describe('search_operations', () => {
         expect(complete('kar').completions).toMatchObject([
           { text: 'Karotte', tagId: carrot, primary: 'carrot' },
         ]);
-        // The primary alias itself needs no extra note.
         expect(complete('carro').completions).toMatchObject([
           expect.not.objectContaining({ primary: expect.anything() }),
         ]);
@@ -661,7 +646,6 @@ describe('search_operations', () => {
         expect(texts('gr')).toEqual(['group_by:']);
         expect(texts('o')).toEqual(['or']);
         expect(texts('cat N')).toEqual(['not']);
-        //Keywords only appear once something is typed.
         expect(complete('', 50).completions.some((c) => c.kind === 'keyword')).toBe(false);
       });
 
@@ -740,7 +724,6 @@ describe('search_operations', () => {
           { text: 'orange', kind: 'tag', tagId: orange, fileCount: 0, parent: null },
         ]);
         expect(complete('cat:').completions.map((c) => c.text)).toEqual(['cat', 'orange']);
-        //Keywords are not quoted in a value: after ":" the parser takes any word.
         tag('not');
         expect(texts('cat:no')).toEqual(['not']);
       });
@@ -854,7 +837,7 @@ describe('search_operations', () => {
         expect(tagTexts('bi')).toEqual(['"big cat"']);
         expect(tagTexts('has')).toEqual(['"has:colon"']);
         expect(tagTexts('say')).toEqual(['"say \\"hi\\" \\\\o/"']);
-        expect(tagTexts('a/')).toEqual([]); //read as a path, and no tag is named "a"
+        expect(tagTexts('a/')).toEqual([]);
         expect(tagTexts('a')).toEqual(['"a/b"']);
         expect(tagTexts('no')).toEqual(['"Not"']);
       });
@@ -865,7 +848,6 @@ describe('search_operations', () => {
         tag('bird');
         expect(complete('dog "bi')).toMatchObject({ from: 4, to: 7 });
         expect(tagTexts('dog "bi')).toEqual(['bird', '"big cat"']);
-        //Inside quotes "/" is part of the name, not a path separator.
         expect(tagTexts('"a/')).toEqual(['"a/b"']);
         expect(() => complete('"')).not.toThrow();
         expect(() => complete('cat:"or \\')).not.toThrow();

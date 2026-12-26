@@ -39,8 +39,6 @@ vi.mock('../../api', async (importOriginal) => ({
 type Pair = ReturnType<typeof pair>;
 const keyOf = (p: Pair) => `${p.fileA.fileId}-${p.fileB.fileId}`;
 
-//A fake server: it holds the pending pairs, lists them without the excluded ones, and
-//removes a pair when it is merged or rejected.
 let pending: Pair[] = [];
 function serve(pairs: Pair[]) {
   pending = pairs;
@@ -173,8 +171,6 @@ describe('RapidReview', () => {
   });
 
   it('shows the pair the server moved to the canonical file, not the stale one', async () => {
-    //A, B, C = files 1, 2, 3. The server holds 1-2 and 2-3. Merging 1-2 with 1 as the cover
-    //moves 2-3 to 1-3.
     serve([pair(1, 2, 3), pair(2, 3, 4)]);
     api.mergeCandidate.mockImplementation(async (_lib: number, a: number, b: number) => {
       pending = [pair(1, 3, 6)];
@@ -191,7 +187,6 @@ describe('RapidReview', () => {
   });
 
   it('does not show a pair the server blocked after a merge', async () => {
-    //Files 1 to 4. The server holds 1-2 and 1-3. Merging 1-2 blocks 1-3 (2-3 was rejected).
     serve([pair(1, 2, 3), pair(1, 3, 4), pair(3, 4, 5)]);
     api.mergeCandidate.mockImplementation(async () => {
       pending = [pair(3, 4, 5)];
@@ -222,7 +217,6 @@ describe('RapidReview', () => {
   });
 
   describe('undo with Z', () => {
-    //The fake server puts the pair back when the undo call comes.
     const restoreOnUndo = (p: Pair) => {
       const put = async () => {
         pending = [p, ...pending];
@@ -333,7 +327,6 @@ describe('RapidReview', () => {
     await key('\\');
     const asides = container.querySelectorAll('.overlay .stage .aside');
     expect(asides).toHaveLength(2);
-    //The smaller file a1 is on the left; the canon file b2 is on the right.
     const [left, right] = Array.from(asides);
     expect(left!.textContent).not.toContain('Canon');
     expect(right!.textContent).toContain('Canon');

@@ -57,7 +57,6 @@
     }
   }
 
-  //Reload when the job or its library changes, and when the job finishes (new candidates).
   $effect(() => {
     void job.id;
     void job.status;

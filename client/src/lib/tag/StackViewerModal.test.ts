@@ -65,7 +65,6 @@ describe('StackViewerModal', () => {
   it('flips through the stack with the arrow buttons, wrapping at the ends', async () => {
     open();
 
-    // Next from the last entry wraps back to the first one.
     await fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
     expect(screen.getByRole('img', { name: 'one.png' })).toHaveAttribute(
       'src',
@@ -77,20 +76,18 @@ describe('StackViewerModal', () => {
     expect(screen.getByText('two.txt')).toBeInTheDocument();
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
 
-    // Previous from the middle entry goes back to the first image.
     await fireEvent.click(screen.getByRole('button', { name: 'Previous file' }));
     expect(screen.getByRole('img', { name: 'one.png' })).toBeInTheDocument();
     expect(screen.getByText('1 of 3')).toBeInTheDocument();
 
-    // Previous from the first entry wraps to the last one.
     await fireEvent.click(screen.getByRole('button', { name: 'Previous file' }));
     expect(screen.getByText('3 of 3')).toBeInTheDocument();
   });
 
   it('shows the extension placeholder for non-image files instead of an image', async () => {
     open();
-    await fireEvent.click(screen.getByRole('button', { name: 'Next file' })); // one.png
-    await fireEvent.click(screen.getByRole('button', { name: 'Next file' })); // two.txt
+    await fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Next file' }));
 
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(screen.getByText('TXT')).toBeInTheDocument();

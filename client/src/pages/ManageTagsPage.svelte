@@ -29,12 +29,9 @@
 
   let { debounceMs = 200 }: { debounceMs?: number } = $props();
 
-  /** The small graph shows at most this many tags when no tag is selected. */
   const CARD_OVERVIEW_CAP = 40;
 
   const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-  // ---- Library context: the page operates on the caller's first library ----
 
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
@@ -50,8 +47,6 @@
   $effect(() => {
     setActiveLibraryId(library?.library_id ?? null);
   });
-
-  // ---- Tag graph: loaded in full, and loaded again after each change ----
 
   let graph = $state<TagGraph | null>(null);
   let graphError = $state<string | null>(null);
@@ -75,16 +70,11 @@
 
   const index = $derived(buildIndex(graph));
 
-  // ---- Browse state ----
-
-  /** The selected tag is in the path (`/tags/:id`), so links to a tag open it here and
-   *  Back and Forward move between tags. */
   const routeTagId = $derived.by(() => {
     const match = /^\/tags\/([1-9]\d*)$/.exec(currentPath());
     return match ? Number(match[1]) : null;
   });
 
-  /** The view stays in memory when the user goes to another page and comes back. */
   const MEMORY_KEY = 'manage-tags';
   const saved = recall(MEMORY_KEY, {
     focusId: null as number | null,
@@ -101,7 +91,6 @@
   let showRelated = $state(saved.showRelated);
   let graphOpen = $state(saved.graphOpen);
   let query = $state(saved.query);
-  /** The page opens on the full tree ("/"), with the categories closed. */
   let category = $state<CategoryPath>(saved.category);
   $effect(() => {
     remember(MEMORY_KEY, {
@@ -121,7 +110,6 @@
   );
   const browsed = $derived(browseView(index, category, query, null, 0));
   const matches = $derived(browsed.kind === 'tree' ? browsed.matches : null);
-  /** The small graph: the tags next to the selected tag, else the most connected tags. */
   const cardGraph = $derived(
     selected !== null && index.nodes.has(selected)
       ? { ids: neighborhood(index, selected, 1, showComponents, showRelated), hidden: 0 }
@@ -139,7 +127,6 @@
     graphOpen = true;
   }
 
-  // Show the tag of the path in the tree when the page opens on it.
   let revealed: number | null = null;
   $effect(() => {
     const id = selected;
@@ -148,8 +135,6 @@
     revealed = id;
     b.reveal(id);
   });
-
-  // ---- Writes ----
 
   let busy = $state(false);
   let actionError = $state<string | null>(null);
@@ -168,7 +153,6 @@
     }
   }
 
-  /** The choice shown after the user drops one tag on another. */
   let linkMenu = $state<{ sourceId: number; targetId: number; x: number; y: number } | null>(null);
 
   const linkState = $derived.by(() => {
@@ -205,7 +189,6 @@
     void run(async () => {
       if (kind === 'parent') return setTagParent(libraryId, sourceId, targetId);
       if (kind === 'component') return setTagComponent(libraryId, targetId, sourceId);
-      // Move: add the new parent first, so that a rejected parent leaves the tag as it was.
       const hadPrimary = (index.parents.get(sourceId) ?? []).some(
         (parent) => parent !== targetId && index.edges.get(edgeKey(sourceId, parent))?.primary,
       );
@@ -220,10 +203,7 @@
     void run(() => removeAllParents(lib.library_id, sourceId));
   }
 
-  // ---- Modals ----
-
   let editOpen = $state(false);
-  /** Parent of the tag to create; `null` creates a root tag; `undefined` means closed. */
   let newTagParent = $state<number | null | undefined>(undefined);
 
   async function onCreateTag(alias: string, color: string | null): Promise<void> {
@@ -238,7 +218,6 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && linkMenu) {
-      // Close the menu only, not the graph modal under it.
       linkMenu = null;
       event.preventDefault();
     }

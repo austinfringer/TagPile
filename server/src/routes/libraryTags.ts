@@ -1,6 +1,3 @@
-//Library-scoped routes for the tag vocabulary: tags, aliases, parents, components and the
-//tags applied to tags. Mounted under /api/libraries/:libraryId behind libraryScope.
-
 import express, { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import * as tagOps from '../db/tagging_operations.ts';
@@ -21,13 +18,9 @@ import { isPositiveInt, parseId, parseQueryInt, parseQueryString, sendError } fr
 
 export const MAX_TAG_PAGE = 500;
 export const MAX_EXEMPLAR_ORDER = 500;
-/** The body limit of a tag import. The app-wide JSON parser (100 kB) skips this path, so
- *  the route parses the body itself after the auth and capability checks. */
 export const MAX_TAG_IMPORT_BYTES = '50mb';
-/** The path of the tag import route, for the app-wide JSON parser to skip. */
 export const TAG_IMPORT_PATH = /^\/api\/libraries\/[^/]+\/tag-import\/?$/;
 
-/** The body of a new tag-tag value. */
 export type TagValueInput =
   | { kind: 'text'; text: string }
   | { kind: 'number'; number: number }
@@ -38,7 +31,6 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
 
-/** Checks the shape of a tag value body. Returns the value, or an error message. */
 function parseTagValue(body: unknown): TagValueInput | string {
   if (!isObject(body)) return 'value must be an object';
   switch (body.kind) {
@@ -59,7 +51,6 @@ function parseTagValue(body: unknown): TagValueInput | string {
   }
 }
 
-/** Checks the shape of a tag value update body. Returns the update, or an error message. */
 function parseTagValueUpdate(body: unknown): TagValueUpdate | string {
   if (!isObject(body)) return 'value must be an object';
   switch (body.kind) {
@@ -88,7 +79,6 @@ function parseTagValueUpdate(body: unknown): TagValueUpdate | string {
   }
 }
 
-/** The value of `kind` on the instance of `tagId` on `subjectTagId`, if any. */
 function findTagValue(
   db: Db,
   subjectTagId: number,
@@ -109,8 +99,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
 
   const libraryIdOf = (res: Response) => scopeOf(res).library.library_id;
 
-  /** Parses each raw path id and checks that it is a tag of the library. Replies 404 and
-   *  returns null when one is not. */
   const resolveTags = (res: Response, ...raw: unknown[]): number[] | null => {
     const libraryId = libraryIdOf(res);
     const ids: number[] = [];
@@ -128,7 +116,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
 
   const detail = (res: Response, tagId: number) => tagOps.getTagDetail(db, tagId, libraryIdOf(res));
 
-  /** Runs a write; replies via sendError when it throws. Returns false on error. */
   const attempt = (res: Response, write: () => void): boolean => {
     try {
       write();
@@ -138,8 +125,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
       return false;
     }
   };
-
-  //Tags
 
   router.get('/tags', canRead, (req, res) => {
     const q = parseQueryString(req.query.q);
@@ -155,8 +140,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
   router.get('/tag-graph', canRead, (_req, res) => {
     res.status(200).json(tagOps.getTagGraph(db, libraryIdOf(res)));
   });
-
-  //Export and import of the tag vocabulary (docs/tag-export.md). No file data.
 
   router.get('/tag-export', canRead, (_req, res) => {
     const { library } = scopeOf(res);
@@ -240,8 +223,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     }
   });
 
-  //Aliases
-
   router.post('/tags/:tagId/aliases', canWrite, (req, res) => {
     const ids = resolveTags(res, req.params.tagId);
     if (!ids) return;
@@ -296,8 +277,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     }
   });
 
-  //Parents
-
   router.put('/tags/:tagId/parents/:parentId', canWrite, (req, res) => {
     const ids = resolveTags(res, req.params.tagId, req.params.parentId);
     if (!ids) return;
@@ -307,7 +286,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     }
     const [tagId, parentId] = ids as [number, number];
     const libraryId = libraryIdOf(res);
-    //Idempotent: an existing parent only changes when `primary` is explicitly passed.
     const ok = attempt(res, () => {
       if (findTagValue(db, tagId, parentId, libraryId, 'parent')) {
         if (primary !== undefined) tagOps.setParentPrimary(db, tagId, parentId, primary);
@@ -329,8 +307,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
       res.status(204).send();
     }
   });
-
-  //Components
 
   router.put('/tags/:tagId/components/:componentId', canWrite, (req, res) => {
     const ids = resolveTags(res, req.params.tagId, req.params.componentId);
@@ -357,8 +333,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
       res.status(204).send();
     }
   });
-
-  //Tags applied to tags
 
   router.put('/tags/:tagId/tags/:refTagId', canWrite, (req, res) => {
     const ids = resolveTags(res, req.params.tagId, req.params.refTagId);
@@ -431,8 +405,6 @@ export function libraryTagsRouter({ db }: { db: Db }) {
       res.status(204).send();
     }
   });
-
-  //Exemplars
 
   router.get('/tags/:tagId/exemplars', canRead, (req, res) => {
     const ids = resolveTags(res, req.params.tagId);

@@ -1,7 +1,6 @@
 import type { TagGraph } from '../../api';
 import { descendantsOf } from '../decision/questions';
 
-/** The most tags of a run after the recursive entries expand (the server limit). */
 export const MAX_RESOLVED_TAGS = 200;
 
 export interface LlmTagEntry {
@@ -9,11 +8,6 @@ export interface LlmTagEntry {
   recursive: boolean;
 }
 
-/**
- * The tags that the job gives the model, as the server resolves them (`resolveRunTags`): the
- * entries without `recursive` first, with their tag (a category too), then each recursive
- * entry with the tag and its descendants, but no category tag. Each tag shows one time.
- */
 export function expandLlmTags(
   graph: TagGraph,
   entries: LlmTagEntry[],

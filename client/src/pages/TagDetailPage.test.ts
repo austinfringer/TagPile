@@ -6,7 +6,6 @@ import { navigate } from '../lib/router.svelte';
 import type { Editor } from '@tiptap/core';
 import TagDetailPage from './TagDetailPage.svelte';
 
-/** The Tiptap editor of the wiki. Tiptap keeps it on its element. */
 const wikiEditor = () =>
   (screen.getByRole('textbox', { name: 'Wiki writeup' }) as HTMLElement & { editor: Editor })
     .editor;
@@ -121,10 +120,7 @@ function createStubState(exemplars: Exemplar[] = []) {
       const filtered = q
         ? TAGS.filter(
             (t) => t.name.toLowerCase().startsWith(q) || (t.tagId === 7 && 'dusk'.startsWith(q)),
-          ).map((t) =>
-            // The server names a matched secondary alias.
-            !t.name.toLowerCase().startsWith(q) ? { ...t, matchedAlias: 'dusk' } : t,
-          )
+          ).map((t) => (!t.name.toLowerCase().startsWith(q) ? { ...t, matchedAlias: 'dusk' } : t))
         : TAGS;
       return json({ total: filtered.length, tags: filtered });
     }
@@ -271,7 +267,6 @@ describe('TagDetailPage', () => {
       'false',
     );
 
-    // The exemplar strip is the footer of the wiki tab.
     expect(await screen.findByText(/No exemplar files/)).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole('tab', { name: /Relationships/ }));
@@ -306,11 +301,9 @@ describe('TagDetailPage', () => {
     editor.commands.insertContent('[[du');
 
     const listbox = await screen.findByRole('listbox', { name: 'Wiki tag suggestions' });
-    // The row shows the primary alias and the alias that matched.
     expect(within(listbox).getByText('Moody')).toBeInTheDocument();
     expect(within(listbox).getByText('alias “dusk”')).toBeInTheDocument();
 
-    // Tab picks the highlighted suggestion and links with the typed alias.
     await fireEvent.keyDown(editor.view.dom, { key: 'Tab' });
     expect(editor.getMarkdown().trimEnd()).toBe('Linked to [[7|dusk]]');
     expect(screen.queryByRole('listbox', { name: 'Wiki tag suggestions' })).toBeNull();
@@ -396,7 +389,6 @@ describe('TagDetailPage', () => {
     await fireEvent.click(within(strip).getByRole('button', { name: 'Manage' }));
     expect(screen.getByRole('tab', { name: 'Exemplars' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('region', { name: 'Examples' })).toBeInTheDocument();
-    // Go back to the wiki, so the next test starts there.
     await fireEvent.click(screen.getByRole('tab', { name: 'Wiki' }));
   });
 

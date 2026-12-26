@@ -24,15 +24,12 @@ export interface AuthDeps {
 }
 
 export const BCRYPT_COST = 10;
-const REFRESH_TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
-/** A rotated token that comes back within this time is a race between two tabs, not a theft. */
+const REFRESH_TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const REUSE_GRACE_MS = 30 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_FAILURES_PER_USER = 10;
 const LOGIN_FAILURES_PER_IP = 50;
 
-/** Verifies the `jwt` cookie from a request's `Cookie` header, returning the decoded
- *  JWT result on success or `null` if the cookie is missing or invalid. */
 export async function verifyJwtCookie(config: Config, cookieHeader: string | undefined) {
   const cookies = parseCookie(cookieHeader || '');
   try {
@@ -42,9 +39,6 @@ export async function verifyJwtCookie(config: Config, cookieHeader: string | und
   }
 }
 
-/** Accepts a request with a valid `jwt` cookie whose user still exists. A JWT issued before
- *  the user row last changed (for example a password change) is rejected; the client then
- *  refreshes, which fails if the change also revoked the session. */
 export function authMiddleware({ db, config }: AuthDeps) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const jwt = await verifyJwtCookie(config, req.headers.cookie);
@@ -65,7 +59,6 @@ const cookieOptions = (config: Config): CookieOptions => ({
   sameSite: 'strict',
 });
 
-/** Sets the `jwt` and `refreshToken` session cookies on a response. */
 export function setAuthCookies(res: Response, config: Config, jwt: string, refreshToken: string) {
   res.cookie('refreshToken', refreshToken, {
     ...cookieOptions(config),
@@ -79,10 +72,6 @@ function clearAuthCookies(res: Response, config: Config) {
   res.clearCookie('jwt', cookieOptions(config));
 }
 
-/** Validates the `refreshToken` cookie from a request's `Cookie` header. On success it rotates
- *  the refresh token and returns a fresh JWT and refresh token; otherwise returns `null`.
- *  A rotated token that is presented again after `REUSE_GRACE_MS` means that someone copied
- *  it, so every session of that user is revoked. */
 export async function refreshSession(db: Db, config: Config, cookieHeader: string | undefined) {
   const refreshToken = parseCookie(cookieHeader || '').refreshToken;
   if (!refreshToken) return null;
@@ -102,8 +91,6 @@ export async function refreshSession(db: Db, config: Config, cookieHeader: strin
   return createSession(db, config, record.user_id, record.id);
 }
 
-/** Issues a JWT and a new refresh token. `replacesTokenId` is the token that this refresh
- *  consumes; it is revoked in the same transaction. */
 async function createSession(
   db: Db,
   config: Config,
@@ -131,8 +118,6 @@ async function createSession(
 
 let dummyHash: Promise<string> | null = null;
 
-/** Compares against a fixed hash when the user does not exist, so the reply time does not
- *  show which usernames exist. */
 async function checkPassword(password: string, hash: string | undefined): Promise<boolean> {
   dummyHash ??= bcrypt.hash('not-a-password', BCRYPT_COST);
   const ok = await bcrypt.compare(password, hash ?? (await dummyHash));
@@ -144,7 +129,6 @@ function tooManyAttempts(res: Response, retryAfter: number) {
   return res.status(429).json({ error: 'Too many attempts. Try again later.' });
 }
 
-/** Login, refresh, and logout. These routes work without a valid JWT. */
 export function authRouter({ db, config }: AuthDeps) {
   const router = Router();
   const userLimiter = new RateLimiter(LOGIN_FAILURES_PER_USER, LOGIN_WINDOW_MS);
@@ -194,7 +178,6 @@ export function authRouter({ db, config }: AuthDeps) {
   return router;
 }
 
-/** Routes for the logged-in user. Mount after `authMiddleware`. */
 export function accountRouter({ db, config }: AuthDeps) {
   const router = Router();
   const limiter = new RateLimiter(LOGIN_FAILURES_PER_USER, LOGIN_WINDOW_MS);
@@ -204,8 +187,6 @@ export function accountRouter({ db, config }: AuthDeps) {
     res.json({ user: { id: user.id, username: user.username, isAdmin: Boolean(user.is_admin) } });
   });
 
-  /** Changes the caller's password, ends every session of the caller, and starts a new
-   *  session for this client. */
   router.post('/auth/password', async (req, res) => {
     const userId = userIdOf(req);
     const { currentPassword, newPassword } = req.body ?? {};

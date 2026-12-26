@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Runs a command with extra environment variables, on every platform:
-//   node scripts/with-env.mjs KEY=value OTHER=value -- command arg...
-// Use it in package.json scripts in place of the POSIX `KEY=value command` form.
 import { spawn } from 'node:child_process';
 
 const args = process.argv.slice(2);
@@ -22,7 +19,6 @@ for (const pair of args.slice(0, split)) {
 }
 
 const [command, ...rest] = args.slice(split + 1);
-// `shell` on Windows lets `npm` and other .cmd shims resolve.
 const child = spawn(command, rest, {
   env,
   stdio: 'inherit',

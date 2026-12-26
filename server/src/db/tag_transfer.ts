@@ -1,7 +1,3 @@
-/** Tag export and import: the tag vocabulary of one library as JSON (docs/tag-export.md).
- *  The export holds the tags, their aliases, color, category flag, wiki, and every tag-tag
- *  relationship with its values. It holds nothing that is attached to a file: no file tags,
- *  file values, exemplars, or file counts. */
 import type { Db } from './index.ts';
 import { ValidationError } from './errors.ts';
 import {
@@ -25,20 +21,16 @@ export type TagExportValue =
   | { kind: 'component'; recursive: boolean; attributed: boolean }
   | { kind: 'text'; text: string }
   | { kind: 'number'; number: number }
-  /** `tag` is the export id of the referenced tag. */
   | { kind: 'tag'; tag: number };
 
-/** The instance of tag `tag` (an export id) on the tag that holds this entry. */
 export type TagExportRelationship = { tag: number; values: TagExportValue[] };
 
 export type TagExportAlias = { text: string; primary: boolean; shorthand: boolean };
 
 export type TagExportTag = {
-  /** The export id. It is the tag id in the source library; `[[id]]` wiki links use it. */
   id: number;
   aliases: TagExportAlias[];
   isCategory: boolean;
-  /** The tag's own color; null inherits from the primary parent. */
   color: string | null;
   wikiText: string;
   relationships: TagExportRelationship[];
@@ -60,7 +52,6 @@ export type TagImportResult = {
   valuesAdded: number;
 };
 
-/** All tags of the library, ordered by id. */
 export function exportTags(db: Db, libraryId: number, libraryName: string): TagExport {
   const tagRows = db
     .prepare<
@@ -170,8 +161,6 @@ export function exportTags(db: Db, libraryId: number, libraryName: string): TagE
   };
 }
 
-//Parsing
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -232,7 +221,6 @@ function parseTag(raw: unknown, index: number): TagExportTag {
     if (aliases.some((a) => a.text === text)) continue;
     aliases.push({ text, primary: alias.primary === true, shorthand: alias.shorthand === true });
   }
-  //Exactly one primary alias, and at most one shorthand: the first one flagged wins.
   const primaryIndex = Math.max(
     0,
     aliases.findIndex((a) => a.primary),
@@ -285,8 +273,6 @@ function parseTag(raw: unknown, index: number): TagExportTag {
   };
 }
 
-/** Checks the shape of an export and that every reference names a tag of the export.
- *  Throws ValidationError. */
 export function parseTagExport(raw: unknown): TagExportTag[] {
   if (!isObject(raw)) throw new ValidationError('The tag export must be a JSON object');
   if (raw.format !== TAG_EXPORT_FORMAT) {
@@ -322,24 +308,17 @@ export function parseTagExport(raw: unknown): TagExportTag[] {
   return tags;
 }
 
-//Import
-
-/** The export id of the tag's primary parent: the parent value marked primary, else the
- *  first parent. Null for a root. */
 function primaryParentOf(tag: TagExportTag): number | null {
   const parents = tag.relationships.filter((r) => r.values.some((v) => v.kind === 'parent'));
   const primary = parents.find((r) => r.values.some((v) => v.kind === 'parent' && v.primary));
   return (primary ?? parents[0])?.tag ?? null;
 }
 
-/** Orders the tags so that each primary parent comes before its children. Throws
- *  ValidationError when the primary parents make a cycle. */
 function parentFirstOrder(tags: TagExportTag[]): TagExportTag[] {
   const byId = new Map(tags.map((t) => [t.id, t]));
   const state = new Map<number, 'visiting' | 'done'>();
   const order: TagExportTag[] = [];
   for (const start of tags) {
-    //An explicit stack: a deep hierarchy must not overflow the call stack.
     const chain: TagExportTag[] = [];
     let tag: TagExportTag | undefined = start;
     while (tag && state.get(tag.id) !== 'done') {
@@ -359,15 +338,6 @@ function parentFirstOrder(tags: TagExportTag[]): TagExportTag[] {
   return order;
 }
 
-/** Adds the tags of an export to the library, in one transaction: an error changes nothing.
- *
- *  A tag of the export matches a tag of the library when the library tag has the primary
- *  alias of the export tag among its aliases and sits in the same place: under the matched
- *  primary parent, or among the roots when the export tag has no parent. Alias text is
- *  unique among siblings, so at most one tag matches. A matched tag keeps its color,
- *  category flag, and wiki; it gets the aliases, relationships, and values that it does
- *  not have. Every other tag is created with all of its data. Wiki links of the form
- *  `[[id]]` and `[[id|label]]` are rewritten to the new ids. */
 export function importTags(db: Db, libraryId: number, raw: unknown): TagImportResult {
   const tags = parseTagExport(raw);
   const result: TagImportResult = {
@@ -432,8 +402,6 @@ export function importTags(db: Db, libraryId: number, raw: unknown): TagImportRe
     const idMap = new Map<number, number>();
     const created = new Set<number>();
 
-    //1. Match or create each tag with its aliases. The parent edges come in step 2, so
-    //   the sibling checks run there and in step 4.
     for (const tag of parentFirstOrder(tags)) {
       const primary = tag.aliases[0]!.text;
       const parentExportId = primaryParentOf(tag);
@@ -481,7 +449,6 @@ export function importTags(db: Db, libraryId: number, raw: unknown): TagImportRe
       result.tagsCreated++;
     }
 
-    //2. Relationships and values. Each one is added when the library does not have it.
     for (const tag of tags) {
       const subject = idMap.get(tag.id)!;
       for (const rel of tag.relationships) {
@@ -533,8 +500,6 @@ export function importTags(db: Db, libraryId: number, raw: unknown): TagImportRe
       }
     }
 
-    //3. Wikis of the created tags, with the `[[id]]` links moved to the new ids. The
-    //   relationships of the links came in step 2, so no link sync runs here.
     for (const tag of tags) {
       const newId = idMap.get(tag.id)!;
       if (created.has(newId) && tag.wikiText) {
@@ -542,7 +507,6 @@ export function importTags(db: Db, libraryId: number, raw: unknown): TagImportRe
       }
     }
 
-    //4. Alias text stays unique among siblings, also for the tags that stayed roots.
     for (const tag of tags) {
       const id = idMap.get(tag.id)!;
       assertSiblingUnique(

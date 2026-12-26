@@ -34,7 +34,6 @@ export type VisibleLocation = LocationRecord & { library_name: string };
 export type visibleTag = {
   tag_id: number;
   library_id: number;
-  /** Primary alias text, or null if the tag has no primary alias yet. */
   name: string | null;
   color: string | null;
 };
@@ -51,7 +50,6 @@ export function getFileById(db: Db, fileId: number): fileRecord | null {
   return (result ?? null) as fileRecord | null;
 }
 
-/** The location with this id in the library, or null. */
 export function getLocationById(
   db: Db,
   locationId: number,
@@ -74,7 +72,6 @@ export function createFile(db: Db, libraryId: number): number {
   return result.lastInsertRowid as number;
 }
 
-/** Points a location at another file with new content. Clears the pHash columns. */
 export function moveLocation(
   db: Db,
   locationId: number,
@@ -88,7 +85,6 @@ export function moveLocation(
   ).run(toFileId, content.hash, content.size, locationId);
 }
 
-/** The file of a location in `libraryId` that holds the bytes with `contentHash`, or null. */
 export function findFileByContent(db: Db, libraryId: number, contentHash: string): number | null {
   const row = db
     .prepare<[number, string], { file_id: number }>(
@@ -100,8 +96,6 @@ export function findFileByContent(db: Db, libraryId: number, contentHash: string
 
 type ValueRow = { value_id: number; tag_id: number; kind: string };
 
-/** Copies the tags, values, and exemplars from one file to another (one library). The source
- *  keeps its rows. `tags.file_count` grows only for an instance the insert adds. */
 export function copyFileData(db: Db, fromFileId: number, toFileId: number): void {
   if (fromFileId === toFileId) throw new ValidationError('The source and target file are the same');
   db.transaction(() => {
@@ -113,13 +107,11 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
       if (insertInstance.run(toFileId, tagId).changes > 0) bump.run(tagId);
     };
 
-    //0. Sets: the target joins the sets of the source.
     db.prepare(
       `INSERT OR IGNORE INTO file_set_members (set_id, file_id)
        SELECT set_id, ? FROM file_set_members WHERE file_id = ?`,
     ).run(toFileId, fromFileId);
 
-    //1. Instances.
     const tagIds = db
       .prepare(
         `SELECT ftr.tag_id FROM file_tag_relationships ftr
@@ -128,7 +120,6 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
       .all(fromFileId) as { tag_id: number }[];
     for (const { tag_id } of tagIds) ensureInstance(tag_id);
 
-    //2. Values. Skip a value that `to` has already.
     const values = db
       .prepare(
         `SELECT v.value_id, v.tag_id, v.kind FROM file_tag_values v
@@ -202,7 +193,6 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
           )
           .get(toFileId, v.tag_id, p.ref_tag_id);
         insertPayload = (id) => {
-          //The payload has a foreign key to the instance on `to`.
           ensureInstance(p.ref_tag_id);
           db.prepare(
             'INSERT INTO file_tag_value_tag (value_id, file_id, ref_tag_id) VALUES (?, ?, ?)',
@@ -216,7 +206,6 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
       insertPayload(id);
     }
 
-    //3. Exemplars. A row of `to` wins.
     db.prepare(
       `INSERT OR IGNORE INTO tag_exemplars
          (tag_id, file_id, polarity, description, position, created_by, created_at, updated_at)
@@ -227,7 +216,6 @@ export function copyFileData(db: Db, fromFileId: number, toFileId: number): void
   })();
 }
 
-/** Deletes a file and its data. Decreases tags.file_count for each tag instance first. */
 export function deleteFile(db: Db, fileId: number): void {
   db.transaction(() => {
     db.prepare(
@@ -238,7 +226,6 @@ export function deleteFile(db: Db, fileId: number): void {
   })();
 }
 
-/** Deletes the file when it has no locations. Returns true when it deleted it. */
 export function deleteFileIfEmpty(db: Db, fileId: number): boolean {
   const has = db.prepare('SELECT 1 FROM locations WHERE file_id = ? LIMIT 1').get(fileId);
   if (has) return false;
@@ -246,8 +233,6 @@ export function deleteFileIfEmpty(db: Db, fileId: number): boolean {
   return true;
 }
 
-/** File metadata held by a location: extension and type come from the path, the times come
- *  from the filesystem (milliseconds since the epoch). */
 export type LocationMetadata = {
   extension: string | null;
   type: string;
@@ -299,7 +284,6 @@ const TYPE_BY_EXTENSION: Record<string, string> = {
   '7z': 'archive',
 };
 
-/** Lowercase extension without the dot, or null when the path has none. */
 export function extensionFromPath(path: string): string | null {
   const base = path.replace(/.*[\\/]/, '');
   const dot = base.lastIndexOf('.');
@@ -307,13 +291,11 @@ export function extensionFromPath(path: string): string | null {
   return base.slice(dot + 1).toLowerCase();
 }
 
-/** Broad category behind `type:` selectors, derived from the extension. */
 export function fileTypeForExtension(extension: string | null): string {
   if (extension === null) return 'other';
   return TYPE_BY_EXTENSION[extension] ?? 'other';
 }
 
-/** Builds the location metadata for a path from filesystem stat times (epoch ms). */
 export function locationMetadata(
   path: string,
   birthtimeMs: number | null,
@@ -360,7 +342,6 @@ export function fileHasLocationInLibrary(db: Db, fileId: number, libraryId: numb
   return statement.get(fileId, libraryId) !== undefined;
 }
 
-/** All paths a file has in one library (used to report duplicate groups during a scan). */
 export function getFileLocationPathsInLibrary(db: Db, fileId: number, libraryId: number): string[] {
   const statement = db.prepare(
     'SELECT path, missing FROM locations WHERE file_id = ? AND library_id = ?',
@@ -391,7 +372,6 @@ export function updateLocationMissing(db: Db, locationId: number): void {
   statement.run(locationId);
 }
 
-/** A file is visible iff it belongs to one of `libraryIds`. */
 export function getVisibleFile(
   db: Db,
   fileId: number,
@@ -442,7 +422,6 @@ export function getVisibleTags(
   );
 }
 
-//SQLite limits the number of bound parameters, so long id lists are queried in chunks.
 const ID_CHUNK = 900;
 
 function chunks(ids: readonly number[]): number[][] {
@@ -452,7 +431,6 @@ function chunks(ids: readonly number[]): number[][] {
   return out;
 }
 
-/** The ids among `fileIds` that belong to `libraryId`. */
 export function filesInLibrary(db: Db, fileIds: readonly number[], libraryId: number): Set<number> {
   const found = new Set<number>();
   for (const chunk of chunks(fileIds)) {
@@ -465,8 +443,6 @@ export function filesInLibrary(db: Db, fileIds: readonly number[], libraryId: nu
   return found;
 }
 
-/** Every location of each file in `libraryId`, ordered by path. Files with no location there
- *  are left out of the map. */
 export function getLocationsInLibrary(
   db: Db,
   fileIds: readonly number[],
@@ -490,28 +466,19 @@ export function getLocationsInLibrary(
   return byFile;
 }
 
-/** What a file grid shows for one file, as seen from one library. */
 export type FileSummary = {
   fileId: number;
-  /** Basename of `path`. */
   name: string;
-  /** The path of the shown location (the cover if present, else the first present by path). */
   path: string;
   type: string | null;
   extension: string | null;
   size: number;
-  /** True when every location of the file in this library is missing. */
   missing: boolean;
   locationCount: number;
-  /** Distinct content hashes among the locations of the file in this library. */
   variantCount: number;
-  /** The id of the shown location. */
   coverLocationId: number;
 };
 
-/** The location that shows each file: the cover if it is not missing, else the first
- *  present location by path, else the first location by path. Files with no location are left
- *  out of the map. */
 export function getShownLocations(db: Db, fileIds: readonly number[]): Map<number, LocationRecord> {
   const shown = new Map<number, LocationRecord>();
   for (const chunk of chunks(fileIds)) {
@@ -525,7 +492,6 @@ export function getShownLocations(db: Db, fileIds: readonly number[]): Map<numbe
            (l.location_id = f.cover_location_id AND l.missing = 0) DESC, l.path`,
       )
       .all(...params) as LocationRecord[];
-    //Rows come in shown order: present before missing, the cover first, then by path.
     for (const row of rows) {
       if (!shown.has(row.file_id)) shown.set(row.file_id, row);
     }
@@ -533,7 +499,6 @@ export function getShownLocations(db: Db, fileIds: readonly number[]): Map<numbe
   return shown;
 }
 
-/** Summaries in the order of `fileIds`. Ids with no location in `libraryId` are skipped. */
 export function getFileSummaries(
   db: Db,
   fileIds: readonly number[],

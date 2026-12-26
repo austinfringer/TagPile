@@ -154,7 +154,6 @@ describe('library_operations', () => {
         size: 1,
         metadata: null,
       });
-      //The same bytes in library b are another file.
       const sharedB = seedFile(db, {
         libraryId: b,
         path: 'z',

@@ -74,13 +74,12 @@ describe('library set routes', () => {
     expect(created.status).toBe(201);
     const res = await get('/files?sets=1&q=');
     expect(res.status).toBe(200);
-    expect(res.body.total).toBe(4); // f0, set, f3, f4
+    expect(res.body.total).toBe(4);
     const set = res.body.entries.find((e: { kind: string }) => e.kind === 'set');
     expect(set.name).toBe('shirts');
     expect(set.files.map((x: { fileId: number }) => x.fileId)).toEqual([f[1], f[2], f[5]]);
     expect(res.body.files).toHaveLength(6);
 
-    //An `extension`-free search that matches one member shows a plain file.
     const one = await get(`/files?sets=1&q=dir:d`);
     expect(one.status).toBe(200);
     const kinds = one.body.entries.map((e: { kind: string }) => e.kind);

@@ -9,8 +9,6 @@ import { ADMIN_ONLY_DIRECT_START, checkJobStart, libraryIdOf } from './jobPermis
 import { userIdOf } from './util.ts';
 import { TOOL_NAMES, buildToolDefinitions } from '../JobModules/llm.ts';
 
-/** API-facing job summary: the persisted record with parsed options plus the job's current
- *  status payload (live counters for active jobs, the final snapshot for finished ones). */
 export interface JobSummary {
   id: string;
   type: string;
@@ -23,7 +21,6 @@ export interface JobSummary {
   error: string | null;
   options: unknown;
   statusData: JobStatus | null;
-  /** True when the caller may halt and delete the job. */
   canManage: boolean;
   automationId: string | null;
   automationName: string | null;
@@ -62,8 +59,6 @@ export function jobRouter({ db, jobManager }: JobDeps) {
 
   const isAdmin = (userId: string) => !!getUserById(db, userId)?.is_admin;
 
-  /** Admins and the user who started a job manage it. Members of the job's library see it;
-   *  members with `can_manage_library` also manage it. Everyone else does not see it. */
   const accessTo = (record: JobRecord, userId: string, admin: boolean): Access => {
     if (admin || record.user_id === userId) return 'manage';
     const libraryId = record.options !== null ? libraryIdOf(JSON.parse(record.options)) : null;
@@ -72,7 +67,6 @@ export function jobRouter({ db, jobManager }: JobDeps) {
     return !role ? 'none' : role.can_manage_library ? 'manage' : 'view';
   };
 
-  /** Finds a job the caller can see; null when it does not exist or is hidden. */
   const findJob = (req: Request) => {
     const userId = userIdOf(req);
     const record = jobManager.getJob(String(req.params.id));
@@ -80,7 +74,6 @@ export function jobRouter({ db, jobManager }: JobDeps) {
     return record && access !== 'none' ? { record, access } : null;
   };
 
-  //The default definitions of the LLM job tools, so the job form can show and edit them.
   router.get('/llm/tools', (_req, res) => {
     res.status(200).json({ tools: buildToolDefinitions(TOOL_NAMES) });
   });
@@ -135,7 +128,6 @@ export function jobRouter({ db, jobManager }: JobDeps) {
     res.status(204).send();
   });
 
-  /** Deletes every job the caller manages. */
   router.delete('/jobs', (req, res) => {
     const userId = userIdOf(req);
     const admin = isAdmin(userId);

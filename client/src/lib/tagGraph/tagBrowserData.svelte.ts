@@ -1,7 +1,3 @@
-/** Data for the tag browser: the full tag graph of a library and the tag counts of a view
- *  or a selection. Call the `create*` functions during component initialization. Both
- *  load again after a tag change (`relationshipStamp`) and on `refresh()`. */
-
 import {
   fetchTagCounts,
   fetchTagGraph,
@@ -16,7 +12,6 @@ const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e)
 export interface TagGraphLoader {
   readonly graph: TagGraph | null;
   readonly error: string | null;
-  /** Loads the graph again, for example after a file got a tag. */
   refresh(): void;
 }
 
@@ -60,15 +55,11 @@ export function createTagGraphLoader(options: { libraryId: () => number | null }
 }
 
 export interface TagCountsLoader {
-  /** The counts of the last scope that loaded, or null before the first load. */
   readonly counts: TagCounts | null;
-  /** True when the selection had more files than the server counts. */
   readonly truncated: boolean;
   refresh(): void;
 }
 
-/** The tag counts of `scope`. A new scope loads after `debounceMs`; the old counts stay on
- *  show until then. A null scope clears the counts. */
 export function createTagCounts(options: {
   libraryId: () => number | null;
   scope: () => TagCountScope | null;
@@ -97,7 +88,6 @@ export function createTagCounts(options: {
           truncated = result.truncated;
         })
         .catch(() => {
-          // A bad search query has no counts: show none until the query is valid.
           if (id === request) counts = {};
         });
     }, options.debounceMs ?? 150);

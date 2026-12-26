@@ -1,6 +1,3 @@
-/** Layered left-to-right layout for the tag graph. Each `from -> to` edge puts `to` in
- *  a column to the right of `from`. */
-
 export interface LayoutNode {
   id: number;
   x: number;
@@ -38,7 +35,6 @@ export function layoutGraph(
     outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
   }
 
-  // Column of a node: the longest path that leads to it. `visiting` breaks cycles.
   const layer = new Map<number, number>();
   const visiting = new Set<number>();
   const rank = (id: number): number => {
@@ -53,7 +49,6 @@ export function layoutGraph(
     return value;
   };
   for (const id of ids) rank(id);
-  // A node with no incoming edge moves next to its nearest target.
   for (const id of ids) {
     const targets = outgoing.get(id);
     if (incoming.has(id) || !targets) continue;
@@ -65,7 +60,6 @@ export function layoutGraph(
   for (const id of ids) (columns[layer.get(id) ?? 0] ??= []).push(id);
   for (let i = 0; i < columns.length; i++) columns[i] ??= [];
 
-  // Order each column by the mean position of its neighbors to cut edge crossings.
   const position = new Map<number, number>();
   const index = () => columns.forEach((col) => col.forEach((id, i) => position.set(id, i)));
   const reorder = (column: number[], neighbors: Map<number, number[]>) => {
@@ -88,7 +82,6 @@ export function layoutGraph(
     }
   }
 
-  // Vertical positions: each node moves toward its neighbors, and keeps the column order.
   const step = NODE_HEIGHT + ROW_GAP;
   const y = new Map<number, number>();
   columns.forEach((column) => column.forEach((id, i) => y.set(id, i * step)));

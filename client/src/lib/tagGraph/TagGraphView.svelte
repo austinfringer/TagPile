@@ -17,19 +17,15 @@
     onLink,
   }: {
     index: TagGraphIndex;
-    /** The tags to draw. */
     ids: readonly number[];
     selectedId: number | null;
     focusId: number | null;
-    /** When set, tags outside this set are dimmed. */
     matches?: ReadonlySet<number> | null;
     showComponents: boolean;
-    /** Draw the plain links between tags (such as wiki links). */
     showRelated?: boolean;
     canEdit: boolean;
     onSelect: (tagId: number) => void;
     onFocus: (tagId: number) => void;
-    /** The user dragged `sourceId` onto `targetId` and released at the client point. */
     onLink: (sourceId: number, targetId: number, x: number, y: number) => void;
   } = $props();
 
@@ -65,7 +61,6 @@
       const dx = (b.x - x1) / 2;
       return `M${x1} ${y1} C${x1 + dx} ${y1} ${b.x - dx} ${y2} ${b.x} ${y2}`;
     }
-    // Same column or to the left: loop around the right sides.
     const x2 = b.x + b.w;
     const out = Math.max(x1, x2) + 36;
     return `M${x1} ${y1} C${out} ${y1} ${out} ${y2} ${x2} ${y2}`;
@@ -78,8 +73,6 @@
       return a && b ? [{ ...edge, d: edgePath(a, b) }] : [];
     }),
   );
-
-  // ---- Pan and zoom ----------------------------------------------------------
 
   let wrap = $state<HTMLDivElement>();
   let size = $state({ w: 800, h: 600 });
@@ -97,7 +90,6 @@
     return () => observer.disconnect();
   });
 
-  /** Shows the full graph. When it does not fit, centers the focus tag. */
   function fit() {
     const scale = Math.min(
       1.25,
@@ -132,8 +124,6 @@
     ty = py - ((py - ty) * next) / zoom;
     zoom = next;
   }
-
-  // ---- Pointer: pan the background, or drag one tag onto another --------------
 
   let pan: { x: number; y: number; tx: number; ty: number } | null = null;
   let pending: { id: number; x: number; y: number } | null = null;

@@ -1,14 +1,3 @@
-/** The text of the Quick apply box on the Tag page. The box holds terms between spaces:
- *
- *  - `cat` applies the tag `cat`.
- *  - `rating:5` applies `rating` and adds the number 5.
- *  - `note:abc` and `note:"two words"` apply `note` and add a text value. A quoted value is
- *    always text, so `page:"4"` adds the text "4".
- *  - `cat:#orange` applies `cat` and adds a tag value that points at the tag `orange`.
- *  - A tag name with a space, `:`, or `"` goes in quotes: `"light blue":2`.
- *
- *  The functions here are pure. `QuickApplyBar.svelte` uses them. */
-
 import type { BatchOp } from '../api';
 
 export type QuickValue =
@@ -21,7 +10,6 @@ export interface QuickEntry {
   value: QuickValue | null;
 }
 
-/** The part of the term at the caret that a suggestion replaces. */
 export type QuickContext =
   | { mode: 'tag'; from: number; partial: string }
   | {
@@ -47,15 +35,12 @@ interface Term {
   ref: boolean;
   valueStart: number;
   value: Word | null;
-  /** The index after the term. */
   end: number;
-  /** True when other characters follow a quoted word with no space between them. */
   junk: boolean;
 }
 
 const NUMBER = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
 
-/** True when an unquoted value reads as a number. */
 export const isNumberText = (text: string) => NUMBER.test(text);
 
 const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
@@ -88,7 +73,6 @@ function readTerm(text: string, start: number): Term {
   let colon = false;
   let ref = false;
   let value: Word | null = null;
-  // The value part starts after the colon, so a picked tag value replaces the `#` too.
   const valueStart = i + 1;
   if (text[i] === ':') {
     colon = true;
@@ -123,7 +107,6 @@ function readTerms(text: string): Term[] {
   return terms;
 }
 
-/** Reads the whole box. Returns the entries, or an error message for the first bad term. */
 export function parseQuickApply(text: string): { entries: QuickEntry[] } | { error: string } {
   const entries: QuickEntry[] = [];
   for (const term of readTerms(text)) {
@@ -154,8 +137,6 @@ export function parseQuickApply(text: string): { entries: QuickEntry[] } | { err
   return { entries };
 }
 
-/** The term part at the end of `beforeCaret` (the text from the start of the box to the
- *  caret). Null when the caret is after a space, so there is nothing to complete. */
 export function quickContext(beforeCaret: string): QuickContext | null {
   const terms = readTerms(beforeCaret);
   const last = terms[terms.length - 1];
@@ -172,16 +153,12 @@ export function quickContext(beforeCaret: string): QuickContext | null {
   };
 }
 
-/** Quotes text when the box would not read it back as one word. */
 function quote(text: string, needsQuotes: boolean): string {
   return needsQuotes ? `"${text.replace(/[\\"]/g, '\\$&')}"` : text;
 }
 
-/** A tag name as the box writes it. */
 export const quoteName = (name: string) => quote(name, name === '' || /[\s:"]/.test(name));
 
-/** The value text for a picked suggestion, put after the colon. A text value that would read
- *  as a number or as a tag value goes in quotes. */
 export function valueInsert(value: QuickValue): string {
   switch (value.kind) {
     case 'number':
@@ -195,10 +172,8 @@ export function valueInsert(value: QuickValue): string {
   }
 }
 
-/** The key that matches a tag name to a tag: tag names do not depend on case. */
 export const nameKey = (name: string) => name.toLowerCase();
 
-/** Every tag name that the entries use, as the user wrote it, one for each `nameKey`. */
 export function entryTagNames(entries: readonly QuickEntry[]): string[] {
   const names = new Map<string, string>();
   for (const entry of entries) {
@@ -211,8 +186,6 @@ export function entryTagNames(entries: readonly QuickEntry[]): string[] {
   return [...names.values()];
 }
 
-/** Maps the `nameKey` of each name to its tag id. Resolves the names one at a time, so a
- *  tag that `resolve` creates is made one time. */
 export async function resolveTagIds(
   names: readonly string[],
   resolve: (name: string) => Promise<number>,
@@ -222,9 +195,6 @@ export async function resolveTagIds(
   return ids;
 }
 
-/** The batch ops for the entries. `tagIds` maps each `nameKey` to a tag id. A tag with a
- *  value gets no separate `tag` op (adding a value applies the tag), and a repeated op goes
- *  in one time, so `note:abc note:efg` gives one `note` instance with two values. */
 export function buildOps(
   entries: readonly QuickEntry[],
   tagIds: ReadonlyMap<string, number>,

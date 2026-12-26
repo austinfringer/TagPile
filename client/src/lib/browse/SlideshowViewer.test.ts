@@ -51,7 +51,6 @@ const MOODY: TagSummary = {
   parentName: null,
 };
 
-/** Stubs global fetch: no previews, and one tag on each queried file. Returns the spy. */
 function stubFetch() {
   const fake = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -155,7 +154,6 @@ describe('SlideshowViewer', () => {
     await fireEvent.click(readout);
     expect(readout).toHaveTextContent('100%');
 
-    // The zoom starts again at 100% for the next image.
     await fireEvent.dblClick(image);
     expect(readout).toHaveTextContent('250%');
     await fireEvent.keyDown(window, { key: 'ArrowLeft' });
@@ -176,7 +174,6 @@ describe('SlideshowViewer', () => {
     expect(video).toHaveAttribute('src', '/api/files/11/content');
     expect(video).toHaveAttribute('controls');
     expect(screen.queryByRole('button', { name: 'Zoom in' })).not.toBeInTheDocument();
-    // One file: no slideshow, arrows, or filmstrip.
     expect(screen.queryByRole('button', { name: 'Start slideshow' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Next file' })).not.toBeInTheDocument();
   });
@@ -185,7 +182,6 @@ describe('SlideshowViewer', () => {
     stubFetch();
     renderViewer({ startIndex: 2 });
     expect(screen.getByText('There is no viewer for this file type.')).toBeInTheDocument();
-    // The stage and the filmstrip both show the extension.
     expect(screen.getAllByText('TXT')).toHaveLength(2);
 
     await fireEvent.keyDown(window, { key: 'Home' });
@@ -203,7 +199,6 @@ describe('SlideshowViewer', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
 
-    // The video keeps the viewer until it ends.
     await vi.advanceTimersByTimeAsync(20_000);
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
     await fireEvent.ended(document.querySelector('video')!);

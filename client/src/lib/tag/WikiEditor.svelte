@@ -25,7 +25,6 @@
     onOpenTag,
     onSave,
   }: {
-    /** The markdown on show. A change replaces the content while the editor is read-only. */
     value: string;
     editable?: boolean;
     lookup: WikiTagLookup;
@@ -33,9 +32,7 @@
     debounceMs?: number;
     placeholder?: string;
     ariaLabel?: string;
-    /** The user clicked a tag link while the editor is read-only. */
     onOpenTag: (tagId: number) => void;
-    /** Ctrl+S or Cmd+S in edit mode. */
     onSave?: () => void;
   } = $props();
 
@@ -46,12 +43,8 @@
   let wrap = $state<HTMLDivElement | null>(null);
   let mount = $state<HTMLDivElement | null>(null);
   let editor = $state.raw<Editor | null>(null);
-  /** Goes up on each editor transaction, so the toolbar state reads the editor again. */
   let version = $state(0);
 
-  // ---- `[[` suggestions -------------------------------------------------------
-
-  /** The open `[[query` before the caret, in document positions. */
   let link = $state<{ from: number; to: number; query: string } | null>(null);
   const query = $derived(link?.query ?? null);
   let rows = $state<Row[]>([]);
@@ -61,7 +54,6 @@
   let anchor = $state<{ top: number; left: number } | null>(null);
   const open = $derived(query !== null && query !== dismissed && rows.length > 0);
 
-  /** Find an open `[[` link before the caret in the current text block. */
   function readLink() {
     const ed = editor;
     if (!ed || !ed.isEditable || !ed.state.selection.empty) {
@@ -74,8 +66,6 @@
       link = null;
       return;
     }
-    // One character for each inline leaf (a tag link, a line break), so that string
-    // offsets are document offsets in the block.
     const text = block.textBetween(0, block.content.size, undefined, '\ufffc');
     const found = findActiveWikiLink(text, caret.parentOffset);
     if (!found) {
@@ -83,7 +73,6 @@
       return;
     }
     const start = caret.start();
-    // A changed query opens a dismissed list again.
     if (dismissed !== null && found.query !== dismissed) dismissed = null;
     link = { from: start + found.start, to: start + found.end, query: found.query };
     placeList(start + found.start);
@@ -101,7 +90,6 @@
         left: Math.min(Math.max(caret.left - box.left, 0), maxLeft),
       };
     } catch {
-      // jsdom has no layout. The list then shows under the editor.
       anchor = null;
     }
   }
@@ -131,9 +119,7 @@
           ];
           active = 0;
         })
-        .catch(() => {
-          // Suggestions are best-effort.
-        });
+        .catch(() => {});
     }, debounceMs);
     return () => clearTimeout(timer);
   });
@@ -154,7 +140,6 @@
     if (!range || creating) return;
     rows = [];
     if (row.kind === 'tag') {
-      // Link with the alias that the user typed, which can be a secondary alias.
       insertLink(range, row.tag.tagId, row.tag.matchedAlias ?? row.tag.name);
       return;
     }
@@ -207,8 +192,6 @@
     return false;
   }
 
-  // ---- Editor ------------------------------------------------------------------
-
   onMount(() => {
     editor = new Editor({
       element: mount!,
@@ -253,7 +236,6 @@
   $effect(() => {
     const md = value;
     const ed = editor;
-    // In read-only mode the editor shows `value`. This also drops unsaved edits on Cancel.
     if (!ed || editable) return;
     if (ed.getMarkdown() !== md) ed.commands.setContent(md, { contentType: 'markdown' });
   });
@@ -263,17 +245,13 @@
     refreshTagLinks(editor?.storage.tagLink);
   });
 
-  /** The markdown in the editor now. */
   export function getMarkdown(): string {
     return editor?.getMarkdown() ?? value;
   }
 
-  /** Show `value` again and drop the edits. */
   export function reset(): void {
     editor?.commands.setContent(value, { contentType: 'markdown' });
   }
-
-  // ---- Toolbar -------------------------------------------------------------------
 
   type Tool = {
     label: string;
@@ -367,7 +345,6 @@
       {
         label: 'Tag link',
         text: '[[ ]]',
-        // Type the opening brackets; the suggestion list opens.
         run: (ed) => ed.chain().focus().insertContent('[[').run(),
       },
     ],
@@ -514,7 +491,6 @@
     color: $color-text-dim;
   }
 
-  /* ProseMirror makes this DOM, so the rules are global under the editor. */
   .surface :global(.wiki-prose) {
     display: flex;
     flex-direction: column;

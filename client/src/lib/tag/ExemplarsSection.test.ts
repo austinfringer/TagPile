@@ -50,7 +50,6 @@ function stubApi(list: () => Exemplar[], failing: (call: Call) => boolean = () =
     calls.push(call);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === '/api/previews') return json({ previews: [], pending: [], notFound: [] });
-    // The file browser of the add buttons.
     if (url === '/api/libraries') {
       return json({
         libraries: [
@@ -222,7 +221,6 @@ describe('ExemplarsSection reorder and add', () => {
     expect(screen.getByRole('button', { name: 'Move f11.png later' })).toBeEnabled();
   });
 
-  /** Opens the file browser with one add button, selects files, and adds them. */
   async function browseAndAdd(button: string, names: string[], addLabel: string) {
     await fireEvent.click(await screen.findByRole('button', { name: button }));
     const dialog = screen.getByRole('dialog');
@@ -245,7 +243,6 @@ describe('ExemplarsSection reorder and add', () => {
     ]);
     expect(puts.every((c) => (c.body as { polarity: string }).polarity === 'negative')).toBe(true);
     expect(toasts().at(-1)?.message).toBe('Added 2 non-examples');
-    // The modal closes and leaves no selection behind.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(selectionIds()).toEqual([]);
   });

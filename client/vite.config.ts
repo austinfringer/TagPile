@@ -4,7 +4,6 @@ import { defineConfig } from 'vitest/config';
 
 const API_PORT = process.env.PORT ?? '3000';
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [svelte()],
   server: {
@@ -15,8 +14,6 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      // Two separate HTML entries so the server can serve the login page statically
-      // without auth while gating every other page behind a session check.
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         login: fileURLToPath(new URL('./login.html', import.meta.url)),

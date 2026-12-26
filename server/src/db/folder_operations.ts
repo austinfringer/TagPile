@@ -1,12 +1,3 @@
-//Folder view data. Folders come from the prefixes of `locations.path`: there is no folder
-//table, so a folder with no locations below it does not exist. Every function takes a
-//directory in the stored form and does a range scan `path >= lo AND path < hi` on the
-//(library_id, path) index. Missing locations count. Paths in the results are in the API form.
-//
-//Each location is one entry: a file with 2 locations in a folder shows 2 times and counts 2
-//times. A search query filters the locations by their file, recursively, so a folder with no
-//matching location below it does not show.
-
 import Path from 'node:path';
 import { getFileSummaries, type FileSummary } from './file_operations.ts';
 import { baseName, childRange, toApiPath } from './folder_paths.ts';
@@ -24,20 +15,15 @@ const inClause = (values: readonly string[]) => ({
   params: [...values],
 });
 
-/** The number of default preview files of a folder. */
 export const DEFAULT_PREVIEW_COUNT = 4;
 
 export type DirectoryEntry = {
   kind: 'directory';
   path: string;
   name: string;
-  /** Matching locations below the directory, recursive. */
   fileCount: number;
-  /** Matching missing locations below the directory, recursive. */
   missingCount: number;
-  /** All the pinned files, or else up to 4 default preview files. */
   previewFileIds: number[];
-  /** True when `previewFileIds` holds the pins. */
   pinned: boolean;
 };
 
@@ -46,22 +32,15 @@ export type FileEntry = {
   locationId: number;
   path: string;
   name: string;
-  /** True when this location is missing. */
   missing: boolean;
-  /** The file summary, with `path`, `name` and `missing` of this location. */
   file: FileSummary;
-  /** The number of distinct content hashes of the file of this location. */
   variantCount: number;
 };
 
-/** The direct files of a folder that belong to one set (2 or more different files in the
- *  folder). The members are the files in the folder, then the other matching files of the set
- *  (each with its own shown location). The first member is the cover. */
 export type SetEntry = {
   kind: 'set';
   setId: number;
   name: string;
-  /** `set:<id>`, a key that no file or directory path has. */
   path: string;
   members: FileEntry[];
 };
@@ -69,36 +48,27 @@ export type SetEntry = {
 export type FolderEntry = DirectoryEntry | FileEntry | SetEntry;
 
 export type FolderListing = {
-  /** Directories plus direct files, ignoring limit and offset. */
   total: number;
-  /** Directories first, then files, each by the `sort:` commands and then by name. */
   entries: FolderEntry[];
 };
 
 export type FolderInfo = {
   path: string;
-  /** The last segment of the path, '' for the root. */
   name: string;
   fileCount: number;
   directFileCount: number;
   directoryCount: number;
   missingCount: number;
-  /** The sum of the file sizes of the locations (a file with 2 locations counts 2 times). */
   totalSize: number;
-  /** The earliest `created_at` of the locations (epoch ms), or null. */
   earliestCreated: number | null;
-  /** The latest `modified_at` of the locations (epoch ms), or null. */
   latestModified: number | null;
   pinnedFileIds: number[];
   previewFileIds: number[];
 };
 
-/** The lowercase extensions that can have a preview: `PreviewService.extensions`. Default
- *  folder previews come only from these files. */
 export type PreviewOptions = { previewExtensions: readonly string[] };
 
 export type ListFolderOptions = PreviewOptions & {
-  /** Collapse the direct files that share a set into set entries. */
   sets?: boolean;
   query?: string;
   limit?: number;
@@ -106,14 +76,9 @@ export type ListFolderOptions = PreviewOptions & {
 };
 export type FolderInfoOptions = PreviewOptions & { query?: string };
 
-/** The FROM and WHERE parts that select the locations below `dir` that match the query.
- *  `@sep` and `@offset` are named parameters; the other parameters are positional. */
 type Scope = {
-  /** `locations l JOIN files ... WHERE ...`, without the word FROM. */
   from: string;
   params: SqlValue[];
-  /** `locations l WHERE ...` with the library and the directory range only: no join, no
-   *  query terms. It reads the covering index alone. */
   plainFrom: string;
   plainParams: SqlValue[];
   named: { sep: string; offset: number };
@@ -152,8 +117,6 @@ function scopeOf(
   };
 }
 
-//`rest` is the part of the path below the directory. It holds a separator only when the
-//location is in a subdirectory, and its first segment is that subdirectory.
 const REST = 'substr(l.path, @offset)';
 const SEGMENT = `substr(${REST}, 1, instr(${REST}, @sep) - 1)`;
 const IN_SUBDIRECTORY = `instr(${REST}, @sep) > 0`;
@@ -163,10 +126,7 @@ const joinDir = (dir: string, name: string, sep: string) => (dir === '' ? name :
 
 type DirCounts = { file_count: number; missing_count: number };
 
-/** SQLite's NOCASE folds ASCII letters only. */
 const foldAscii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-/** Sorts names in place by NOCASE, then by the exact name. It folds each name one time:
- *  folding in the comparator costs more than the sort for a large directory. */
 function sortByName(names: string[]) {
   const keyed = names.map((name) => ({ name, key: foldAscii(name) }));
   keyed.sort((a, b) =>
@@ -175,8 +135,6 @@ function sortByName(names: string[]) {
   for (let i = 0; i < keyed.length; i++) names[i] = keyed[i]!.name;
 }
 
-/** The sort keys of one subdirectory: the sum of the file sizes, the latest `modified_at`
- *  and the earliest `created_at` of the matching locations below it. */
 type DirKeys = {
   total_size: number;
   latest_modified: number | null;
@@ -190,8 +148,6 @@ const keyOf = (keys: DirKeys, field: SortCommand['field']): number | null =>
       ? keys.latest_modified
       : keys.earliest_created;
 
-/** Sorts names in place by the `sort:` commands, then by name. A null key sorts last in
- *  both directions, as it does for files. */
 function sortByKeys(names: string[], keys: Map<string, DirKeys>, sorts: readonly SortCommand[]) {
   sortByName(names);
   const rank = new Map(names.map((name, i) => [name, i]));
@@ -209,23 +165,14 @@ function sortByKeys(names: string[], keys: Map<string, DirKeys>, sorts: readonly
 }
 
 type DirectoryScan = {
-  /** The subdirectory names, in listing order. */
   names: string[];
-  /** The matching locations that are direct children of the directory. */
   directFiles: number;
-  /** Counts for the names that the scan already has counts for. */
   counts: Map<string, DirCounts>;
 };
 
-/** The skip scan checks its progress after this number of subdirectories. */
 export const SKIP_WINDOW = 256;
-/** One skip costs about the same time as reading this number of index rows. When the
- *  subdirectories of a window hold fewer rows than this on average, the scan reads the
- *  rest of the range in one grouped pass. */
 const ROWS_PER_SKIP = 40;
 
-/** The counts of the locations in the subtree of the stored directory `child`. It reads the
- *  covering index only. */
 function subtreeCounts(db: Db, libraryId: number, child: string, sep: string): DirCounts {
   const { lo, hi } = childRange(child, sep);
   return db
@@ -238,7 +185,6 @@ function subtreeCounts(db: Db, libraryId: number, child: string, sep: string): D
 
 type GroupRow = { name: string | null } & DirCounts & Partial<DirKeys>;
 
-/** Adds grouped rows (a null name holds the direct files) to a scan. */
 function addGroups(scan: DirectoryScan, rows: readonly GroupRow[]) {
   for (const row of rows) {
     if (row.name === null) scan.directFiles += row.file_count;
@@ -249,14 +195,6 @@ function addGroups(scan: DirectoryScan, rows: readonly GroupRow[]) {
   }
 }
 
-/** The subdirectories and the direct file count of a directory. A query with terms or with
- *  `sort:` commands groups the matching locations in one pass; with `sort:` commands the pass
- *  also gets the sort keys, and the names are in sort order. Without either, the scan first skips: it finds the first
- *  location of a subdirectory, then jumps to the end of that subtree, so it does not read the
- *  rows of the subtrees. This is fast for a few large subdirectories. For many small
- *  subdirectories one statement for each skip costs more than reading the rows, so after each
- *  window of skips the scan counts the rows it skipped, and when they are few it reads the
- *  rest of the range in one grouped pass. */
 function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): DirectoryScan {
   const { sep, offset } = scope.named;
   const scan: DirectoryScan = { names: [], directFiles: 0, counts: new Map() };
@@ -266,7 +204,6 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
      FROM ${from} ${where} GROUP BY name`;
   const { sorts } = scope.compiled;
   if (sorts.length > 0) {
-    //The scan reads the size of each location.
     const rows = db
       .prepare(
         `SELECT CASE WHEN ${IN_SUBDIRECTORY} THEN ${SEGMENT} END AS name,
@@ -316,7 +253,6 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
   for (;;) {
     const row = next.get({ lib: libraryId, from: cursor, offset, sep, ...bounds }) as
       { path: string; name: string } | undefined;
-    //The rows from the cursor up to the first subdirectory row are direct files.
     scan.directFiles += count(cursor, row?.path ?? hi);
     if (!row) break;
     scan.names.push(row.name);
@@ -326,7 +262,6 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
       windowStart = cursor;
       continue;
     }
-    //The cursor is at the end of a subtree, so no subdirectory is split between the parts.
     const rows = db
       .prepare(group('locations l', `WHERE l.library_id = @lib AND l.path >= @from ${upper}`))
       .all({ lib: libraryId, from: cursor, offset, sep, ...bounds }) as GroupRow[];
@@ -337,13 +272,10 @@ function scanDirectory(db: Db, libraryId: number, dir: string, scope: Scope): Di
   return scan;
 }
 
-/** The pinned files of each stored directory path that still have a location in the library,
- *  in the order they were pinned. */
 function pinnedFiles(db: Db, libraryId: number, dirs: readonly string[]): Map<string, number[]> {
   const out = new Map<string, number[]>();
   if (dirs.length === 0) return out;
   const { sql, params } = inClause(dirs);
-  //The EXISTS refers to the pin row, not to a file row: the pins are few.
   const rows = db
     .prepare(
       `SELECT fp.path, fp.file_id FROM folder_previews fp
@@ -360,8 +292,6 @@ function pinnedFiles(db: Db, libraryId: number, dirs: readonly string[]): Map<st
   return out;
 }
 
-/** Up to 4 direct-child files of `dir` that are present, have a previewable extension and
- *  match the query, by path. The scan follows the index order, so it stops at the 4th match. */
 function defaultPreviews(
   db: Db,
   libraryId: number,
@@ -373,7 +303,6 @@ function defaultPreviews(
   if (previewExtensions.length === 0) return [];
   const PREVIEWABLE = inClause(previewExtensions);
   const scope = scopeOf(db, libraryId, dir, '', sep, compiled);
-  //With no query terms the join is not needed, and the covering index holds every column.
   const plain = compiled.where === null;
   const rows = db
     .prepare(
@@ -387,7 +316,6 @@ function defaultPreviews(
   return rows.map((r) => r.file_id);
 }
 
-/** True when one file has 2 or more matching locations directly in the folder. */
 function hasRepeatedDirectFile(db: Db, scope: Scope): boolean {
   return (
     db
@@ -398,11 +326,6 @@ function hasRepeatedDirectFile(db: Db, scope: Scope): boolean {
   );
 }
 
-/** One page of the entries of the stored directory `dir`: subdirectories, then direct files.
- *  Both go by the query's `sort:` commands, then by name (directories) or path (files). A
- *  directory sorts by the sum of its file sizes (`size`), its latest `modified_at`, or its
- *  earliest `created_at`, over the matching locations below it. Each directory on the page gets its
- *  preview files. Throws SearchSyntaxError for a bad query. */
 export function listFolder(
   db: Db,
   libraryId: number,
@@ -435,8 +358,6 @@ export function listFolder(
     };
   });
 
-  //With sets in the library, the page needs all the direct files: a set shows as one entry.
-  //A file with several locations in this folder (merged duplicates) also shows as one entry.
   const withSets =
     sets && directFiles > 0 && (libraryHasSets(db, libraryId) || hasRepeatedDirectFile(db, scope));
   let fileTotal = directFiles;
@@ -477,9 +398,6 @@ export function listFolder(
       : rows.map((row) => ({ kind: 'item' as const, item: row }));
     if (withSets) fileTotal = grouped.length;
     const shown = withSets ? grouped.slice(fileOffset, fileOffset + fileLimit) : grouped;
-    //A set shows all its matching files, also those with no location in this folder. These
-    //files show with their own shown location. This does not follow the file system: it
-    //keeps the variants in one element.
     const { where } = scope.compiled;
     const matching = db.prepare(
       `SELECT files.file_id FROM file_set_members m JOIN files ON files.file_id = m.file_id
@@ -564,7 +482,6 @@ export function listFolder(
   return { total: names.length + fileTotal, entries };
 }
 
-/** True for the root, and for a stored directory with at least one location below it. */
 export function folderExists(
   db: Db,
   libraryId: number,
@@ -580,8 +497,6 @@ export function folderExists(
   );
 }
 
-/** The totals of the matching locations below the stored directory `dir`, and its previews.
- *  Throws SearchSyntaxError for a bad query. */
 export function folderInfo(
   db: Db,
   libraryId: number,
@@ -631,9 +546,6 @@ export function folderInfo(
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&');
 
-/** The names of the subdirectories of the stored directory `dir` that start with `prefix`
- *  (case-insensitive for ASCII letters), by name. It ignores search queries: the path bar
- *  uses it for completion. */
 export function childDirectoryNames(
   db: Db,
   libraryId: number,
@@ -653,8 +565,6 @@ export function childDirectoryNames(
   return rows.map((r) => r.name);
 }
 
-/** Replaces the pinned preview files of the stored directory `dir`. The caller checks that
- *  each file has a location in the library. */
 export function setFolderPreviews(
   db: Db,
   libraryId: number,
@@ -672,7 +582,6 @@ export function setFolderPreviews(
   })();
 }
 
-/** Removes the pinned preview files of the stored directory `dir`. */
 export function clearFolderPreviews(db: Db, libraryId: number, dir: string): void {
   db.prepare('DELETE FROM folder_previews WHERE library_id = ? AND path = ?').run(libraryId, dir);
 }

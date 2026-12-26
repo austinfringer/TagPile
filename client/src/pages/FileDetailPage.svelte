@@ -36,14 +36,11 @@
   let detail = $state<FileDetail | null>(null);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
-  /** The library of the loaded file. The tag list loads its tag graph. */
   let loadedLibraryId = $state<number | null>(null);
-  /** The browser could not load or decode the content. */
   let contentFailed = $state(false);
 
   const tagInfo = tagStore();
 
-  // A tag change from the context menu bumps the stamp; reload without the loading state.
   let lastSeenStamp = -1;
 
   $effect(() => {
@@ -88,10 +85,8 @@
 
   const clusters = $derived(detail ? clusterLocations(detail.locations) : []);
 
-  /** The user may change the cover and detach (needs `can_tag_files`). */
   let canTag = $state(false);
   let busy = $state(false);
-  /** Content hashes whose thumbnail failed to load. */
   let brokenThumbs = $state<Record<string, boolean>>({});
 
   $effect(() => {
@@ -112,7 +107,6 @@
     };
   });
 
-  /** The sets that hold this file. */
   let fileSets = $state<FileSetInfo[]>([]);
 
   $effect(() => {
@@ -191,7 +185,6 @@
     });
   };
 
-  /** The location path in the API form (`/` between segments). */
   const apiPath = (location: { path: string }) => location.path.replace(/\\/g, '/');
 
   function openFolder(location: FileDetailLocation) {

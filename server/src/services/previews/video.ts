@@ -3,8 +3,6 @@ import { extractFrame, frameTimes, probeVideo, resolveFfmpegPath } from './ffmpe
 import { THUMBNAIL_SIZE, webpThumbnail } from './image.ts';
 import type { GeneratedPreview, PreviewGenerator, PreviewSource } from './types.ts';
 
-/** Lowercase extensions of the videos that get a preview. Keep in step with
- *  `VIDEO_EXTENSIONS` in `client/src/lib/browse/viewers.ts`. */
 export const VIDEO_EXTENSIONS: readonly string[] = [
   'mp4',
   'm4v',
@@ -20,10 +18,6 @@ export const VIDEO_EXTENSIONS: readonly string[] = [
 
 const FRAME_CONCURRENCY = 4;
 
-/** The thumbnail of a video is its first frame. The `strip` asset holds up to 10 equally
- *  spaced square frames side by side in one webp, for the hover animation; its `info.frames`
- *  is the frame count. ffmpeg reads the video from disk, so a large video is not loaded into
- *  memory. A video that ffmpeg cannot read has no preview. */
 export class VideoPreviews implements PreviewGenerator {
   readonly kind = 'video';
   readonly extensions = VIDEO_EXTENSIONS;
@@ -56,7 +50,6 @@ export class VideoPreviews implements PreviewGenerator {
   }
 }
 
-/** Frames side by side in one webp, so the browser loads and decodes one image. */
 async function frameStrip(frames: Buffer[]): Promise<Buffer> {
   const size = THUMBNAIL_SIZE;
   const tiles = await Promise.all(frames.map((f) => sharp(f).resize(size, size).toBuffer()));

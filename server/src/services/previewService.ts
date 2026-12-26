@@ -1,17 +1,3 @@
-//The preview cache. It does not know any media format: it picks the generator for the file
-//extension (`services/previews/`), stores the result by content hash, and gives it back.
-//Each preview is one thumbnail plus optional named assets. A file with no generator, or one
-//that its generator cannot read, gets an empty row, so it is not tried again.
-//
-//All generation goes through one scheduler that makes `concurrency` previews at the same time
-//(2 by default). `requestPreviews` does not wait for it: it answers from the cache, pushes the
-//rest on the stack of the client, and reports them as pending, so the client can poll. Each
-//client has its own stack, so its newest request (the page on screen) runs first. A stack
-//holds at most STACK_SIZE hashes: a push drops the oldest hashes from the bottom, so the
-//client never has to cancel a request. The scheduler takes turns between the clients.
-//Callers that wait for a preview (`getPreviews`) use a separate lane that runs first and
-//drops nothing.
-
 import type Database from 'better-sqlite3';
 import { ImagePreviews } from './previews/image.ts';
 import type {
@@ -30,40 +16,29 @@ export type {
   PreviewSource,
 } from './previews/types.ts';
 
-/** An asset without its bytes: what the client needs to know before it asks for it. */
 export type PreviewAssetInfo = { name: string; mime: string; info: Record<string, unknown> };
 
 export type PreviewRecord = {
   hash: string;
-  /** The generator kind, or null when the file has no preview. */
   kind: string | null;
   thumbnail: { mime: string; data: Buffer } | null;
   assets: PreviewAssetInfo[];
 };
 
-/** The answer of `requestPreviews` for one hash: the cached record, `'pending'` while it
- *  waits in the queue, or `'failed'` when its last generation threw a short time ago. */
 export type PreviewLookup = PreviewRecord | 'pending' | 'failed';
 
 export type PreviewSettings = {
   maxSize?: number;
-  /** The subsystems, one for each media kind. */
   generators?: PreviewGenerator[];
-  /** Previews made at the same time. Keep it low: the host can be very small. */
   concurrency?: number;
 };
 
-/** Previews made at the same time when the settings do not say. */
 export const DEFAULT_PREVIEW_CONCURRENCY = 2;
 
-/** Hashes that can wait on the stack of one client. It must hold one full batch request
- *  (`MAX_BATCH_PREVIEWS`). A push drops the oldest hashes from the bottom. */
 export const STACK_SIZE = 600;
 
-/** How long a failed generation is reported as failed before a request tries it again. */
 const FAILURE_RETRY_MS = 60_000;
 
-/** The cache trims itself after this many generations, and when no work waits. */
 const TRIM_INTERVAL = 50;
 
 type Task = {
@@ -80,17 +55,12 @@ function createTask(getSource: GetSource): Task {
     resolve = res;
     reject = rej;
   });
-  //A preview on a stack may have no one awaiting it (`requestPreviews`).
   promise.catch(() => {});
   return { getSource, promise, resolve, reject };
 }
 
-/** Rows kept in the cache. It must be larger than one batch request (`MAX_BATCH_PREVIEWS`),
- *  or the cleanup deletes previews that the same request just made. */
 export const DEFAULT_PREVIEW_CACHE_SIZE = 2000;
 
-/** Increase when the stored format changes. The cache is disposable, so a database with a
- *  different version is emptied and made again. */
 const CACHE_VERSION = 2;
 
 type PreviewRow = {
@@ -106,16 +76,12 @@ export class PreviewService {
   private maxSize: number;
   private generators = new Map<string, PreviewGenerator>();
   private concurrency: number;
-  /** The task of each hash that waits for generation, on a stack or in the waiting lane. */
   private tasks = new Map<string, Task>();
-  /** Hashes that a caller waits for, first in first out. They run before the stacks. */
   private waitingLane: string[] = [];
-  /** The hashes of each client, the top (the next to run) at the end. */
   private stacks = new Map<string, string[]>();
   private lastTurn = new Map<string, number>();
   private turnCounter = 0;
   private running = new Map<string, Task>();
-  /** The time of the last failed generation of each hash. */
   private failures = new Map<string, number>();
   private generatedSinceTrim = 0;
 
@@ -129,18 +95,15 @@ export class PreviewService {
     this.createTables();
   }
 
-  /** Lowercase extensions that some generator accepts: the files that can have a preview. */
   get extensions(): string[] {
     return [...this.generators.keys()];
   }
 
-  /** True when a generator for this extension can give fingerprint pixels. */
   canFingerprint(extension: string | null): boolean {
     if (!extension) return false;
     return typeof this.generators.get(extension.toLowerCase())?.fingerprintPixels === 'function';
   }
 
-  /** The fingerprint pixels of a file, or null when no generator supports its extension. */
   async fingerprintPixels(source: PreviewSource): Promise<FingerprintPixels | null> {
     const generator = this.generators.get(source.extension.toLowerCase());
     return generator?.fingerprintPixels ? generator.fingerprintPixels(source) : null;
@@ -212,7 +175,6 @@ export class PreviewService {
     })();
   }
 
-  /** The task of a hash that is running or waiting, or a new task. */
   private taskFor(hash: string, getSource: GetSource): Task {
     let task = this.running.get(hash) ?? this.tasks.get(hash);
     if (!task) {
@@ -222,7 +184,6 @@ export class PreviewService {
     return task;
   }
 
-  /** Puts the hashes in the waiting lane and returns one promise for each. */
   private enqueueWaiting(hashes: string[], getSource: GetSource): Promise<PreviewRecord>[] {
     const promises = hashes.map((hash) => {
       const task = this.taskFor(hash, getSource);
@@ -233,9 +194,6 @@ export class PreviewService {
     return promises;
   }
 
-  /** Pushes the hashes on the stack of the client, so the first hash runs first. A hash that
-   *  is already on the stack moves to the top. When the stack is over STACK_SIZE, the hashes
-   *  at the bottom fall off. */
   private pushStack(clientId: string, hashes: string[], getSource: GetSource) {
     const stack = this.stacks.get(clientId) ?? [];
     const pushed = new Set(hashes.filter((hash) => !this.running.has(hash)));
@@ -250,15 +208,12 @@ export class PreviewService {
     this.pump();
   }
 
-  /** Forgets the task of a hash that no stack and no lane holds any more. */
   private release(hash: string) {
     if (this.waitingLane.includes(hash)) return;
     for (const stack of this.stacks.values()) if (stack.includes(hash)) return;
     this.tasks.delete(hash);
   }
 
-  /** The next hash to make: the waiting lane first, then the top of the stack of the client
-   *  that had the longest wait. */
   private nextHash(): string | undefined {
     while (this.waitingLane.length > 0) {
       const hash = this.waitingLane.shift()!;
@@ -281,7 +236,6 @@ export class PreviewService {
     }
   }
 
-  /** When the client had its last turn. A client with no turn yet comes first. */
   private turn(clientId: string): number {
     return this.lastTurn.get(clientId) ?? 0;
   }
@@ -309,7 +263,6 @@ export class PreviewService {
       result = { error };
     }
     this.running.delete(hash);
-    //Trim before the waiters continue, so they see the final state of the cache.
     this.generatedSinceTrim++;
     if (this.generatedSinceTrim >= TRIM_INTERVAL || this.idle()) {
       this.generatedSinceTrim = 0;
@@ -325,14 +278,10 @@ export class PreviewService {
     this.pump();
   }
 
-  //Just make the preview for the given file hash
   public async preparePreview(hash: string, getSource: GetSource) {
     await this.enqueueWaiting([hash], getSource)[0];
   }
 
-  /** Answers at once from the cache and pushes the hashes that are not in it on the stack of
-   *  the client; the first hash runs first. A hash whose generation failed less than
-   *  `FAILURE_RETRY_MS` ago is `'failed'` and is not pushed. */
   public requestPreviews(
     clientId: string,
     fileHashes: string[],
@@ -356,7 +305,6 @@ export class PreviewService {
     return lookups;
   }
 
-  /** The records of every hash, made through the queue when they are not in the cache. */
   public async getPreviews(fileHashes: string[], getSource: GetSource): Promise<PreviewRecord[]> {
     if (fileHashes.length === 0) return [];
     const records = this.readCached(fileHashes);
@@ -392,7 +340,6 @@ export class PreviewService {
     return records;
   }
 
-  /** One named asset of a preview. Makes the preview first when it is not in the cache. */
   public async getAsset(
     hash: string,
     name: string,

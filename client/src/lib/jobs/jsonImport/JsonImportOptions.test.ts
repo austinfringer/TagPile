@@ -28,7 +28,6 @@ describe('JsonImportOptions', () => {
     await fireEvent.click(screen.getByLabelText('Direct mode for JSON path 2'));
     await fireEvent.click(screen.getByLabelText('Create if missing for JSON path 2'));
 
-    //The color inherits by default; path 1 keeps no creation options.
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith({
         paths: [
@@ -55,7 +54,6 @@ describe('JsonImportOptions', () => {
     );
 
     const table = screen.getByRole('table', { name: 'JSON paths' });
-    //Header, two path rows, and one creation row for each direct path.
     expect(within(table).getAllByRole('row')).toHaveLength(5);
     expect(within(table).getByRole('columnheader', { name: 'JSON path' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Tag to apply' })).toBeInTheDocument();

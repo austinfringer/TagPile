@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncChannel } from './windowSync';
 
-/** Loads a fresh copy of the modules: one copy is one window. */
 async function openWindow(channels: SyncChannel[]) {
   vi.resetModules();
   const sync = await import('./windowSync');
@@ -56,7 +55,6 @@ describe('window sync', () => {
     b.clearOwnSelection();
     expect(b.selectionIds()).toEqual([1]);
 
-    // A double-click in B puts back the selection of A, and it still belongs to A.
     const undo = b.captureSelection();
     b.select(9);
     expect(a.selectionIds()).toEqual([9]);

@@ -37,7 +37,6 @@ export class LibraryOverlapError extends Error {
   }
 }
 
-/** Absolute, resolved, no trailing separator (except for a bare filesystem root). */
 export function normalizeRootPath(path: string): string {
   const resolved = Path.resolve(path);
   const root = Path.parse(resolved).root;
@@ -46,11 +45,9 @@ export function normalizeRootPath(path: string): string {
     : resolved;
 }
 
-/** True when `child` equals `parent` or is below it. Both must be normalized. */
 export const isWithin = (child: string, parent: string) =>
   child === parent || child.startsWith(parent.endsWith(Path.sep) ? parent : parent + Path.sep);
 
-/** Libraries may not nest. Returns the first library whose root equals, contains, or is contained by `rootPath`. */
 export function findOverlappingLibrary(
   db: Db,
   rootPath: string,
@@ -122,7 +119,6 @@ export function updateLibrary(
   );
 }
 
-/** Deletes each file with no locations. Returns how many it deleted. */
 export function deleteOrphanFiles(db: Db): number {
   return db.transaction(() => {
     const ids = db
@@ -176,10 +172,6 @@ export function accessibleLibraryIds(db: Db, userId: string): number[] {
   return rows.map((r) => r.library_id);
 }
 
-/**
- * SQL fragment restricting a `files` row (aliased as `fileAlias`) to those that belong to one
- * of `libraryIds`. Yields `0 = 1` for an empty set.
- */
 export function visibleFilesClause(fileAlias: string, libraryIds: readonly number[]) {
   if (libraryIds.length === 0) return { sql: '0 = 1', params: [] as number[] };
   const { sql, params } = inClause(libraryIds);

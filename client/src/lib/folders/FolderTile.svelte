@@ -11,13 +11,11 @@
   }: {
     entry: DirectoryEntry;
     selected?: boolean;
-    /** Tile size: the same widths as `FileTile`. */
     size?: 'small' | 'medium' | 'large';
     onclick?: (event: MouseEvent) => void;
     ondblclick?: (event: MouseEvent) => void;
   } = $props();
 
-  /** Every file below the folder is missing: show the tile dim. */
   const dim = $derived(entry.fileCount > 0 && entry.missingCount >= entry.fileCount);
 </script>
 

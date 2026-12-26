@@ -31,13 +31,9 @@ export interface StaticAssets {
 export interface AppOptions {
   db: Db;
   version: string;
-  /** Absolute path to the built client (`client/dist`). When set and present, it is served as static files. */
   staticDir?: string;
-  /** Embedded static assets (e.g. from Node SEA). Used when `staticDir` is not present. */
   staticAssets?: StaticAssets;
-  /** Configuration object containing server settings. */
   config: Config;
-  /** Services object containing shared services. */
   services: AppServices;
 }
 
@@ -57,8 +53,6 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-/** Sent on every response. The client loads all its scripts and styles from `/assets`, and
- *  previews are `data:` URLs. Routes can replace a header, as the file content route does. */
 export const SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy': [
     "default-src 'self'",
@@ -104,7 +98,6 @@ export function createApp({
     res.set(headers);
     next();
   });
-  //The tag import parses its own, larger body after the auth checks.
   const jsonBody = express.json();
   app.use((req, res, next) => {
     if (req.method === 'POST' && TAG_IMPORT_PATH.test(req.path)) return next();
@@ -139,17 +132,12 @@ export function createApp({
   });
 
   if (staticDir && existsSync(staticDir)) {
-    // Hashed build assets (JS/CSS/etc.) are just compiled code, not sensitive, so they're
-    // served publicly. Only the HTML "pages" below are gated.
     app.use('/assets', express.static(join(staticDir, 'assets')));
 
-    // The login page is the one page that must be reachable without a session.
     app.get(['/login', '/login.html'], (_req, res) => {
       res.sendFile(join(staticDir, 'login.html'));
     });
 
-    // Every other page requires a valid session; unauthenticated requests never receive the
-    // app shell, they're redirected to /login before any client JS runs.
     app.get('/{*splat}', async (req, res) => {
       const jwt = await verifyJwtCookie(config, req.headers.cookie);
       if (!jwt) {

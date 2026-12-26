@@ -16,7 +16,6 @@ export function toasts(): Toast[] {
   return list;
 }
 
-/** Shows a toast and hides it after `ms`. Returns its id. */
 export function showToast(message: string, kind: ToastKind = 'info', ms = TOAST_MS): number {
   const id = nextId++;
   list.push({ id, message, kind });

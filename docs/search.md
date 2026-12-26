@@ -1,6 +1,6 @@
 # Search
 
-Type a query in the search box on the **Browse** page. TagPile shows the files of the library that match it. This guide describes the query language. For the tag model (parents, components, values), see [Tags](tags.md).
+Type a query in the search box on the **Browse** page. TagPile shows the files of the library that match it. This guide describes the query language. For the tag model (parents, components, values), see [Tags](server/tags.md).
 
 ## Examples
 
@@ -168,10 +168,10 @@ A **set** links files that are variants of one original. See [Sets](../README.md
 
 ## Parents and components
 
-[Tags](tags.md) describes the tag model in full. For search, two rules are important:
+[Tags](server/tags.md) describes the tag model in full. For search, two rules are important:
 
 - **Parents carry over.** When Character is a parent of Mario, `character` finds the files tagged Mario. The file holds only Mario. This works at any depth.
-- **Components do not carry over.** When Overalls is a component of Mario, TagPile adds Overalls to a file at the time that you apply Mario. After that, Overalls is a separate tag on the file. `overalls` finds that file. `mario` does not find a file that has only Overalls. `overalls:mario` finds the files where Overalls came with Mario.
+- **Components do not carry over.** When Overalls is a component of Mario, TagPile adds Overalls to a file at the time that you apply Mario. After that, Overalls is a separate tag on the file. `overalls` finds that file. `mario` does not find a file that has only Overalls. When the component is attributed, `overalls:mario` finds the files where Overalls came with Mario.
 
 ## Errors
 

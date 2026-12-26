@@ -8,10 +8,8 @@ import { resolveLibraryScope } from './libraryScope.ts';
 import { getUserById } from '../db/auth_operations.ts';
 import { isUniqueViolation, requireAdmin, userIdOf } from './util.ts';
 
-/** The subset of node:fs needed to validate a root path; injectable for tests. */
 export interface LibraryFs {
   statSync(path: string): { isDirectory(): boolean };
-  /** Resolves symbolic links; throws when the path does not exist. */
   realpathSync(path: string): string;
 }
 
@@ -21,12 +19,10 @@ export interface LibraryDeps {
   fs?: LibraryFs;
 }
 
-//One message for every rejected path, so the reply does not show what exists on the server.
 const ROOT_REJECTED =
   'rootPath is not an allowed library directory. The server operator sets the allowed directories in LIBRARY_ROOTS.';
 const ROOT_OVERLAPS = 'rootPath overlaps another library';
 
-/** The path with symbolic links resolved, or null when it is not an existing directory. */
 function realDirectory(libFs: LibraryFs, path: string): string | null {
   try {
     const real = libOps.normalizeRootPath(libFs.realpathSync(libOps.normalizeRootPath(path)));
@@ -36,11 +32,6 @@ function realDirectory(libFs: LibraryFs, path: string): string | null {
   }
 }
 
-/**
- * Validates a root path from a request body; replies with 400 and returns null when invalid.
- * A valid root is an existing directory that, with symbolic links resolved, is in one of
- * `config.libraryRoots` and does not overlap the directory of the database.
- */
 function validateRootPath(
   libFs: LibraryFs,
   config: LibraryDeps['config'],
@@ -65,7 +56,6 @@ function validateRootPath(
   return real;
 }
 
-/** The database directory holds password hashes and the JWT secret; no library may expose it. */
 function overlapsDataDir(libFs: LibraryFs, databasePath: string, real: string): boolean {
   if (databasePath === ':memory:') return false;
   const dataDir = Path.dirname(Path.resolve(databasePath));
@@ -76,7 +66,6 @@ function overlapsDataDir(libFs: LibraryFs, databasePath: string, real: string): 
 export function librariesRouter({ db, config, fs: libFs = fs }: LibraryDeps) {
   const router = Router();
 
-  /** The absolute root path is shown only to admins and to members who manage the library. */
   const present = (lib: libOps.LibraryRecord, role: libOps.LibraryRole, userId: string) => ({
     ...lib,
     root_path: role.can_manage_library || getUserById(db, userId)?.is_admin ? lib.root_path : null,
@@ -89,7 +78,6 @@ export function librariesRouter({ db, config, fs: libFs = fs }: LibraryDeps) {
     },
   });
 
-  /** Resolves `:id` to a library the caller is a member of; replies 404 otherwise. */
   const resolveLibrary = (req: Request, res: Response) => {
     const scope = resolveLibraryScope(db, req, req.params.id);
     if (!scope) res.status(404).json({ error: 'Library not found' });

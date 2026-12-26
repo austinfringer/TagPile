@@ -2,12 +2,6 @@ import type { Db } from './index.ts';
 import { ValidationError } from './errors.ts';
 import { inClause } from './library_operations.ts';
 
-//Undo of a merge. `snapshotFiles` records the files before the merge. `restoreFiles` puts the
-//files back after it: the folded-in files return with their own tags, values, exemplars, and
-//locations, and the survivor loses the data it took from them.
-//A change to the survivor after the merge (a new tag, for example) is lost by the undo, so
-//callers use this for an undo right after the merge.
-
 type Row = Record<string, unknown>;
 
 export type FilesSnapshot = {
@@ -91,8 +85,6 @@ function insertRow(db: Db, table: string, row: Row, override: Row = {}): number 
   );
 }
 
-/** Restores the files of a snapshot. Exactly one of them must still exist (the survivor).
- *  Throws ValidationError otherwise. */
 export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
   return db.transaction(() => {
     const { libraryId } = snapshot;
@@ -115,7 +107,6 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
       for (const r of file.relationships) touched.add(Number(r.tag_id));
     }
 
-    //Clear the data of the survivor. Values and the payloads go with the relationships.
     db.prepare('DELETE FROM file_tag_relationships WHERE file_id = ?').run(survivor);
     db.prepare('DELETE FROM tag_exemplars WHERE file_id = ?').run(survivor);
     db.prepare('DELETE FROM folder_previews WHERE file_id = ?').run(survivor);
@@ -128,7 +119,6 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
       if (file.fileId !== survivor) {
         insertRow(db, 'files', { file_id: file.fileId, library_id: libraryId });
       }
-      //Move the locations back.
       const move = db.prepare('UPDATE locations SET file_id = ? WHERE location_id = ?');
       for (const id of file.locationIds) move.run(file.fileId, id);
       db.prepare(
@@ -149,7 +139,6 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
     }
     for (const c of snapshot.candidates) insertRow(db, 'similar_candidates', c);
 
-    //Counts follow the instances.
     const recount = db.prepare(
       `UPDATE tags SET file_count =
          (SELECT COUNT(*) FROM file_tag_relationships r WHERE r.tag_id = tags.tag_id)

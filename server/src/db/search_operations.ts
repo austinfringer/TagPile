@@ -4,7 +4,6 @@ import { resolveTagColors } from './tag_colors.ts';
 import Path from 'node:path';
 import { childRange, parseApiPath, toApiPath, toStoredPath } from './folder_paths.ts';
 
-/** Thrown when a query string does not parse (see docs/search.md for the query language). */
 export class SearchSyntaxError extends Error {
   constructor(message: string) {
     super(message);
@@ -12,20 +11,18 @@ export class SearchSyntaxError extends Error {
   }
 }
 
-//AST
-
 export type Specifier =
-  | { type: 'any' } // bare `*`: any tag of the library
-  | { type: 'path'; segments: string[] } // `mario`, `pet/mario`
-  | { type: 'metadata'; name: MetadataField }; // reserved: size, type, extension, ...
+  | { type: 'any' }
+  | { type: 'path'; segments: string[] }
+  | { type: 'metadata'; name: MetadataField };
 
 export type MetadataField =
   'size' | 'type' | 'extension' | 'created_at' | 'modified_at' | 'dir' | 'similar' | 'set';
 
 export type ValueFilter =
-  | { type: 'any' } // `cat:*`
-  | { type: 'value'; text: string; quoted: boolean; tagOnly: boolean; substring: boolean } // `cat:orange`, `cat:#orange`, `cat:~orange`
-  | { type: 'compare'; op: CompareOp; operand: string }; // `page:>4`
+  | { type: 'any' }
+  | { type: 'value'; text: string; quoted: boolean; tagOnly: boolean; substring: boolean }
+  | { type: 'compare'; op: CompareOp; operand: string };
 
 export type CompareOp = '<' | '<=' | '>' | '>=' | '=';
 
@@ -33,7 +30,7 @@ export type Selector = {
   type: 'selector';
   specifier: Specifier;
   filters: ValueFilter[];
-  kind: ValueKind | null; // `cat?anchor`
+  kind: ValueKind | null;
 };
 
 export type ValueKind = 'text' | 'number' | 'tag' | 'anchor';
@@ -44,15 +41,10 @@ export type QueryExpr =
 export type SortCommand = { field: 'size' | 'created_at' | 'modified_at'; descending: boolean };
 
 export type ParsedQuery = {
-  /** The set-term expression, or null for a query with only commands (matches everything). */
   expr: QueryExpr | null;
   sorts: SortCommand[];
-  /** Parsed but unused by search(), which returns a flat id list. */
   groupBys: string[];
 };
-
-//Tokenizer. `:`, `?`, and `~` are punctuation outside quotes; words carry a `quoted` flag since
-//quoting changes meaning (quoted values are text-only, quoted specifiers are never paths).
 
 type WordToken = { t: 'word'; text: string; quoted: boolean };
 type Token =
@@ -122,8 +114,6 @@ function tokenize(input: string): Token[] {
   return tokens;
 }
 
-//Parser
-
 const COMMAND_NAMES = new Set(['sort', 'group_by']);
 const METADATA_FIELDS = new Set([
   'size',
@@ -182,7 +172,6 @@ class Parser {
     return isWord(tok) && !tok.quoted && tok.text.toLowerCase() === word;
   }
 
-  /** A command starts with a bare command name directly followed by `:`. */
   private atCommand(): boolean {
     const tok = this.peek();
     return (
@@ -210,7 +199,7 @@ class Parser {
 
   private parseCommand() {
     const name = (this.takeWord('a command') as WordToken).text.toLowerCase();
-    this.pos++; // the colon atCommand() verified
+    this.pos++;
     const arg = this.takeWord(`an argument after "${name}:"`);
     if (name === 'sort') {
       let field = arg.text;
@@ -330,7 +319,6 @@ class Parser {
         );
       }
       if (filters.length === 0 && (specifier.name === 'similar' || specifier.name === 'set')) {
-        //A bare `similar` or `set` means `similar:*` or `set:*`.
         filters.push({ type: 'any' });
       }
       if (filters.length === 0) {
@@ -346,7 +334,6 @@ class Parser {
 
     if (filters.length <= 1) return { type: 'selector', specifier, filters, kind };
 
-    //Chained `:` splits into pairs: `a:b:c` is `a:b AND b:c`. Intermediate parts are tags.
     const terms: QueryExpr[] = [];
     let currentSpecifier = specifier;
     for (const filter of filters.slice(0, -1)) {
@@ -401,14 +388,9 @@ function parseFilter(tok: WordToken): ValueFilter {
   return { type: 'value', text: tok.text, quoted: tok.quoted, tagOnly: false, substring: false };
 }
 
-/** Parses a query string into an AST plus commands (see docs/search.md). */
 export function parseQuery(query: string): ParsedQuery {
   return new Parser(tokenize(query)).parse();
 }
-
-//SQL compilation. A set term compiles to a predicate over the outer `files` row; terms
-//compose with AND/OR/NOT. Names are resolved against the library's aliases up front, so
-//the SQL only ever mentions tag ids.
 
 export type SqlValue = string | number;
 export type Compiled = { sql: string; params: SqlValue[] };
@@ -422,8 +404,6 @@ function aliasTagIds(ctx: Ctx, name: string): number[] {
   ).map((r) => r.tag_id);
 }
 
-/** Resolves a path `a/b/c` to the tags named `c` with an ancestor named `b`, which in turn
- *  has an ancestor named `a` (transitive via the closure table, so exact depth is irrelevant). */
 function resolveTagIds(ctx: Ctx, segments: string[]): number[] {
   let candidates = aliasTagIds(ctx, segments[segments.length - 1]!);
   for (let i = segments.length - 2; i >= 0 && candidates.length > 0; i--) {
@@ -443,7 +423,6 @@ function resolveTagIds(ctx: Ctx, segments: string[]): number[] {
   return candidates;
 }
 
-/** The ids plus everything below them in the parent DAG (closure rows include the tag itself). */
 function descendantIds(ctx: Ctx, tagIds: number[]): number[] {
   if (tagIds.length === 0) return [];
   const { sql, params } = inClause(tagIds);
@@ -454,7 +433,6 @@ function descendantIds(ctx: Ctx, tagIds: number[]): number[] {
   ).map((r) => r.descendant_id);
 }
 
-/** Condition restricting a tag column (prefixed by the caller as `<alias>.tag_id`). */
 function tagSetCondition(ctx: Ctx, specifier: Specifier): Compiled | null {
   if (specifier.type === 'any') {
     return { sql: 'IN (SELECT tag_id FROM tags WHERE library_id = ?)', params: [ctx.libraryId] };
@@ -474,8 +452,6 @@ function parseNumber(text: string): number | null {
   return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 
-/** `cat:orange` tries every kind the value parses as (text, number, tag) and unions them;
- *  `cat:"x"` and `cat:~x` are text-only; `cat:#x` is tag-only; a `?kind` restricts the kinds further. */
 function compileFilter(ctx: Ctx, filter: ValueFilter, kind: ValueKind | null): Compiled {
   const allowed = (k: ValueKind) => kind === null || kind === k;
   if (filter.type === 'any') return { sql: '1 = 1', params: [] };
@@ -520,8 +496,6 @@ function compileFilter(ctx: Ctx, filter: ValueFilter, kind: ValueKind | null): C
     }
   }
   if ((filter.tagOnly || (!filter.quoted && !filter.substring)) && allowed('tag')) {
-    //The closure applies to ref_tag_id too: `author:creator` matches `Author:Person` when
-    //Person is a child of Creator.
     const segments = filter.quoted ? [filter.text] : filter.text.split('/');
     const refIds = descendantIds(ctx, resolveTagIds(ctx, segments));
     if (refIds.length > 0) {
@@ -543,11 +517,9 @@ function compileFilter(ctx: Ctx, filter: ValueFilter, kind: ValueKind | null): C
 
 function compileTagSelector(ctx: Ctx, sel: Selector): Compiled {
   const tagSet = tagSetCondition(ctx, sel.specifier);
-  if (tagSet === null) return NOTHING; //unknown tag name: matches nothing
+  if (tagSet === null) return NOTHING;
 
   if (sel.filters.length === 0 && sel.kind === null) {
-    //A bare term matches any instance; tags used as values are also applied to the file,
-    //so reading file_tag_relationships alone is enough.
     return {
       sql: `EXISTS (SELECT 1 FROM file_tag_relationships ftr
             WHERE ftr.file_id = files.file_id AND ftr.tag_id ${tagSet.sql})`,
@@ -559,8 +531,6 @@ function compileTagSelector(ctx: Ctx, sel: Selector): Compiled {
   if (sel.kind !== null) conditions.push({ sql: 'v.kind = ?', params: [sel.kind] });
   for (const filter of sel.filters) conditions.push(compileFilter(ctx, filter, sel.kind));
 
-  //The subquery does not refer to the outer `files` row, so SQLite computes the set of
-  //matching file ids one time from the values, not one time for each file.
   const sql = conditions.map((c, i) => (i === 0 ? `v.tag_id ${c.sql}` : c.sql)).join(' AND ');
   return {
     sql: `files.file_id IN (SELECT v.file_id FROM file_tag_values v WHERE ${sql})`,
@@ -593,7 +563,6 @@ function parseTimestamp(text: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** The comparison for a metadata filter: a plain value means equality. */
 function metadataCompare(
   filter: ValueFilter,
   parse: (text: string) => number | null,
@@ -617,8 +586,6 @@ function locationCondition(ctx: Ctx, condSql: string, condParams: SqlValue[]): C
   };
 }
 
-/** `dir:a/b` matches a file with a location anywhere below the directory `a/b`, in a
- *  subdirectory too. This is a range scan on `locations (library_id, path)`. */
 function compileDirectory(ctx: Ctx, filter: ValueFilter): Compiled {
   if (filter.type !== 'value' || filter.substring || filter.tagOnly) {
     throw new SearchSyntaxError('"dir" needs a directory path, such as dir:photos/2024');
@@ -635,10 +602,6 @@ function parseCount(text: string): number | null {
   return /^\d+$/.test(text.trim()) ? Number(text) : null;
 }
 
-/** `similar:>0` (or `similar:*`) matches a file with similar entries: more than one cluster
- *  of locations with the same content hash (see "Similar images"). The number is the count
- *  of similar entries, which is the cluster count minus one. The subquery does not refer to
- *  the outer `files` row. */
 function compileSimilar(ctx: Ctx, filter: ValueFilter): Compiled {
   let op: string = '>';
   let value = 0;
@@ -646,7 +609,6 @@ function compileSimilar(ctx: Ctx, filter: ValueFilter): Compiled {
     ({ op, value } = metadataCompare(filter, parseCount, 'similar (use a whole number)'));
   }
   const having = `COUNT(DISTINCT sl.content_hash) - 1 ${op} ?`;
-  //A file always has at least one cluster, so a count of 0 needs the files with one cluster.
   return {
     sql: `files.file_id IN (SELECT sl.file_id FROM locations sl WHERE sl.library_id = ?
           GROUP BY sl.file_id HAVING ${having})`,
@@ -654,17 +616,12 @@ function compileSimilar(ctx: Ctx, filter: ValueFilter): Compiled {
   };
 }
 
-/** `set:>0` (or `set:*`, or bare `set`) matches a file that shares a set with other files.
- *  The number is the count of other files in the sets of the file. The subqueries do not
- *  refer to the outer `files` row. */
 function compileSet(ctx: Ctx, filter: ValueFilter): Compiled {
   let op: string = '>';
   let value = 0;
   if (filter.type !== 'any') {
     ({ op, value } = metadataCompare(filter, parseCount, 'set (use a whole number)'));
   }
-  //A file in no set has no row to group, so the test is on the count of 0: when 0 passes the
-  //comparison, the files that fail it are listed and the others match.
   const zeroPasses = {
     '<': 0 < value,
     '<=': 0 <= value,
@@ -738,28 +695,20 @@ function compileExpr(ctx: Ctx, expr: QueryExpr): Compiled {
 export type SearchOptions = {
   limit?: number;
   offset?: number;
-  /** Set to false to skip the count of all matches; `total` is then null. */
   count?: boolean;
 };
 export type SearchResult = {
-  /** Number of matching files, ignoring limit and offset. Null when `count` is false. */
   total: number | null;
   fileIds: number[];
 };
 
 export type CompiledSearch = {
-  /** The predicate over the outer `files` row, or null when the query has no set terms. */
   where: Compiled | null;
-  /** The sort terms of the `sort:` commands, without a tiebreak. */
   orderBy: string[];
-  /** The parameters of `orderBy`, in order. */
   orderParams: SqlValue[];
-  /** The `sort:` commands, in order. The folder view also sorts directories by them. */
   sorts: SortCommand[];
 };
 
-/** Compiles `query` to SQL parts over the `files` row. The caller adds the library visibility
- *  check and a tiebreak. Invalid queries and `group_by` throw SearchSyntaxError. */
 export function compileSearch(db: Db, query: string, libraryId: number): CompiledSearch {
   const parsed = parseQuery(query);
   if (parsed.groupBys.length > 0) {
@@ -783,15 +732,12 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
     }
     const key = `(SELECT MIN(sl.${sort.field}) FROM locations sl
       WHERE sl.file_id = files.file_id AND sl.library_id = ?)`;
-    orderBy.push(`${key} IS NULL, ${key} ${dir}`); //locations without a recorded time sort last
+    orderBy.push(`${key} IS NULL, ${key} ${dir}`);
     orderParams.push(libraryId, libraryId);
   }
   return { where, orderBy, orderParams, sorts: parsed.sorts };
 }
 
-/** Runs `query` (the docs/search.md search language) and returns the ids of the files that match
- *  and have a location in `libraryId`, one page at a time. Unknown tag names match nothing;
- *  invalid queries throw SearchSyntaxError. */
 export function search(
   db: Db,
   query: string,
@@ -806,11 +752,10 @@ export function search(
     params.push(...compiled.where.params);
   }
 
-  const orderBy = [...compiled.orderBy, 'files.file_id']; //stable tiebreak, so pages do not overlap
+  const orderBy = [...compiled.orderBy, 'files.file_id'];
   const orderParams = compiled.orderParams;
 
   const where = whereParts.join(' AND ');
-  //With no set terms, every file of the library matches. The (library_id) index counts them.
   const countSql =
     compiled.where === null
       ? 'SELECT COUNT(*) AS total FROM files WHERE library_id = ?'
@@ -821,7 +766,7 @@ export function search(
   let page = '';
   if (limit !== undefined || offset !== undefined) {
     page = ' LIMIT ? OFFSET ?';
-    pageParams.push(limit ?? -1, offset ?? 0); //LIMIT -1 means no limit in SQLite
+    pageParams.push(limit ?? -1, offset ?? 0);
   }
   const sql = `SELECT files.file_id FROM files
     WHERE ${where} ORDER BY ${orderBy.join(', ')}${page}`;
@@ -831,14 +776,10 @@ export function search(
   return { total, fileIds: rows.map((r) => r.file_id) };
 }
 
-/** Tag id to the number of files with that tag (direct instances only), for tags of the library. */
 export type TagCounts = Record<number, number>;
 
-/** Counts the tags on the files that match `query` and have a location in `libraryId`.
- *  The sort commands of the query do not matter. Invalid queries throw SearchSyntaxError. */
 export function tagCountsForQuery(db: Db, query: string, libraryId: number): TagCounts {
   const compiled = compileSearch(db, query, libraryId);
-  //The subquery compiles to an uncorrelated IN list: it runs one time, not once per row.
   const files =
     compiled.where === null
       ? { sql: 'SELECT file_id FROM files WHERE library_id = ?', params: [libraryId] }
@@ -858,7 +799,6 @@ export function tagCountsForQuery(db: Db, query: string, libraryId: number): Tag
   return Object.fromEntries(rows.map((row) => [row.tagId, row.count]));
 }
 
-/** Counts the tags of the library on `fileIds`. The caller checks that the files are in the library. */
 export function tagCountsForFiles(
   db: Db,
   fileIds: readonly number[],
@@ -876,23 +816,15 @@ export function tagCountsForFiles(
   return Object.fromEntries(rows.map((row) => [row.tagId, row.count]));
 }
 
-//Autocomplete. A separate, lenient tokenizer keeps character positions and reads an open
-//quote as a partial quoted word, so a half-typed query never throws. parseQuery keeps the
-//strict tokenizer.
-
 export type CompletionKind = 'tag' | 'metadata' | 'command' | 'keyword' | 'valueKind' | 'directory';
 
 export type Completion = {
-  /** Text to put in place of `partial.slice(from, to)`, already quoted when needed. */
   text: string;
   kind: CompletionKind;
   tagId?: number;
   fileCount?: number;
-  /** Primary alias of the primary parent (else of any parent), to tell same-named tags apart. */
   parent?: string | null;
-  /** The tag's primary alias, set when the match came through a secondary alias. */
   primary?: string;
-  /** The tag's color, when it has one. */
   color?: string;
 };
 
@@ -954,8 +886,6 @@ function tokenizeLenient(input: string): PosToken[] {
 
 const KEYWORDS = ['and', 'or', 'not'];
 
-/** Quotes `text` when the tokenizer would not read it back as the same single word.
- *  A specifier is also quoted when it holds `/` (it would read as a path) or is a keyword. */
 function quoteWord(text: string, asSpecifier: boolean): string {
   const needsQuotes =
     text === '' ||
@@ -964,7 +894,6 @@ function quoteWord(text: string, asSpecifier: boolean): string {
   return needsQuotes ? `"${text.replace(/[\\"]/g, '\\$&')}"` : text;
 }
 
-//Characters that cannot appear in an unquoted path segment (a segment cannot be quoted).
 const SEGMENT_UNSAFE_GLOB = '*[ \t\r\n():?~"/]*';
 
 type TagRow = {
@@ -976,11 +905,7 @@ type TagRow = {
   primary_alias: string | null;
 };
 
-/** Tags with an alias that starts with `prefix` (case-insensitive), one row per tag (its
- *  primary alias when that matches), most used first. With `under`, only proper descendants
- *  of those tags, through aliases that can be written as an unquoted path segment. */
 function matchingTags(ctx: Ctx, prefix: string, limit: number, under: number[] | null): TagRow[] {
-  //The first parameter binds the outer SELECT's primary-alias subquery.
   const params: SqlValue[] = [ctx.libraryId, ctx.libraryId, `${escapeLike(prefix)}%`];
   let restrict = '';
   if (under !== null) {
@@ -1034,8 +959,6 @@ const tagCompletion = (row: TagRow, text: string): Completion => ({
     : {}),
 });
 
-/** Completes a tag word that starts at `start`. An unquoted word with `/` is a path: only
- *  its last segment is completed, among the descendants of the earlier segments. */
 function completeTagWord(
   ctx: Ctx,
   word: { text: string; quoted: boolean },
@@ -1074,11 +997,6 @@ function locationValueCompletions(
   return rows.map((r): Completion => ({ text: quoteWord(r.value, false), kind: 'keyword' }));
 }
 
-/** Completes a directory path. The word is the directory typed so far: everything before the last
- *  `/` is a directory that exists, and the rest is the start of a subdirectory name. Offers the
- *  subdirectorys that start with it, as full paths. A completion ends with `/` so the user can
- *  go one level deeper; a quoted completion has no `/`, because the caret would then be
- *  after the closing quote. */
 function directoryCompletions(
   ctx: Ctx,
   word: { text: string; quoted: boolean },
@@ -1086,7 +1004,6 @@ function directoryCompletions(
 ): Completion[] {
   const typed = parseApiPath(word.text);
   if (typed === null) return [];
-  //A trailing `/` means "list inside this directory"; otherwise the last segment is a prefix.
   const listInside = /[\\/]$/.test(word.text);
   const cut = typed.lastIndexOf('/');
   const dir = listInside ? typed : cut >= 0 ? typed.slice(0, cut) : '';
@@ -1094,8 +1011,6 @@ function directoryCompletions(
   const storedDir = toStoredPath(dir);
   const range = childRange(storedDir);
   const sep = Path.sep;
-  //Byte order: U+10FFFF is above any other character, so this bound keeps only paths that
-  //start with the prefix (and is case-sensitive, like the `dir:` term).
   const lo = range.lo + prefix;
   const hi = range.lo + prefix + '\u{10FFFF}';
   const rows = ctx.db
@@ -1118,9 +1033,6 @@ function directoryCompletions(
   });
 }
 
-/** Completes the last token of `partial`, which must end at the end of the string. The
- *  context comes from the token before it: `?` (value kind), `:` (value, sort field, or
- *  metadata value), or anything else (specifier: tag, metadata field, command, keyword). */
 export function autocomplete(
   db: Db,
   partial: string,
@@ -1157,7 +1069,6 @@ export function autocomplete(
   if (before?.t === 'tilde') return done([]);
 
   if (before?.t === 'colon') {
-    //The word before the colon is a command or metadata name only when it starts a term.
     const head = tokens[tokens.length - 2];
     const name =
       head?.t === 'word' && !head.quoted && tokens[tokens.length - 3]?.t !== 'colon'
@@ -1217,8 +1128,6 @@ export function autocomplete(
           kind: 'keyword',
         }))),
   ];
-  //With nothing typed yet, tags come first; once there is a prefix, the few matching
-  //built-in names come first so the tag list cannot push them out of the limit.
   return done(
     lower === '' ? [...tags.completions, ...builtins] : [...builtins, ...tags.completions],
   );

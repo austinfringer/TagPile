@@ -34,9 +34,6 @@
   import { buildIndex } from '../tagGraph/model';
   import { createTagCounts, createTagGraphLoader } from '../tagGraph/tagBrowserData.svelte';
 
-  /** The Browse page body: the tag browser, the search box, the grid and folder views, the
-   *  selection, and the viewer. The Browse page and `BrowseFilesModal` both show it.
-   *  The selection is the one in `lib/selection.svelte.ts`. */
   let {
     library,
     debounceMs = 300,
@@ -46,12 +43,8 @@
   }: {
     library: LibrarySummary;
     debounceMs?: number;
-    /** The search query in use (debounced). A folder selection uses it as a filter. */
     query?: string;
-    /** Called on Escape when the selection is empty. */
     onEscape?: () => void;
-    /** Keeps the query and the folder under this page key (`lib/pageState.ts`), so they
-     *  come back on the next visit. Omit it in a dialog. */
     stateKey?: string;
   } = $props();
 
@@ -59,7 +52,6 @@
 
   $effect(() => {
     const libraryId = library.library_id;
-    // Tag and file ids are global rowids, so cached state must not leak across libraries.
     if (previousLibraryId !== null && previousLibraryId !== libraryId) {
       clearTagStore();
     }
@@ -71,12 +63,8 @@
     selectionOpen = false;
   });
 
-  // ---- Tag shortcuts: the left panel shows the tag browser; a click changes the query ----
-
   const tagGraph = createTagGraphLoader({ libraryId: () => library.library_id });
   const tagIndex = $derived(buildIndex(tagGraph.graph));
-
-  // ---- View settings: kept in the browser for the next visit ----
 
   const PREFS_KEY = 'tagpile.browse';
 
@@ -84,11 +72,8 @@
     let saved: { tileSize?: unknown; pageSize?: unknown } = {};
     try {
       saved = (JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') ?? {}) as typeof saved;
-    } catch {
-      // No storage, or bad data in it: use the defaults.
-    }
+    } catch {}
     return {
-      // The Browse page shows larger previews than the Tag page by default.
       tileSize: TILE_SIZES.find((size) => size === saved.tileSize) ?? 'large',
       pageSize: PAGE_SIZES.find((size) => size === saved.pageSize) ?? 24,
     };
@@ -102,24 +87,16 @@
     const value = JSON.stringify({ tileSize, pageSize });
     try {
       localStorage.setItem(PREFS_KEY, value);
-    } catch {
-      // No storage: the settings last until the page closes.
-    }
+    } catch {}
   });
-
-  // ---- File search: the search box drives the grid; the shortcuts edit its text ----
 
   // svelte-ignore state_referenced_locally
   const savedQuery = stateKey ? loadPageState(stateKey).query : '';
   let searchDraft = $state(savedQuery);
   let searchQuery = $state(savedQuery.trim());
-  /** Every file summary seen so far, keyed by id; the viewer shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
-  /** The id of the set that the user opened with a double-click, or null. */
   let openedSet = $state<number | null>(null);
-  /** The files of the open set, or null until they load. */
   let setFileIds = $state<number[] | null>(null);
-  /** The page shows the selection in place of the grid. */
   let selectionOpen = $state(false);
 
   function openSetView(setId: number) {
@@ -142,7 +119,6 @@
     if (stateKey) savePageState(stateKey, { query: searchQuery });
   });
 
-  /** Sets the query from a shortcut. The search starts immediately, without the debounce. */
   function setQuery(next: string) {
     searchDraft = next;
     searchQuery = next.trim();
@@ -175,7 +151,6 @@
 
   const folderMode = $derived(folders.mode === 'folders');
 
-  /** The counts in parentheses: the selection, else the folder on show, else the search results. */
   const countView = $derived(
     viewCountScope({
       query: searchQuery,
@@ -189,7 +164,6 @@
     scope: () => countView.scope,
   });
 
-  // The context menu reads the folder view through this module state.
   $effect(() => {
     const lib = library;
     if (!folderMode) return;
@@ -205,7 +179,6 @@
   });
   loadSelectedFiles(() => library.library_id, knownFiles);
 
-  /** The selected entries that the page does not show. Zero while a view loads. */
   const outOfView = $derived.by(() => {
     if (selectionOpen) return 0;
     if (openedSet !== null) return setFileIds === null ? 0 : countOutside(setFileIds);
@@ -221,7 +194,6 @@
 
   $effect(() => setSetOpener(openSetView));
 
-  /** The files of the page, each one time, in the order of the tiles. */
   const pageFiles = $derived(
     (folderMode ? folders.pageFiles : (files.results?.files ?? [])).filter(
       (file, i, all) => all.findIndex((f) => f.fileId === file.fileId) === i,
@@ -233,9 +205,6 @@
 
   const sort = $derived(sortOf(searchDraft));
 
-  // ---- Selection and the viewer ----
-
-  /** The files that the full-screen viewer shows, or null when it is closed. */
   let viewer = $state<{ fileIds: number[]; startIndex: number; locationId?: number } | null>(null);
 
   function selectPage() {
@@ -243,7 +212,6 @@
     else addToSelection(pageFiles.map((f) => f.fileId));
   }
 
-  /** Opens the viewer on the files of the current page. */
   function viewPage(fileId?: number, locationId?: number) {
     const fileIds = pageFiles.map((f) => f.fileId).filter((id, i, all) => all.indexOf(id) === i);
     if (fileIds.length === 0) return;
@@ -254,10 +222,8 @@
     };
   }
 
-  /** Opens the viewer on the selection, or on the page when no file is selected. */
   async function view() {
     if (selectedDirectories().length > 0) {
-      // Folders in the selection: the server lists their files.
       const fileIds = await folders.resolveFileIds();
       if (fileIds.length > 0) viewer = { fileIds, startIndex: 0 };
       return;
@@ -267,7 +233,6 @@
     else viewPage();
   }
 
-  /** A tag click in the viewer: search for the tag and go back to the grid. */
   function searchForTag(name: string) {
     if (marks.get(quoteTagName(name)) !== 'included') setQuery(toggleTag(searchDraft, name));
     viewer = null;

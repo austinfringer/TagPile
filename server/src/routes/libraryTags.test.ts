@@ -12,9 +12,9 @@ import * as tagOps from '../db/tagging_operations.ts';
 
 describe('library tag routes', () => {
   const { app, db } = createTestApp();
-  let alice: string; //owner of A
-  let carol: string; //viewer of A
-  let bob: string; //owner of B, not a member of A
+  let alice: string;
+  let carol: string;
+  let bob: string;
   let libA: number;
   let libB: number;
   let seq = 0;
@@ -228,7 +228,6 @@ describe('library tag routes', () => {
       expect(parentValue(t, p1)).toMatchObject({ primary: true });
       expect(parentValue(t, p2)).toMatchObject({ primary: false });
 
-      //Idempotent; only `primary: true` changes an existing parent.
       await send('put', `/tags/${t}/parents/${p2}`).expect(204);
       expect(parentValue(t, p1)).toMatchObject({ primary: true });
       await send('put', `/tags/${t}/parents/${p2}`, { primary: true }).expect(204);

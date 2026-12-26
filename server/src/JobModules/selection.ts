@@ -4,7 +4,6 @@ import * as fileOps from '../db/file_operations.ts';
 import { parseQuery, SearchSyntaxError } from '../db/search_operations.ts';
 import { isPositiveInt } from '../routes/util.ts';
 
-//The subset of node:fs.Stats the scan needs (epoch ms); real Stats satisfy this.
 export interface ScanStats {
   isDirectory(): boolean;
   isFile(): boolean;
@@ -13,9 +12,6 @@ export interface ScanStats {
   mtimeMs: number;
 }
 
-//The subset of node:fs the scan needs; injectable so tests can avoid disk IO.
-//The walk uses lstatSync and never follows a symbolic link, so a link in a library cannot
-//expose files outside the root or make the walk loop.
 export interface ScanFs {
   lstatSync(path: string): ScanStats;
   readdirSync(path: string): string[];
@@ -26,14 +22,12 @@ export interface ScanFs {
   closeSync(fd: number): void;
 }
 
-/** A relative path that stays inside the root: no absolute paths, no `..` segments. */
 export function isSafeSubpath(subpath: string): boolean {
   if (Path.isAbsolute(subpath)) return false;
   const normalized = Path.normalize(subpath);
   return normalized !== '..' && !normalized.startsWith('..' + Path.sep);
 }
 
-/** Turns a glob pattern (`*` any chars, `?` one char) into an anchored RegExp. */
 export function globToRegExp(pattern: string): RegExp {
   const escaped = pattern
     .replace(/[.+^${}()|[\]\\]/g, '\\$&')
@@ -42,11 +36,6 @@ export function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${escaped}$`);
 }
 
-/**
- * Builds the ignore-list predicate for root-relative paths. A pattern matches when it
- * matches the full relative path or just the entry's name, so `node_modules` ignores the
- * folder anywhere and `*.tmp` ignores the type anywhere.
- */
 export function makeIgnoreMatcher(ignorePaths: string[]): (path: string) => boolean {
   const matchers = ignorePaths
     .map((p) => p.trim())
@@ -64,23 +53,17 @@ export type JobSelection = {
   directories: string[];
   fileIds: number[];
   ignorePaths: string[];
-  /** A search query that filters the files in `directories`. It does not filter `fileIds`.
-   *  Null when there is no query or no directories. */
   query: string | null;
 };
-/** `source` tells where a job finds the files in a directory: `disk` walks the filesystem
- *  (SelectionWalker), `database` reads the scanned locations (DbSelectionWalker). Only a
- *  `database` job accepts a query. */
 export type SelectionSupport = {
   directories: boolean;
   files: boolean;
   source: 'disk' | 'database';
 };
 
-/** One file that the walker found. */
 export type SelectionEntry =
-  | { source: 'directory'; path: string; stat: ScanStats } // found on disk under a selected directory
-  | { source: 'file'; path: string; fileId: number }; // a selected file id, at its location
+  | { source: 'directory'; path: string; stat: ScanStats }
+  | { source: 'file'; path: string; fileId: number };
 
 export const MAX_SELECTED_FILES = 10_000;
 
@@ -159,7 +142,6 @@ export function parseSelection(
   if (fileIds.length > 0 && !support.files) {
     throw new Error(`${jobLabel} does not support file selections`);
   }
-  //The query filters directory contents only, so without directories it has no effect.
   const queryText = typeof queryRaw === 'string' ? queryRaw.trim() : '';
   let query: string | null = null;
   if (queryText !== '' && directories.length > 0) {
@@ -184,7 +166,6 @@ export function parseSelection(
 type PendingStat = { path: string; stat: ScanStats };
 export type QueuedFile = { fileId: number; path: string; locationId: number };
 
-/** The normalized directories without the ones inside another directory of the list. */
 export function selectionRoots(directories: readonly string[]): string[] {
   return directories.filter(
     (dir, _, all) =>
@@ -192,9 +173,6 @@ export function selectionRoots(directories: readonly string[]): string[] {
   );
 }
 
-/** The first present location of each selected file, in selection order. A file with no
- *  location in the library adds to `counters.notInLibrary`; a file with only missing
- *  locations adds to `counters.missing`. */
 export function selectedFileLocations(
   db: Db,
   fileIds: readonly number[],
@@ -219,15 +197,8 @@ export function selectedFileLocations(
   return queue;
 }
 
-/**
- * Incrementally walks the selected directories, then the selected file IDs. Each step does
- * at most one small unit of work, so a job can stay responsive. The walker does not remove
- * a file that is in a selected directory and also in `fileIds`; each job decides how to
- * handle duplicates.
- */
 export class SelectionWalker {
   readonly counters = { ignored: 0, skipped: 0, notInLibrary: 0, missing: 0 };
-  /** The directories that the walk covers, after the walker removed nested ones. */
   readonly roots: string[];
 
   private db: Db;
@@ -257,7 +228,6 @@ export class SelectionWalker {
     this.isIgnored = makeIgnoreMatcher(args.selection.ignorePaths);
   }
 
-  /** Does at most one filesystem call or one entry. `done` is true when nothing is left. */
   step(): { entry?: SelectionEntry; done: boolean } {
     if (this.pendingStat) {
       return this.stepPendingStat();

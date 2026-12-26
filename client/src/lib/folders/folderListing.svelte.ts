@@ -1,49 +1,28 @@
-/** Paged listing of one folder for the folder view (the Tag and Browse pages). Call
- *  `createFolderListing` during component initialization: it registers effects that load
- *  the listing again when the library, the path, the query, the page, or the page size
- *  changes. It follows `createFileSearch`. */
-
 import { untrack } from 'svelte';
 import { ApiError, listFolder, type FileSummary, type FolderListing } from '../api';
 import { setsStamp } from '../setsStamp.svelte';
 import { loadPageState, savePageState } from '../pageState';
 
 export interface FolderListingOptions {
-  /** The library to list, or null while there is none. */
   libraryId: () => number | null;
-  /** The folder to list, in the API path form. '' is the root. */
   path: () => string;
-  /** The search query that filters the contents. Debounce it in the caller. */
   query: () => string;
-  /** Entries per page. */
   pageSize: () => number;
-  /** Collapse the sets of the folder into set entries. */
   sets?: boolean;
-  /** False pauses loading, for a page that is not in folder mode. */
   enabled?: () => boolean;
-  /** Receives the files of each loaded page. */
   onFiles?: (files: FileSummary[]) => void;
-  /** Called with the path when the server says the folder does not exist. */
   onMissingFolder?: (path: string) => void;
-  /** Stores the page under this page key (`lib/pageState.ts`) and starts on it when the
-   *  stored page belongs to the same folder. */
   stateKey?: string;
-  /** For tests. */
   fetch?: typeof fetch;
 }
 
 export interface FolderListingState {
-  /** Zero-based index of the current page. */
   readonly page: number;
-  /** The loaded page, or null before the first reply. */
   readonly results: FolderListing | null;
   readonly error: string | null;
-  /** Total page count, at least one so that a readout never shows 0. */
   readonly pageCount: number;
   goToPage(page: number): void;
-  /** Drops the loaded page, for a library change. */
   reset(): void;
-  /** Loads the current page again, after a change such as new folder previews. */
   reload(): void;
 }
 
@@ -52,11 +31,9 @@ export function createFolderListing(options: FolderListingOptions): FolderListin
   let page = $state(savedPage && savedPage.path === untrack(options.path) ? savedPage.page : 0);
   let results = $state<FolderListing | null>(null);
   let error = $state<string | null>(null);
-  /** Incremented to load the page again. */
   let refresh = $state(0);
   let request = 0;
 
-  // A new path, query, or page size goes back to the first page.
   let previousPath = untrack(options.path);
   let previousQuery = untrack(options.query);
   let previousPageSize = untrack(options.pageSize);
@@ -103,7 +80,6 @@ export function createFolderListing(options: FolderListingOptions): FolderListin
       .then((listing) => {
         if (id !== request) return;
         if (listing.entries.length === 0 && current > 0 && listing.total > 0) {
-          // The folder shrank under us: back up to the last page that still has entries.
           page = Math.ceil(listing.total / size) - 1;
           return;
         }

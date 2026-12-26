@@ -20,7 +20,6 @@ import SimilarImagesModule from './similarImages.ts';
 const WIDTH = 320;
 const HEIGHT = 240;
 
-/** A deterministic picture: a gradient with 12 flat discs. */
 function pictureRaw(): Buffer {
   const out = Buffer.alloc(WIDTH * HEIGHT * 3);
   let seed = 12345;
@@ -75,7 +74,6 @@ describe('SimilarImagesModule', () => {
     rmSync(rootB, { recursive: true, force: true });
   });
 
-  /** Writes the file and gives it a location. The same bytes give the same global file. */
   function addFile(libraryId: number, root: string, path: string, bytes: Buffer): number {
     writeFileSync(join(root, path), bytes);
     const hash = createHash('sha256').update(bytes).digest('hex');
@@ -131,13 +129,11 @@ describe('SimilarImagesModule', () => {
     const raw = pictureRaw();
     png = await toSharp(raw).png().toBuffer();
     jpeg = await toSharp(raw).jpeg({ quality: 90 }).toBuffer();
-    //A 16 by 12 black patch changes the hash by 3 to 6 bits.
     const patched = Buffer.from(raw);
     for (let y = 20; y < 32; y++) {
       for (let x = 200; x < 216; x++) patched.fill(0, (y * WIDTH + x) * 3, (y * WIDTH + x) * 3 + 3);
     }
     changed = await toSharp(patched).png().toBuffer();
-    //Left and middle each cover a small patch. The distances are in the tests below.
     left = await toSharp(patchOf(raw, 200, 20, 16, 12))
       .png()
       .toBuffer();
@@ -303,7 +299,6 @@ describe('SimilarImagesModule', () => {
   });
 
   describe('a file that matches several files', () => {
-    //base to left: 4 bits. middle to base: 2 bits. middle to left: 2 bits.
     it('merges every file within the merge distance, not only the nearest', async () => {
       addFile(libA, rootA, 'a.png', png);
       addFile(libA, rootA, 'b.png', left);

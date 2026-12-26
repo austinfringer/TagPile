@@ -6,7 +6,6 @@
   import { orderKeeper } from '../lists';
   import { selectedDirectories, selectionCount, selectionIds } from '../selection.svelte';
 
-  /** The selected files and folders, shown as plain tiles in place of the grid. */
   let {
     libraryId,
     filesById,
@@ -16,20 +15,15 @@
     onOpenFile,
   }: {
     libraryId: number;
-    /** The page keeps the selected files in this map (`loadSelectedFiles`). */
     filesById: ReadonlyMap<number, FileSummary>;
     tileSize?: 'small' | 'medium' | 'large';
     onClose: () => void;
-    /** A double-click on a folder. */
     onNavigate: (path: string) => void;
-    /** A double-click on a file: the ids of the files on show, then the one that opened. */
     onOpenFile?: (fileIds: number[], fileId: number, locationId: number) => void;
   } = $props();
 
-  /** The most file tiles to show. */
   const MAX_SHOWN = 500;
 
-  // A click moves an entry to the end of the selection, but its tile must not move.
   const orderFiles = orderKeeper<number>();
   const orderFolders = orderKeeper<string>();
   const fileIds = $derived(orderFiles(selectionIds()));
@@ -42,9 +36,7 @@
       if (folderInfo.has(path)) continue;
       fetchFolderInfo(lib, path)
         .then((info) => folderInfo.set(path, info))
-        .catch(() => {
-          // The folder shows with no preview and no count.
-        });
+        .catch(() => {});
     }
   });
 

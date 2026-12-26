@@ -11,10 +11,6 @@ export const DEFAULT_DECISION_MODEL = 'typesafe/jev-1.16';
 export const DEFAULT_APPLY_THRESHOLD = 0.8;
 export const DEFAULT_UNCERTAIN_THRESHOLD = 0.5;
 
-/** The endpoint of the Decision model job (an OpenRouter Decisions API). It uses the API key,
- *  the timeout, and the concurrent request limit of the LLM settings. A probability at or above
- *  `applyThreshold` applies the tag. A probability at or above `uncertainThreshold`, but below
- *  `applyThreshold`, is uncertain: the job does not apply the tag and lists the file for review. */
 export type DecisionSettings = {
   decisionBaseUrl: string;
   decisionModel: string;
@@ -22,7 +18,6 @@ export type DecisionSettings = {
   uncertainThreshold: number;
 };
 
-/** The server-wide LLM endpoint. `apiKey` is write-only: no route returns it. */
 export type LlmSettings = {
   baseUrl: string;
   model: string;
@@ -31,7 +26,6 @@ export type LlmSettings = {
   maxConcurrentRequests: number;
 } & DecisionSettings;
 
-/** What a route may send to a client. It holds no key. */
 export type LlmSettingsView = {
   baseUrl: string;
   model: string;
@@ -40,8 +34,6 @@ export type LlmSettingsView = {
   maxConcurrentRequests: number;
 } & DecisionSettings;
 
-/** The input of a save. `apiKey` omitted keeps the key, '' clears it, a string sets it. A
- *  Decision model field that is omitted keeps its saved value. */
 export type LlmSettingsInput = {
   baseUrl: string;
   model: string;
@@ -69,8 +61,6 @@ const EMPTY: LlmSettings = {
 const isProbability = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 
-/** Reads the Decision model fields of stored settings. A missing or bad field gets its default,
- *  and a pair of thresholds in the wrong order gets the default pair. */
 function readDecisionSettings(stored: Partial<DecisionSettings>): DecisionSettings {
   const apply = isProbability(stored.applyThreshold)
     ? stored.applyThreshold
@@ -117,7 +107,6 @@ export function getLlmSettings(db: Db): LlmSettings {
   }
 }
 
-/** Saves the settings. A Decision model field that is omitted gets its default on read. */
 export function saveLlmSettings(
   db: Db,
   settings: Omit<LlmSettings, keyof DecisionSettings> & Partial<DecisionSettings>,
@@ -142,7 +131,6 @@ export function presentLlmSettings(settings: LlmSettings): LlmSettingsView {
   };
 }
 
-/** Trims a base URL and checks it. An empty text is valid and clears the endpoint. */
 function parseBaseUrl(raw: unknown, field: string): string {
   if (typeof raw !== 'string') throw new ValidationError(`${field} must be a string`);
   const url = raw.trim().replace(/\/+$/, '');
@@ -159,7 +147,6 @@ function parseBaseUrl(raw: unknown, field: string): string {
   return url;
 }
 
-/** Checks the Decision model fields of a request body. An omitted field stays omitted. */
 function parseDecisionInput(raw: Record<string, unknown>): Partial<DecisionSettings> {
   const { decisionBaseUrl, decisionModel, applyThreshold, uncertainThreshold } = raw;
   const result: Partial<DecisionSettings> = {};
@@ -187,7 +174,6 @@ function parseDecisionInput(raw: Record<string, unknown>): Partial<DecisionSetti
   return result;
 }
 
-/** Checks a request body. An empty `baseUrl` is valid and clears the endpoint. */
 export function parseLlmSettingsInput(raw: unknown): LlmSettingsInput {
   if (typeof raw !== 'object' || raw === null) {
     throw new ValidationError('Settings must be an object');
@@ -224,8 +210,6 @@ export function parseLlmSettingsInput(raw: unknown): LlmSettingsInput {
   };
 }
 
-/** Merges a parsed input into the stored settings. Throws when the uncertain threshold is
- *  above the apply threshold. */
 export function applyLlmSettingsInput(current: LlmSettings, input: LlmSettingsInput): LlmSettings {
   const settings: LlmSettings = {
     baseUrl: input.baseUrl,

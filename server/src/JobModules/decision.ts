@@ -25,20 +25,16 @@ import {
   type LoadedImage,
 } from './llm.ts';
 
-/** One question entry of the job form: a tag, and with `recursive`, every tag under it. */
 export type DecisionQuestionOptions = {
   tagId: number;
-  tagName?: string; //Presentation only: name of tagId, for the jobs UI
-  /** Also asks about each descendant of the tag. A category tag gives no question itself. */
+  tagName?: string;
   recursive?: boolean;
-  /** The question text in place of DEFAULT_QUESTION_TEXT. `{tag}` becomes the tag name. */
   text?: string;
 };
 
 export type DecisionOptions = {
   libraryId: number;
   selection: JobSelection;
-  /** The text at the start of the state, before the file metadata and the image. */
   instructions: string;
   questions: DecisionQuestionOptions[];
   maxImageSize?: number;
@@ -47,13 +43,9 @@ export type DecisionOptions = {
 export const DEFAULT_QUESTION_TEXT = 'Should the tag "{tag}" be applied to this image?';
 export const MAX_INSTRUCTIONS_LENGTH = 20_000;
 export const MAX_QUESTION_TEXT_LENGTH = 2_000;
-/** The most entries in `options.questions`. */
 export const MAX_QUESTION_ENTRIES = 50;
-/** The most questions in one request, after the recursive entries expand. */
 export const MAX_QUESTIONS = 200;
 export const MAX_FILE_LOGS = 100;
-/** Jev accepts an image side from 256 to 1568 pixels and 78,400 pixels or more in total. A
- *  side of 280 or more meets both lower limits. */
 export const MIN_IMAGE_SIDE = 280;
 export const MAX_IMAGE_SIDE = 1568;
 export const DEFAULT_DECISION_IMAGE_SIZE = 1024;
@@ -129,19 +121,14 @@ export function parseDecisionOptions(raw: unknown, support: SelectionSupport): D
   };
 }
 
-/** One question that the job sends for each file. */
 export type ResolvedQuestion = {
-  /** The key of the question in the request and in the answers. */
   key: string;
   tagId: number;
   name: string;
-  /** The question text, with `{tag}` replaced. */
   text: string;
-  /** The `instructions` of the request: the text, then the tag name, aliases, and wiki. */
   instructions: string;
 };
 
-/** The question text of one tag, with the tag details after it. */
 export function buildQuestionInstructions(
   text: string,
   tag: { name: string; aliases: string[]; wiki: string },
@@ -160,13 +147,6 @@ export function buildQuestionInstructions(
 
 type TagRow = { tagId: number; name: string | null; isCategory: number; wiki: string };
 
-/**
- * Turns the question entries into the questions of one request. A recursive entry adds the tag
- * and each of its descendants. A category tag gives no question, but its descendants do. An
- * entry without `recursive` comes first, so its text wins when a recursive entry also has the
- * tag. Throws a ValidationError for a category entry without `recursive`, for no questions, and
- * for more than MAX_QUESTIONS.
- */
 export function resolveQuestions(
   db: Db,
   libraryId: number,
@@ -236,11 +216,9 @@ export function resolveQuestions(
 
 export type Verdict = 'applied' | 'uncertain' | 'rejected' | 'refused' | 'invalid';
 
-/** The answer to one question for one file. */
 export type DecisionEntry = {
   tagId: number;
   tag: string;
-  /** The probability that the tag applies; null for a refusal or an answer that is not valid. */
   probability: number | null;
   verdict: Verdict;
   reason?: string;
@@ -254,7 +232,6 @@ export function verdictFor(probability: number, thresholds: Thresholds): Verdict
   return 'rejected';
 }
 
-/** Reads the `answers` of a reply: one entry for each question, in question order. */
 export function readVerdicts(
   questions: ResolvedQuestion[],
   answers: unknown,
@@ -284,9 +261,6 @@ export function readVerdicts(
   });
 }
 
-/** The canvas size of an image for Jev. The image fits inside `maxSide` and keeps its aspect
- *  ratio. A small image gets larger, so that each side is MIN_IMAGE_SIDE or more. When a long,
- *  thin image cannot get there inside `maxSide`, the canvas adds white space to the short side. */
 export function jevCanvasSize(
   width: number,
   height: number,
@@ -303,7 +277,6 @@ export function jevCanvasSize(
   };
 }
 
-/** Reads one file and makes a JPEG in the size limits of Jev (see jevCanvasSize). */
 export const loadDecisionImage: ImageLoader = async (db, fileId, libraryId, maxImageSize) => {
   const location = await findContent(db, { fileId }, [libraryId]);
   if (!location || location.size > MAX_IMAGE_SOURCE_BYTES) return null;
@@ -327,7 +300,6 @@ export const loadDecisionImage: ImageLoader = async (db, fileId, libraryId, maxI
   };
 };
 
-/** The file part of the state: the metadata with the wiki of each tag on the file. */
 export type DecisionFileMetadata = Omit<FileMetadata, 'appliedTags'> & {
   appliedTags: { tag: string; values?: (string | number)[]; wiki?: string }[];
 };
@@ -370,14 +342,11 @@ export default class DecisionModule implements JobModule<DecisionOptions> {
   }
 }
 
-/** The log of one file. The job keeps the last MAX_FILE_LOGS. */
 type FileLog = {
   fileId: number;
   path: string;
   durationMs: number;
-  /** The text parts of the state after the instructions, and a marker in place of the image. */
   state: string[];
-  /** The tags that the file has already: the job did not ask about them. */
   skipped: string[];
   entries: DecisionEntry[];
   usage?: unknown;
@@ -385,7 +354,6 @@ type FileLog = {
   note?: string;
 };
 
-/** A file with at least one uncertain answer. */
 type ReviewFile = {
   fileId: number;
   path: string;
@@ -407,7 +375,7 @@ type Counters = {
   invalidAnswers: number;
   questionsSkipped: number;
   requestErrors: number;
-  filesProcessed: number; //Files whose processing ended, for any reason
+  filesProcessed: number;
   skippedNotImage: number;
   unreadableImages: number;
   filesNotInLibrary: number;
@@ -431,7 +399,6 @@ class DecisionJob implements Job {
   private loadImage: ImageLoader;
 
   private walker: DbSelectionWalker;
-  /** Read one time, when the job is created. */
   private questions: ResolvedQuestion[];
   private wikiOf: (tagId: number) => string;
   private seen = new Set<number>();
@@ -486,7 +453,6 @@ class DecisionJob implements Job {
 
     const record = libOps.getLibraryById(db, options.libraryId);
     if (!record) throw new Error('Library not found');
-    //Resolving the questions now fails job creation (400) instead of failing mid-run.
     this.questions = resolveQuestions(db, options.libraryId, options.questions);
 
     const wikiCache = new Map<number, string>();
@@ -511,11 +477,6 @@ class DecisionJob implements Job {
     });
   }
 
-  /**
-   * Takes at most one walker step, then starts its request without waiting for the reply.
-   * Up to `settings.maxConcurrentRequests` requests run at the same time. When that many run,
-   * the next step waits until one of them ends.
-   */
   execute() {
     if (this.finished) return;
     if (!this.walkerDone) {
@@ -527,8 +488,6 @@ class DecisionJob implements Job {
         return;
       }
       if (step.done) this.walkerDone = true;
-      //The image comes from the file's shown location (`findContent` by file id).
-      //The tags go to entry.fileId.
       else if (step.entry) this.start(step.entry.path, step.entry.fileId);
     }
     this.advance();
@@ -554,7 +513,6 @@ class DecisionJob implements Job {
       });
   }
 
-  /** Asks for the next step, completes the job, or parks until a request ends. */
   private advance() {
     if (this.finished) return;
     if (this.walkerDone) {
@@ -721,7 +679,6 @@ class DecisionJob implements Job {
     if (this.errorsInARow >= MAX_REQUEST_ERRORS_IN_A_ROW) this.fail(error);
   }
 
-  /** Keeps the first MAX_REVIEW_FILES files; `filesToReview` counts all of them. */
   private addReview(file: ReviewFile) {
     this.counters.filesToReview++;
     if (this.review.length < MAX_REVIEW_FILES) this.review.push(file);

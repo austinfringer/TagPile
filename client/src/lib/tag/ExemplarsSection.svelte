@@ -26,7 +26,6 @@
     libraryId: number;
     tagId: number;
     lookup: WikiTagLookup;
-    /** Debounce of the search boxes in the file browser. */
     debounceMs?: number;
   } = $props();
 
@@ -36,11 +35,9 @@
   let loading = $state(true);
   let loaded = $state(false);
   let error = $state<string | null>(null);
-  /** File ids with a request in flight. */
   let busy = $state<number[]>([]);
   let editingId = $state<number | null>(null);
   let draft = $state('');
-  /** The polarity that the open file browser adds, or null when it is closed. */
   let browsing = $state<ExemplarPolarity | null>(null);
 
   $effect(() => {
@@ -107,7 +104,6 @@
     });
   }
 
-  /** Swap a tile with its neighbor, show the new order, and send the full order. */
   async function shift(exemplar: Exemplar, step: -1 | 1) {
     const gallery = exemplars.filter((e) => e.polarity === exemplar.polarity);
     const from = gallery.findIndex((e) => e.fileId === exemplar.fileId);
@@ -130,7 +126,6 @@
     notifyRelationshipChanged();
   }
 
-  /** Adds the files of a browser selection (files and folders) as exemplars. */
   async function addSelection(polarity: ExemplarPolarity, selection: ClientSelection) {
     const resolved = await resolveSelection(libraryId, selection, MAX_ADD);
     const ids = resolved.files.map((file) => file.fileId);

@@ -22,8 +22,6 @@ export function createTestDb(): Db {
   return db;
 }
 
-/** The names of the migrations from `first` to the last one, for upgrade tests. A test that
- *  lists them by hand breaks each time a migration is added. */
 export function namesFrom(first: string): string[] {
   const start = migrations.findIndex((m) => m.name === first);
   if (start < 0) throw new Error(`Unknown migration ${first}`);
@@ -53,7 +51,6 @@ const DEFAULT_TEST_USER = {
   isAdmin: true,
 };
 
-/** Inserts a user directly into the db and returns it along with its plaintext password. */
 export function createTestUser(db: Db, overrides: Partial<TestUser> = {}): TestUser {
   const { username, email, password, isAdmin } = { ...DEFAULT_TEST_USER, ...overrides };
   createUser(db, username, email, bcrypt.hashSync(password, 10), isAdmin);
@@ -64,8 +61,6 @@ export function createTestUser(db: Db, overrides: Partial<TestUser> = {}): TestU
   return { id: user.id, username, email, password, isAdmin };
 }
 
-/** Creates a test user and logs them in, returning the user and a `Cookie` header carrying
- *  the resulting session cookies (`jwt` and `refreshToken`) for use on subsequent requests. */
 export async function loginTestUser(
   app: Express,
   db: Db,
@@ -85,18 +80,13 @@ export async function loginTestUser(
 export type SeedFile = {
   libraryId: number;
   path: string;
-  /** Default: `hash-<libraryId>-<path>`. */
   hash?: string;
-  /** Default: 1. */
   size?: number;
-  /** Default: locationMetadata(path, 0, 0). Pass null for no metadata. */
   metadata?: LocationMetadata | null;
   missing?: boolean;
-  /** Default: now (from createLocation). Pass 0 for a location that a scan finds stale. */
   lastSeen?: number;
 };
 
-/** Adds a location for a seed. Returns the location id. */
 export function seedLocation(db: Db, fileId: number, seed: SeedFile): number {
   const metadata =
     seed.metadata === undefined ? locationMetadata(seed.path, 0, 0) : (seed.metadata ?? undefined);
@@ -118,7 +108,6 @@ export function seedLocation(db: Db, fileId: number, seed: SeedFile): number {
   return locationId;
 }
 
-/** Creates a file and its first location. Returns the file id. */
 export function seedFile(db: Db, seed: SeedFile): number {
   const hash = seed.hash ?? `hash-${seed.libraryId}-${seed.path}`;
   const fileId = findFileByContent(db, seed.libraryId, hash) ?? createFile(db, seed.libraryId);
@@ -126,7 +115,6 @@ export function seedFile(db: Db, seed: SeedFile): number {
   return fileId;
 }
 
-/** Creates a file with no location (an orphan). Returns the file id. */
 export function seedOrphanFile(db: Db, libraryId: number): number {
   return createFile(db, libraryId);
 }

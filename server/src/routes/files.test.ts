@@ -210,7 +210,6 @@ describe('GET /api/files/:id/content', () => {
       'icon.svg',
       Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
     ).fileId;
-    //The route does not decode video; any bytes with a video extension are enough.
     video = addFile(rootA, libA, 'clip.mp4', Buffer.from('not a real video, 32 bytes long.'));
     symlinkSync(join(rootB, 'hidden.png'), join(rootA, 'linked.png'));
     linked = seedFile(db, { libraryId: libA, path: 'linked.png', hash: 'content-linked' });
@@ -267,7 +266,6 @@ describe('GET /api/files/:id/content', () => {
     await getBinary(`/api/locations/${locB}/content`).set('If-None-Match', '"loc-b"').expect(304);
     await getBinary(`/api/locations/${locB}/content`).set('If-None-Match', '"other"').expect(200);
 
-    //A cover change gives the file content a new ETag.
     const before = await getBinary(`/api/files/${fileId}/content`);
     expect(before.headers['etag']).toBe('"loc-a"');
     setCover(db, libA, fileId, locB);

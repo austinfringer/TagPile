@@ -220,7 +220,6 @@ describe('LlmModule', () => {
     let animals: number;
     let tabby: number;
     beforeEach(() => {
-      //animals (category) > cat > tabby; animals > dog.
       animals = taggingOps.createTag(db, { alias: 'animals', libraryId, isCategory: true });
       taggingOps.createParentTagValue(db, cat, animals);
       tabby = taggingOps.createTag(db, { alias: 'tabby', libraryId, parentId: cat });

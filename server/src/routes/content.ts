@@ -1,5 +1,3 @@
-//Finds the on-disk bytes of a file for the content and preview routes.
-
 import { realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Db } from '../db/index.ts';
@@ -14,12 +12,6 @@ export type ContentLocation = {
 
 type Key = { fileId: number } | { locationId: number } | { contentHash: string };
 
-/**
- * Finds a readable copy of a file: a non-missing location in one of `libraryIds` that is a
- * regular file. Symbolic links are resolved first, and the real path must stay inside the
- * real library root, so a link in a library cannot expose a file outside it. Returns null
- * when no location qualifies; callers answer 404.
- */
 export async function findContent(
   db: Db,
   key: Key,
@@ -27,8 +19,6 @@ export async function findContent(
 ): Promise<ContentLocation | null> {
   if (libraryIds.length === 0) return null;
   const { sql, params } = inClause(libraryIds);
-  //A file shows its cover if present, else its first present location by path (only present
-  //locations are readable here).
   const [where, value, order] =
     'fileId' in key
       ? [

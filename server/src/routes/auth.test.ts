@@ -6,7 +6,6 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createUser, deleteUser } from '../db/auth_operations.ts';
 import { createTestApp, loginTestUser } from '../test/helpers.ts';
 
-// Parses the `Set-Cookie` response headers into `SetCookie` objects (name, value, and attributes).
 function getSetCookies(res: request.Response): SetCookie[] {
   const raw = (res.headers['set-cookie'] ?? []) as unknown as string[];
   return raw.map((c) => parseSetCookie(c));
@@ -16,8 +15,6 @@ function getSetCookie(res: request.Response, name: string): SetCookie | undefine
   return getSetCookies(res).find((c) => c.name === name);
 }
 
-// Builds a `Cookie` request header carrying the named cookies from a previous response, since
-// supertest doesn't persist cookies between requests the way a browser would.
 function cookieHeader(res: request.Response, names: string[]): string {
   const cookies = getSetCookies(res).filter((c) => names.includes(c.name));
   return stringifyCookie(Object.fromEntries(cookies.map((c) => [c.name, c.value ?? ''])));
@@ -240,7 +237,6 @@ describe('auth routes', () => {
       const other = await request(app)
         .post('/api/auth/login')
         .send({ username: 'alice', password: 'correct-horse' });
-      // The JWT must be older than the change by at least one second (JWT iat is in seconds).
       db.prepare('UPDATE users SET updated_at = ?').run(new Date(Date.now() - 5000).toISOString());
       const jwt = await new SignJWT({
         userId: (db.prepare('SELECT id FROM users').get() as { id: string }).id,

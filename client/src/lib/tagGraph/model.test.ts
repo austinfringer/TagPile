@@ -38,8 +38,6 @@ const edge = (
   ...flags,
 });
 
-// character(1) > mario(3) > baby mario(4); pet(2) > mario(3) (primary); mario has the
-// component overalls(5); lonely(6) has no relationship; mario holds a value on lonely.
 const GRAPH: TagGraph = {
   tags: [
     node(4, 'baby mario'),
@@ -88,7 +86,6 @@ describe('tag graph model', () => {
     expect(neighborhood(index, 3, 1, true, false)).toEqual([4, 1, 3, 5, 2]);
     expect(neighborhood(index, 3, 1, false, false)).toEqual([4, 1, 3, 2]);
     expect(neighborhood(index, 1, 1, true)).toEqual([1, 3]);
-    // Links: mario links to lonely, and lonely shows mario as a back-link.
     expect(neighborhood(index, 3, 1, false)).toEqual([4, 1, 6, 3, 2]);
     expect(neighborhood(index, 6, 1, false)).toEqual([6, 3]);
   });

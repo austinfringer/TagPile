@@ -12,8 +12,6 @@ function fileEntry(file: FileSummary): FileEntry {
   };
 }
 
-/** Turns the entries of a file search into the entries that `FolderView` shows, so the grid
- *  mode and the folder mode use one component (tiles, sets, and selection). */
 export function toGridEntries(entries: readonly SearchEntry[]): FolderEntry[] {
   return entries.map((entry): FolderEntry => {
     if (entry.kind === 'file') return fileEntry(entry.file);

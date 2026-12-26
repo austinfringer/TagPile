@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ConfirmationModal from './ConfirmationModal.svelte';
 
-/** The digits the modal is currently challenging the user with. */
 function challengeDigits(): string {
   const prompt = screen.getByText(
     (_, el) => el?.tagName === 'P' && /Type \d{5} to confirm/.test(el.textContent ?? ''),
@@ -46,7 +45,6 @@ describe('ConfirmationModal', () => {
     await fireEvent.input(screen.getByLabelText('Confirmation digits'), {
       target: { value: '00000' },
     });
-    // Wrong digits, or coincidentally right: repeat until the challenge differs.
     if (challengeDigits() === '00000') {
       await fireEvent.input(screen.getByLabelText('Confirmation digits'), {
         target: { value: '11111' },

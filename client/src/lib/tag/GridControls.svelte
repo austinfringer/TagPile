@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  /** Grid tile size: scales the tile width and preview height. */
   export type TileSize = 'small' | 'medium' | 'large';
 
   export const TILE_SIZES: TileSize[] = ['small', 'medium', 'large'];
@@ -30,22 +29,14 @@
   }: {
     mode?: ViewMode;
     tileSize: TileSize;
-    /** Entries per grid page. */
     pageSize: number;
-    /** The page shows the selected files in place of the grid. */
     selectionOpen?: boolean;
-    /** The number of selected entries that the page does not show. */
     outOfView?: number;
-    /** Zero-based index of the current page. */
     page: number;
-    /** Total page count, or null to hide the paging buttons (no results loaded). */
     pageCount: number | null;
     onPage: (page: number) => void;
-    /** The `sort:` argument of the query (`-size`), or `''` for none. */
     sort?: string;
-    /** Called with the chosen `sort:` argument. Without it, the Sort dropdown does not show. */
     onSort?: (sort: string) => void;
-    /** Extra controls on the same line, before the paging buttons. */
     children?: Snippet;
   } = $props();
 

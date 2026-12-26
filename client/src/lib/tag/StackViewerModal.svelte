@@ -9,26 +9,18 @@
     startIndex = undefined,
     onClose,
   }: {
-    /** Selected file ids in selection order. */
     selection: number[];
     filesById: ReadonlyMap<number, FileSummary>;
-    /** Index in `selection` to open on; defaults to the most recently selected file. */
     startIndex?: number;
     onClose: () => void;
   } = $props();
 
-  // The modal opens on the given (or most recent) entry; later selection changes do not
-  // move the viewer, only the clamp below keeps the index in range.
   let index = $state(untrack(() => startIndex ?? selection.length - 1));
 
-  /** The selection can change under the modal (e.g. a library switch clears it); clamp the
-   *  index so the viewer never points past the end. */
   const clamped = $derived(Math.min(index, selection.length - 1));
   const fileId = $derived(selection[clamped] as number | undefined);
   const file = $derived(fileId === undefined ? undefined : filesById.get(fileId));
 
-  /** Only image files get a full-content request; everything else keeps its extension
-   *  placeholder. */
   const isImage = $derived(file?.type === 'image');
 
   const extension = $derived.by(() => {
@@ -43,7 +35,6 @@
   }
 
   function onOverlayClick(event: MouseEvent) {
-    //Only a click on the backdrop itself closes the viewer, not clicks inside the content.
     if (event.target === event.currentTarget) onClose();
   }
 

@@ -19,7 +19,6 @@ describe('POST /api/invitation/redeem', () => {
     issuerId = getUserByUsername(db, 'issuer')!.id;
   });
 
-  /** Inserts an invitation whose plaintext code is `code`, returning that code. */
   function seedInvitation(code: string, overrides: Partial<InvitationRecord> = {}): string {
     const now = new Date();
     createInvitation(db, {

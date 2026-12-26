@@ -3,10 +3,8 @@ export function isValidUsername(username: string): boolean {
 }
 
 export const PASSWORD_MIN_LENGTH = 8;
-/** bcrypt uses only the first 72 bytes of its input. */
 export const PASSWORD_MAX_BYTES = 72;
 
-/** Any characters are permitted. The length counts Unicode code points, not UTF-16 units. */
 export function isValidPassword(password: string): boolean {
   return (
     [...password].length >= PASSWORD_MIN_LENGTH &&

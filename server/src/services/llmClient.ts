@@ -5,21 +5,16 @@ export type FetchFn = typeof fetch;
 export type LlmChatResult = { status: number; body: unknown };
 
 export type LlmClient = {
-  /** POSTs to `{baseUrl}/chat/completions`. It throws on a network error, a timeout, an
-   *  abort, an HTTP error status, or a reply that is not JSON. */
   chat(
     settings: LlmSettings,
     body: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<LlmChatResult>;
-  /** POSTs to `{decisionBaseUrl}/decisions` (the OpenRouter Decisions API) with the same key,
-   *  timeout, and errors as `chat`. */
   decide(
     settings: LlmSettings,
     body: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<LlmChatResult>;
-  /** GETs `{baseUrl}/models` and returns the model ids. */
   listModels(settings: LlmSettings): Promise<string[]>;
 };
 

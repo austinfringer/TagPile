@@ -10,7 +10,6 @@ import { librariesRouter, type LibraryFs } from './libraries.ts';
 import express from 'express';
 import { authMiddleware } from './auth.ts';
 
-/** Directories that "exist" for root validation. */
 const DIRS = new Set([
   '/data',
   '/data/a',
@@ -22,7 +21,6 @@ const DIRS = new Set([
   '/outside/secret',
 ]);
 const FILES = new Set(['/data/file.txt']);
-/** Symbolic links: path -> target. */
 const LINKS = new Map([['/data/link', '/outside/secret']]);
 const fakeFs: LibraryFs = {
   realpathSync: (p) => {
@@ -41,8 +39,6 @@ describe('library routes', () => {
     DATABASE_PATH: '/data/db/tagpile.sqlite',
   });
   const services = createServices(db, openDatabase(':memory:'));
-  // Logins go through the real app; library requests go through a copy of the API stack with an
-  // fs-injected libraries router so no real directories are needed.
   const loginApp = createApp({ db, version: 'test', config, services });
   const buildApp = (routerConfig = config) => {
     const built = express();
@@ -108,7 +104,6 @@ describe('library routes', () => {
     it('returns 403 for a user who is not an admin', async () => {
       const res = await create(carol, { name: 'A', rootPath: '/data/a' });
       expect(res.status).toBe(403);
-      // The reply must not show if the path exists.
       const missing = await create(carol, { name: 'A', rootPath: '/data/missing' });
       expect(missing.status).toBe(403);
       expect(missing.body).toEqual(res.body);

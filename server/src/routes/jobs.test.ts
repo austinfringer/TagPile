@@ -9,7 +9,6 @@ import { createLlmClient } from '../services/llmClient.ts';
 import { openDatabase } from '../db/index.ts';
 import { createTestApp, createTestDb, loginTestUser, type TestUser } from '../test/helpers.ts';
 
-/** Flushes pending setImmediate callbacks (how JobManager schedules steps). */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 async function ticks(n: number) {
   for (let i = 0; i < n; i++) await tick();
@@ -17,7 +16,6 @@ async function ticks(n: number) {
 
 type TestOptions = { steps: number };
 
-/** Runs `steps` steps then completes; `steps: Infinity` keeps it running until halted. */
 const testModule: JobModule<TestOptions> = {
   name: 'test-job',
   selection: { directories: false, files: false, source: 'disk' },
@@ -202,8 +200,6 @@ describe('job routes', () => {
         .set('Cookie', cookie)
         .send({ jobType: 'library-scan', options: { libraryId } });
       expect(res.status).toBe(400);
-      // No library-scan module is registered on this test manager, which proves the membership
-      // check passed and we fell through to the manager's own validation.
       expect(res.body.error).toMatch(/No job module registered with name "library-scan"/);
     });
   });
@@ -348,8 +344,6 @@ describe('job routes', () => {
       if (role) libOps.addMember(db, libraryId, bob.id, role);
     };
 
-    /** A job the admin started in the shared library. The real module is not registered, so
-     *  only the record is written. */
     const libraryJob = () => {
       const id = randomUUID();
       createJobRecord(db, { id, type: 'library-scan', userId: user.id, options: { libraryId } });

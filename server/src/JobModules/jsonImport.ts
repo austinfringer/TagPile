@@ -11,29 +11,26 @@ import * as fs from 'node:fs';
 import * as Path from 'node:path';
 
 export type JsonImportPathOptions = {
-  path: string; //Dot-notation path into the JSON document, e.g. "author.name"
-  tagId?: number; //Non-direct mode: the existing tag that receives the values
-  direct?: boolean; //Direct mode: the extracted values are tag names themselves
-  tagName?: string; //Presentation only: name of tagId, for the jobs UI
-  createIfMissing?: boolean; //Direct mode: create unknown tags
-  parentTagId?: number; //Direct + createIfMissing: parent for the created tags
-  color?: string | null; //Direct + createIfMissing: color for the created tags; null inherits
-  parentName?: string; //Presentation only: name of parentTagId, for the jobs UI
+  path: string;
+  tagId?: number;
+  direct?: boolean;
+  tagName?: string;
+  createIfMissing?: boolean;
+  parentTagId?: number;
+  color?: string | null;
+  parentName?: string;
 };
 
 export type JsonImportOptions = {
-  libraryId: number; //Library this import is for
+  libraryId: number;
   selection: JobSelection;
   paths: JsonImportPathOptions[];
 };
 
-/** The create options. Each path has its own; the top level of the options holds the legacy
- *  values, which apply to each direct path that has none. */
 const CREATE_KEYS = ['createIfMissing', 'parentTagId', 'parentName', 'color'] as const;
 
 const isInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
-/** Splits "author.name" into ["author", "name"]; rejects empty segments. */
 function parseDotPath(path: unknown): string {
   if (typeof path !== 'string' || path.trim() === '') {
     throw new Error('path must be a non-empty dot-notation string');
@@ -101,7 +98,6 @@ function parsePathOptions(
     throw new Error('tagId must be an integer in non-direct mode');
   }
   const hasOwn = CREATE_KEYS.some((key) => record[key] !== undefined);
-  //A legacy top-level create option applies only to the direct paths.
   const create = hasOwn
     ? parseCreateOptions(record, direct === true)
     : direct
@@ -116,7 +112,6 @@ function parsePathOptions(
   };
 }
 
-/** Walks `data` along dot-notation segments. Returns undefined when any segment misses. */
 export function getByDotPath(data: unknown, path: string): unknown {
   let current = data;
   for (const segment of path.split('.')) {
@@ -128,7 +123,6 @@ export function getByDotPath(data: unknown, path: string): unknown {
   return current;
 }
 
-/** The file part of a path without its last extension; "notes" for "a/b.md", "a" for ".env". */
 function stemOf(name: string): string {
   const ext = Path.extname(name);
   return ext === '' ? name : name.slice(0, -ext.length);
@@ -166,7 +160,6 @@ export default class JsonImportModule implements JobModule<JsonImportOptions> {
       const hasDirect = record.paths.some(
         (path) => (path as Record<string, unknown> | null)?.direct === true,
       );
-      //Validate the legacy top-level create options one time, against the whole job.
       parseCreateOptions(record, hasDirect);
       paths = record.paths.map((path) => parsePathOptions(path, record));
     } else {
@@ -200,19 +193,19 @@ type MissEvent = {
 type Counters = {
   state: string;
   message: string;
-  jsonFilesFound: number; //Sidecar JSON files seen on disk
-  filesTagged: number; //Distinct data files that received at least one tag
-  valuesApplied: number; //Values written (non-direct) or names applied (direct)
-  duplicateValues: number; //Non-direct: values the file already had for the tag
-  tagsCreated: number; //Direct + createIfMissing: brand new tags
-  invalidJson: number; //Sidecars that did not parse
-  skippedUnknownTargets: number; //Sibling candidates with no known location
-  skippedValues: number; //Values that were objects, nested arrays, or a missing path
-  missingTagNames: number; //Direct: a name that matched no tag and was not created
-  createFailures: number; //Direct + createIfMissing: tag creation rejected by the db
-  entriesIgnored: number; //Files/dirs skipped by the ignore list
-  filesWithoutSidecar: number; //Selected files with no sidecar on disk
-  filesNotInLibrary: number; //Selected files with no usable location in the library
+  jsonFilesFound: number;
+  filesTagged: number;
+  valuesApplied: number;
+  duplicateValues: number;
+  tagsCreated: number;
+  invalidJson: number;
+  skippedUnknownTargets: number;
+  skippedValues: number;
+  missingTagNames: number;
+  createFailures: number;
+  entriesIgnored: number;
+  filesWithoutSidecar: number;
+  filesNotInLibrary: number;
   pathStats: PathStats[];
   misses: MissEvent[];
   imports: { json: string; targets: string[] }[];
@@ -229,13 +222,9 @@ class JsonImportJob implements Job {
   private libraryRecord: libOps.LibraryRecord;
   private complete: boolean;
   private applied = new Set<string>();
-  /** Sidecars that importSidecar applied to all their targets. */
   private importedSidecars = new Set<string>();
-  /** Sidecars read at least one time, so that the counters count each sidecar one time. */
   private readSidecars = new Set<string>();
   private taggedFiles = new Set<number>();
-  /** Direct-mode name → tagId cache, one map for each path, because each path has its own
-   *  create options. `null` marks a name that this path must not look up again. */
   private knownTagNames = new Map<number, Map<string, number | null>>();
 
   private counters: Counters = {
@@ -271,7 +260,6 @@ class JsonImportJob implements Job {
       throw new Error('Library not found');
     }
     this.libraryRecord = record;
-    //Resolving these now fails job creation (400) instead of failing mid-run.
     for (const path of options.paths) {
       if (path.tagId !== undefined) {
         taggingOps.requireTagInLibrary(db, path.tagId, options.libraryId);
@@ -285,7 +273,6 @@ class JsonImportJob implements Job {
       db,
       libraryId: options.libraryId,
       selection: options.selection,
-      //Two sidecars with the same content are one file, but each one describes other files.
       eachLocation: true,
     });
     this.complete = false;
@@ -341,17 +328,11 @@ class JsonImportJob implements Job {
     return Path.join(this.libraryRecord.root_path, rel);
   }
 
-  /** True for a regular file. A symbolic link is not a target. */
   private isExistingFile(rel: string): boolean {
     if (!this.fs.existsSync(this.absolute(rel))) return false;
     return this.fs.lstatSync(this.absolute(rel)).isFile();
   }
 
-  /**
-   * Finds the data files a sidecar describes. Convention one: `photo.jpg.json` points at
-   * `photo.jpg` and wins alone. Convention two: `photo.json` points at every non-JSON
-   * sibling named `photo.<ext>`.
-   */
   private sidecarTargets(jsonPath: string): string[] {
     const base = jsonPath.slice(0, -'.json'.length);
     if (Path.extname(base) !== '' && this.isExistingFile(base)) {
@@ -375,8 +356,6 @@ class JsonImportJob implements Job {
     const firstRead = !this.readSidecars.has(jsonPath);
     this.readSidecars.add(jsonPath);
     if (firstRead) this.counters.jsonFilesFound++;
-    //Filesystem errors propagate to execute() and fail the job, like the scan; only a parse
-    //failure is counted and skipped.
     const text = this.fs.readFileSync(this.absolute(jsonPath)).toString('utf-8');
     let data: unknown;
     try {
@@ -431,7 +410,6 @@ class JsonImportJob implements Job {
       this.counters.filesWithoutSidecar++;
       return;
     }
-    //importSidecar already applied this sidecar to each of its targets.
     if (this.importedSidecars.has(sidecar)) return;
     const result = this.readSidecar(sidecar);
     if (result === null) return;
@@ -500,8 +478,6 @@ class JsonImportJob implements Job {
     this.recordEvent(this.counters.misses, { json: jsonPath, path, reason });
   }
 
-  /** Writes one value unless the file already has the same value for the tag: a repeated
-   *  import must not add the value again. */
   private applyValue(fileId: number, tagId: number, value: string | number, stats: PathStats) {
     const { libraryId } = this.options;
     if (taggingOps.hasFileValue(this.db, fileId, tagId, value)) {
@@ -517,7 +493,6 @@ class JsonImportJob implements Job {
     stats.applications++;
   }
 
-  /** Non-direct mode: tag the file and write one value per scalar entry. */
   private applyTagged(
     fileId: number,
     entries: unknown[],
@@ -533,15 +508,12 @@ class JsonImportJob implements Job {
         this.applyValue(fileId, tagId, entry, stats);
       } else if (typeof entry === 'boolean') {
         this.applyValue(fileId, tagId, String(entry), stats);
-      } else if (entry === null) {
-        //Null applies the tag with no value; tagFile above already did that.
-      } else {
+      } else if (entry !== null) {
         this.counters.skippedValues++;
       }
     }
   }
 
-  /** Direct mode: each entry is a tag name; resolve it (alias-aware), maybe create, apply. */
   private applyDirect(
     fileId: number,
     entries: unknown[],
@@ -573,8 +545,6 @@ class JsonImportJob implements Job {
     return null;
   }
 
-  /** Resolves a direct-mode name to a tag id, honoring aliases and the create options.
-   *  `null` means skip this name without further work. */
   private tagIdForName(
     name: string,
     rule: JsonImportPathOptions,
@@ -592,7 +562,6 @@ class JsonImportJob implements Job {
     let tagId = taggingOps.searchTagByAlias(this.db, name, this.options.libraryId)?.tag_id ?? null;
     if (tagId === null && rule.createIfMissing) {
       try {
-        //A null color inherits the color of the parent.
         tagId = taggingOps.createTag(this.db, {
           alias: name,
           libraryId: this.options.libraryId,

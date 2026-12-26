@@ -9,15 +9,12 @@ If you have the get_tag function, use it to read about a tag before you decide, 
 If you have the recommend_tag function and the file shows something important that no tag covers, recommend a new tag.
 If no tag fits, call no function.`;
 
-/** The most turns that a job can give the model for one file (the server limit). */
 export const MAX_TURNS = 20;
 
-/** The tools that a run can give to the model, with a short description for the form. */
 export const TOOLS: {
   name: string;
   label: string;
   description: string;
-  /** True when the tool is useful only when its result goes back to the model. */
   needsTurns?: boolean;
 }[] = [
   {

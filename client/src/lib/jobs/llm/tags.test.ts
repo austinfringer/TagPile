@@ -20,7 +20,6 @@ const parent = (child: number, of: number) => ({
   valueCount: 0,
 });
 
-//animals (category) > cat > tabby; animals > Dog; animals > birds (category) > owl.
 const graph: TagGraph = {
   tags: [
     tag(1, 'animals', true),

@@ -15,7 +15,6 @@ function library(overrides: Partial<LibrarySummary>): LibrarySummary {
   };
 }
 
-/** Stubs global fetch: `/api/libraries` → list; POSTs recorded and append to the list. */
 function stubFetch(libraries: LibrarySummary[], createError?: string) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -130,7 +129,6 @@ describe('LibrariesPage', () => {
       const post = calls.find((c) => c.init?.method === 'POST');
       expect(post?.init?.body).toBe(JSON.stringify({ name: 'Memes', rootPath: '/data/memes' }));
     });
-    // The new library appears in the refreshed list and the form is reset.
     await waitFor(() => expect(screen.getByText('Memes')).toBeInTheDocument());
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('');
   });
@@ -180,7 +178,6 @@ describe('LibrariesPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument());
     await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    // No DELETE may fire until the digit challenge is typed.
     const modal = screen.getByRole('dialog');
     const challenge =
       within(modal)

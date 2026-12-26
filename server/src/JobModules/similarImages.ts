@@ -20,18 +20,13 @@ import { parseSelection, type JobSelection, type SelectionSupport } from './sele
 export type SimilarImagesOptions = {
   libraryId: number;
   selection: JobSelection;
-  /** False: the job merges nothing, and every match up to reviewDistance is a candidate. */
   autoMerge: boolean;
-  /** Merge a file into a group when its distance to the group's primary is this or less.
-   *  Not used when autoMerge is false. */
   autoMergeDistance: number;
-  /** Record a candidate for review when the distance is above autoMergeDistance and this or less. */
   reviewDistance: number;
 };
 
 export const DEFAULT_AUTO_MERGE_DISTANCE = 2;
 export const DEFAULT_REVIEW_DISTANCE = 6;
-/** The number of files that the job reads and hashes at the same time. */
 export const SIMILAR_IMAGES_CONCURRENCY = 4;
 
 function distanceOption(record: Record<string, unknown>, name: string, fallback: number): number {
@@ -151,7 +146,6 @@ class SimilarImagesJob implements Job {
     this.options = options;
     this.callbacks = callbacks;
     this.previews = previews;
-    //Bands follow reviewDistance: a lower limit gives wider bands and fewer candidates.
     this.index = new BandIndex(options.reviewDistance);
     this.fileOf = db.prepare(
       'SELECT file_id FROM locations WHERE location_id = ? AND library_id = ?',
@@ -239,7 +233,6 @@ class SimilarImagesJob implements Job {
     const location = fileOps.getLocationById(this.db, locationId, libraryId);
     if (!location || location.missing) return;
     this.counters.filesSeen++;
-    //Byte-identical locations share one pHash: handle the content hash one time.
     if (this.seen.has(location.content_hash)) return;
     this.seen.add(location.content_hash);
 
@@ -292,7 +285,6 @@ class SimilarImagesJob implements Job {
       this.counters.fingerprinted++;
     }
 
-    //No await from here: two locations never match at the same time.
     this.match(location.location_id, hash, size);
   }
 
@@ -314,15 +306,12 @@ class SimilarImagesJob implements Job {
   private match(locationId: number, hash: PHash, size: Size) {
     const { libraryId, autoMerge, autoMergeDistance, reviewDistance } = this.options;
     const fileOf = this.fileOf;
-    //Read the file now: a merge in this run changes it.
     const own = (fileOf.get(locationId, libraryId) as { file_id: number } | undefined)?.file_id;
     if (own === undefined) return;
     const tried = new Set<number>();
-    //One entry for each other file within reviewDistance, nearest location first.
     const hits: { file: number; distance: number }[] = [];
 
     for (const hit of this.index.query(hash, reviewDistance, locationId)) {
-      //The in-memory aspect check comes first: it skips the database reads below.
       if (!sameAspect(size, this.sizes.get(hit.fileId)!)) continue;
       const hitFile = (fileOf.get(hit.fileId, libraryId) as { file_id: number } | undefined)
         ?.file_id;
@@ -332,8 +321,6 @@ class SimilarImagesJob implements Job {
       hits.push({ file: hitFile, distance: hit.distance });
     }
 
-    //Every file within autoMergeDistance joins this file, not only the nearest one. A file
-    //that would join two files the user rejected as a pair stays out.
     const merged: { file: number; distance: number }[] = [];
     if (autoMerge) {
       for (const hit of hits) {
@@ -354,7 +341,6 @@ class SimilarImagesJob implements Job {
       this.counters.merged += merged.length;
     }
 
-    //Every other match is a candidate against the group. addCandidate keeps a pair that exists.
     const joined = new Set(merged.map((m) => m.file));
     for (const hit of hits) {
       if (joined.has(hit.file)) continue;

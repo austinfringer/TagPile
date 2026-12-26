@@ -3,10 +3,8 @@
 
   export type TagTab = 'wiki' | 'aliases' | 'relationships' | 'exemplars';
 
-  /** The tab stays the same when the user moves to another tag. */
   let lastTab: TagTab = 'wiki';
 
-  /** The editor (Tiptap) is large, so it loads in its own chunk the first time a tag shows. */
   let wikiEditorModule: Promise<typeof WikiEditorModule> | null = null;
   const loadWikiEditor = () => (wikiEditorModule ??= import('../lib/tag/WikiEditor.svelte'));
 </script>
@@ -115,23 +113,17 @@
 
   let primaryName = $state('');
   let fileCount = $state(0);
-  /** The tag's own color; null when it inherits from its parent chain. */
   let ownColor = $state<string | null>(null);
-  /** The color that shows: the own color, else the inherited color (null: the default). */
   let effectiveColor = $state<string | null>(null);
   let isCategory = $state(false);
   let settingsBusy = $state(false);
   let settingsError = $state<string | null>(null);
-
-  // ---- Wiki state -----------------------------------------------------------
 
   let wikiText = $state('');
   let editingWiki = $state(false);
   let savingWiki = $state(false);
   let wikiError = $state<string | null>(null);
   let wikiEditor = $state<{ getMarkdown(): string }>();
-
-  // ---- Tabs -----------------------------------------------------------------
 
   const TABS: { id: TagTab; label: string }[] = [
     { id: 'wiki', label: 'Wiki' },
@@ -147,14 +139,10 @@
     lastTab = next;
   }
 
-  // ---- Hierarchy sidebar state ----------------------------------------------
-
   let parents = $state<TagHierarchyItem[]>([]);
   let ancestors = $state<TagHierarchyItem[]>([]);
   let children = $state<TagHierarchyItem[]>([]);
   let descendants = $state<TagHierarchyItem[]>([]);
-
-  // ---- Aliases & Relationships state ----------------------------------------
 
   let aliasRows = $state<EditableAliasRow[]>([]);
   let newAliasText = $state('');
@@ -391,8 +379,6 @@
     };
   });
 
-  // ---- Wiki ---------------------------------------------------------------
-
   const wikiLookup = $derived.by(() => {
     const extraAliases = currentAliases.map((a) => ({ tagId: a.tag_id, text: a.text }));
     return buildWikiTagLookup(tagsById.values(), extraAliases);
@@ -419,7 +405,6 @@
       const detail = await updateTag(libId, tagId, { wikiText: markdown });
       applyDetail(detail);
       editingWiki = false;
-      // The server adds and removes the links of the wiki, so the graph changes.
       notifyRelationshipChanged();
     } catch (e) {
       wikiError = e instanceof Error ? e.message : String(e);
@@ -428,9 +413,6 @@
     }
   }
 
-  // ---- Tag settings (color & category) --------------------------------------
-
-  /** Saves a color of the tag's own, or null to inherit the color of the parent chain. */
   async function saveColor(nextColor: string | null) {
     if (settingsBusy) return;
     ownColor = nextColor;
@@ -484,8 +466,6 @@
       settingsBusy = false;
     }
   }
-
-  // ---- Aliases --------------------------------------------------------------
 
   const canAddAlias = $derived(!addingAlias && newAliasText.trim().length > 0);
 
@@ -603,8 +583,6 @@
       row.busy = false;
     }
   }
-
-  // ---- Relationships & values -----------------------------------------------
 
   function isNumberInvalid(row: EditableTagValueRow): boolean {
     return (
@@ -1272,7 +1250,6 @@
             </div>
           {/if}
 
-          <!-- Add relationship / value -->
           <div class="add-value-box">
             <span class="label">Add relationship or value</span>
             <div class="add-value-grid">
@@ -1497,8 +1474,6 @@
     cursor: pointer;
   }
 
-  /* Wiki styles */
-
   .tab-panel {
     display: flex;
     flex: 1;
@@ -1508,7 +1483,6 @@
     padding-bottom: 20px;
     overflow-y: auto;
 
-    /* The wiki fills the panel; its own area scrolls, and the exemplars stay at the bottom. */
     &.wiki {
       gap: 0;
       padding-bottom: 0;
@@ -1537,8 +1511,6 @@
     padding: 12px 14px 16px;
     overflow-y: auto;
   }
-
-  /* Relationships & Aliases styles */
 
   .item-list {
     display: flex;
@@ -1671,8 +1643,6 @@
     display: flex;
     justify-content: flex-end;
   }
-
-  /* Sidebar styles */
 
   .hierarchy-grid {
     display: grid;

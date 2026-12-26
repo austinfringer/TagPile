@@ -9,8 +9,6 @@ export interface HealthDeps {
   config: Config;
 }
 
-/** Public, so a monitor or proxy can check the server with no session. Only a caller with a
- *  valid JWT also gets the version and uptime. */
 export function healthRouter({ db, version, config }: HealthDeps): Router {
   const router = Router();
 

@@ -11,8 +11,6 @@ export type LibraryScope = {
 
 export type Capability = 'can_read' | 'can_create_tag' | 'can_tag_files' | 'can_manage_library';
 
-/** Resolves `:id` (or `:libraryId`) to a library the caller is a member of. Returns null when
- *  the id is malformed, the library does not exist, or the caller is not a member. */
 export function resolveLibraryScope(db: Db, req: Request, rawId: unknown): LibraryScope | null {
   const id = parseId(rawId);
   const userId = userIdOf(req);
@@ -21,8 +19,6 @@ export function resolveLibraryScope(db: Db, req: Request, rawId: unknown): Libra
   return library && role ? { library, role, userId } : null;
 }
 
-/** Gate for routes under `/api/libraries/:libraryId`. A caller who is not a member gets the
- *  same 404 as for a library that does not exist. Stores the scope in `res.locals.scope`. */
 export function libraryScope({ db }: { db: Db }): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     const scope = resolveLibraryScope(db, req, req.params.libraryId);
@@ -37,7 +33,6 @@ export function libraryScope({ db }: { db: Db }): RequestHandler {
 
 export const scopeOf = (res: Response): LibraryScope => res.locals.scope as LibraryScope;
 
-/** Replies 403 unless the caller's role in the scoped library has `capability`. */
 export function requireCapability(capability: Capability): RequestHandler {
   return (_req, res, next) => {
     if (!scopeOf(res).role[capability]) {

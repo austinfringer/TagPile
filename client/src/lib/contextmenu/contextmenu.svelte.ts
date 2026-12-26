@@ -24,10 +24,8 @@ import { onSync, postSync } from '../windowSync';
 import { clearTagStore } from '../tagStore.svelte';
 import { showToast } from '../toast.svelte';
 
-/** Active library id set by the workspace page, or resolved lazily from `/api/libraries`. */
 let activeLibrary = $state<number | null>(null);
 
-/** Monotonic counter bumped whenever a relationship or value changes from a menu or modal. */
 let relStamp = $state(0);
 
 export function activeLibraryId(): number | null {
@@ -52,7 +50,6 @@ export function notifyRelationshipChanged(): void {
   announceRelationshipChange();
 }
 
-/** Tells only the other windows. For a page that reloads its own data after a change. */
 export function announceRelationshipChange(): void {
   postSync({ type: 'relationships' });
 }
@@ -79,9 +76,7 @@ export async function deleteRelationship(
     const libId = await resolveLibraryId(libraryId);
     await removeTag(libId, fileId, tagId);
     notifyRelationshipChanged();
-  } catch {
-    // Background context menu action: ignore network errors when no library is loaded.
-  }
+  } catch {}
 }
 
 async function removeExemplarFromMenu(
@@ -99,13 +94,9 @@ async function removeExemplarFromMenu(
   }
 }
 
-/** The folder view the page shows, or null in grid mode. The page sets it in folders mode
- *  and clears it on mode exit and destroy. */
 export interface FolderContext {
   libraryId: number;
-  /** The folder on show (API path form, '' for the root). */
   path: string;
-  /** The search query that filters folder contents. */
   query: string;
   canTag: boolean;
   navigate(path: string): void;
@@ -126,10 +117,8 @@ export function clearFolderContext(): void {
   folderContext = null;
 }
 
-/** Opens a set in the file view of the page, or null when the page has none. */
 let openSet: ((setId: number) => void) | null = null;
 
-/** Sets the function that "Open set" calls. Returns a function that removes it. */
 export function setSetOpener(open: (setId: number) => void): () => void {
   openSet = open;
   return () => {
@@ -137,18 +126,15 @@ export function setSetOpener(open: (setId: number) => void): () => void {
   };
 }
 
-/** One clickable row in the context menu. */
 export interface ContextMenuItem {
   label: string;
   disabled?: boolean;
   onSelect: () => void;
-  /** When set, the item opens a submenu with these entries; onSelect is not called. */
   children?: ContextMenuEntry[];
 }
 
 export type ContextMenuEntry = ContextMenuItem | 'separator';
 
-/** What was right-clicked, resolved from the nearest `[data-context]` ancestor. */
 export type ContextTarget =
   | {
       kind: 'tag';
@@ -169,7 +155,6 @@ interface MenuState {
 
 let menu = $state<MenuState | null>(null);
 
-/** State of the open menu, or null when closed. */
 export function contextMenuState(): MenuState | null {
   return menu;
 }
@@ -178,8 +163,6 @@ export function closeContextMenu(): void {
   menu = null;
 }
 
-/** The stub modal the context menu last asked for, or null. Modals render after the
- *  menu closes, so the menu never fights a dialog for the top layer. */
 export type StubModal =
   | { kind: 'edit-tag'; tagId: number; tagName: string }
   | { kind: 'add-value'; tagId: number; tagName: string; fileId: number }
@@ -207,7 +190,6 @@ function openStub(request: StubModal): void {
   stub = request;
 }
 
-/** Resolve the nearest element carrying a `data-context` marker. */
 export function contextTargetFrom(target: EventTarget | null): ContextTarget {
   const el = target instanceof Element ? target.closest<HTMLElement>('[data-context]') : null;
   if (!el) return { kind: 'generic' };
@@ -239,7 +221,6 @@ export function contextTargetFrom(target: EventTarget | null): ContextTarget {
   return { kind: 'generic' };
 }
 
-/** The set under the pointer: a set tile, or the open set view around a file. */
 export interface SetTarget {
   setId: number;
   open: boolean;
@@ -251,7 +232,6 @@ export function setTargetFrom(target: EventTarget | null): SetTarget | null {
   return Number.isNaN(setId) ? null : { setId, open: el!.dataset.setOpen !== undefined };
 }
 
-/** The text input or textarea that currently has focus, if any. */
 function editableFocus(): HTMLInputElement | HTMLTextAreaElement | null {
   const el = document.activeElement;
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
@@ -276,7 +256,6 @@ async function pasteIntoFocused(): Promise<void> {
   const text = el ? await navigator.clipboard?.readText().catch(() => null) : null;
   if (!el || text === null || text === undefined) return;
   el.setRangeText(text, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length);
-  // setRangeText does not fire input; dispatch so bound values stay in sync.
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -290,7 +269,6 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-/** Names what the selection holds, for the toast. */
 function describeSelection(selection: ClientSelection, currentFolder: boolean): string {
   if (currentFolder) return 'the current folder';
   const parts: string[] = [];
@@ -304,7 +282,6 @@ async function runOnSelection(
   selection: ClientSelection,
   currentFolder: boolean,
 ) {
-  // `query` filters directory contents for a job that reads the database only.
   const body = { ...selection };
   if (!a.acceptsQuery) delete body.query;
   try {
@@ -315,7 +292,6 @@ async function runOnSelection(
   }
 }
 
-/** The Automations entry, or null when it must not show. */
 export function automationsEntry(): ContextMenuItem | null {
   const path = currentPath();
   if (activeLibrary === null || (path !== '/' && path !== '/tag')) return null;
@@ -369,7 +345,6 @@ async function runSetAction(action: (libraryId: number) => Promise<unknown>, don
   }
 }
 
-/** Moves every file of the other sets into the largest set, then deletes the other sets. */
 async function mergeSets(sets: FileSetInfo[]) {
   const [largest, ...others] = [...sets].sort((a, b) => b.fileIds.length - a.fileIds.length);
   if (!largest) return;
@@ -395,13 +370,9 @@ async function setPreview(context: FolderContext, fileIds: number[]) {
   }
 }
 
-/** The full entry list for a target: context-specific rows, a separator, then the
- *  always-available clipboard rows. */
 export function entriesFor(
   target: ContextTarget,
-  /** The set under the pointer, when there is one. */
   setTarget: SetTarget | null = null,
-  /** The sets that hold the selected files (loaded after the menu opens). */
   selectionSets: FileSetInfo[] = [],
 ): ContextMenuEntry[] {
   const specific: ContextMenuItem[] = [];
@@ -506,7 +477,6 @@ export function entriesFor(
           ),
       },
     ];
-    // A submenu has one level, so each set is its own row.
     const targets = selectionSets.flatMap((set) => {
       const missing = mergeIds.filter((id) => !set.fileIds.includes(id));
       return missing.length === 0 ? [] : [{ set, missing }];
@@ -534,7 +504,6 @@ export function entriesFor(
     const { setId, open } = setTarget;
     const opener = openSet;
     if (!open && opener) specific.push({ label: 'Open set', onSelect: () => opener(setId) });
-    // The file of a set tile is its cover, so a tile uses the selection only.
     const clicked = open && target.kind === 'file' ? [target.fileId] : [];
     const ids = mergeIds.length > 0 ? mergeIds : clicked;
     if (mergeIds.length > 0) {
@@ -571,11 +540,8 @@ export function entriesFor(
   return specific.length > 0 ? [...specific, 'separator', ...global] : global;
 }
 
-/** Most selected files to check for sets when a menu opens. */
 const MAX_SET_LOOKUP = 100;
 
-/** Finds the sets of the selected files, then adds the "Add to set" rows to the open
- *  menu. The rows stay greyed out when no selected file is in a set. */
 async function addSelectionSets(
   opened: MenuState,
   target: ContextTarget,
@@ -592,13 +558,9 @@ async function addSelectionSets(
     }
     if (found.size === 0 || menu !== opened) return;
     menu = { ...opened, entries: entriesFor(target, setTarget, [...found.values()]) };
-  } catch {
-    // The entry is optional: leave the menu as it is.
-  }
+  } catch {}
 }
 
-/** Handle a `contextmenu` event. Returns false when the native menu should appear
- *  (Ctrl held, giving the user a way around the custom menu). */
 export function openContextMenu(event: MouseEvent): boolean {
   if (event.ctrlKey) return false;
   event.preventDefault();

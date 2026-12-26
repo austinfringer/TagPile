@@ -1,9 +1,6 @@
 <script lang="ts">
   import Button from './Button.svelte';
 
-  /** Guards a destructive action behind a small challenge: the user has to type the
-   *  5 random digits shown before the action runs. Reusable for any action that
-   *  deserves more than a single click. */
   let {
     title,
     message,
@@ -14,8 +11,6 @@
     title: string;
     message: string;
     confirmLabel?: string;
-    /** Run the guarded action. Throwing keeps the modal open and shows the error;
-     *  the parent should close the modal once it resolves. */
     onConfirm: () => void | Promise<void>;
     onCancel: () => void;
   } = $props();

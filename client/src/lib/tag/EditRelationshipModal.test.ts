@@ -211,7 +211,6 @@ describe('AddValueModal', () => {
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
     await fireEvent.mouseDown(screen.getByText('Golden Hour'));
 
-    // Autocomplete selection creates a visual TagChip and hides the combobox input.
     expect(screen.queryByLabelText('Tag value')).not.toBeInTheDocument();
     expect(screen.getByText('Golden Hour')).toHaveClass('tag-chip');
 
@@ -266,7 +265,6 @@ describe('EditRelationshipModal', () => {
     expect(screen.getByText('Moody')).toHaveClass('tag-chip');
     expect(screen.getByText('Anchor editing is deferred.')).toBeInTheDocument();
 
-    // Edit text value and save immediately.
     const textInput = screen.getByLabelText('Text value');
     await fireEvent.input(textInput, { target: { value: 'Taken at dusk' } });
     const saveButtons = screen.getAllByRole('button', { name: 'Save' });
@@ -282,7 +280,6 @@ describe('EditRelationshipModal', () => {
       });
     });
 
-    // Validate and edit number value.
     const numInput = screen.getByLabelText('Number value');
     await fireEvent.input(numInput, { target: { value: 'not-a-num' } });
     expect(screen.getByText('Enter a valid number.')).toBeInTheDocument();
@@ -302,7 +299,6 @@ describe('EditRelationshipModal', () => {
       });
     });
 
-    // Edit tag value by clearing the visual tag chip and picking from autocomplete.
     await fireEvent.click(screen.getByRole('button', { name: 'Clear tag' }));
     const tagSearch = screen.getByLabelText('Tag value');
     await fireEvent.input(tagSearch, { target: { value: 'gold' } });
@@ -320,7 +316,6 @@ describe('EditRelationshipModal', () => {
     });
     expect(screen.getByText('Golden Hour')).toHaveClass('tag-chip');
 
-    // Delete the text value row immediately.
     const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });
     await fireEvent.click(deleteButtons[0]!);
 

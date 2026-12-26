@@ -1,6 +1,3 @@
-/** Pure helpers that turn the request log of an llm job into a readable view: one group for
- *  each file, one turn for each request, and the parts of each turn in order. */
-
 export interface AppliedEntry {
   tool?: string | null;
   tag: string | null;
@@ -9,14 +6,12 @@ export interface AppliedEntry {
   unsure?: boolean;
   outcome: 'applied' | 'duplicate' | 'ignored-value' | 'invalid' | 'found' | 'recommended';
   reason?: string;
-  /** recommend_tag only. */
   description?: string;
 }
 
 export interface Exchange {
   fileId: number;
   path: string;
-  /** 1 for the first request of a file. A job from before turns has none. */
   turn?: number;
   durationMs: number;
   request: { messages: unknown[] };
@@ -30,7 +25,6 @@ export interface Exchange {
   };
   error?: string;
   applied: AppliedEntry[];
-  /** The result text for each entry of `applied`. A job from before results has none. */
   results?: string[];
   note?: string;
 }
@@ -38,15 +32,12 @@ export interface Exchange {
 export interface FileLog {
   fileId: number;
   path: string;
-  /** In turn order. */
   turns: Exchange[];
-  /** True when the log dropped the first turns of the file (it keeps the last 50 requests). */
   earlierTurnsMissing: boolean;
 }
 
 export const turnOf = (exchange: Exchange): number => exchange.turn ?? 1;
 
-/** Groups the log by file, in the order of the first request of each file. */
 export function groupByFile(exchanges: Exchange[]): FileLog[] {
   const byFile = new Map<number, FileLog>();
   for (const exchange of exchanges) {
@@ -69,14 +60,11 @@ export function groupByFile(exchanges: Exchange[]): FileLog[] {
   return [...byFile.values()];
 }
 
-/** The add_tag entries of a file log that put a tag or a value on the file, or found the tag
- *  already there, in call order. A repeated tag with the same value shows one time. */
 export function appliedTags(log: FileLog): AppliedEntry[] {
   const seen = new Set<string>();
   const result: AppliedEntry[] = [];
   for (const turn of log.turns) {
     for (const entry of turn.applied) {
-      //An entry from before the tool list has no tool: it is add_tag.
       if (entry.tool && entry.tool !== 'add_tag') continue;
       if (entry.outcome !== 'applied' && entry.outcome !== 'duplicate') continue;
       const key = JSON.stringify([entry.tag, entry.value, entry.valueType ?? null]);
@@ -96,12 +84,9 @@ export interface ArgumentView {
 export interface ToolCallView {
   id: string | null;
   name: string;
-  /** The parsed arguments, or null when they are not a JSON object. */
   args: ArgumentView[] | null;
-  /** The arguments as the model sent them. */
   rawArgs: string;
   entry: AppliedEntry | null;
-  /** The text for the model. Null for a job from before results. */
   result: string | null;
 }
 
@@ -121,7 +106,6 @@ export interface TurnView {
 
 const THINK = /^\s*<think>([\s\S]*?)(?:<\/think>|$)/;
 
-/** Splits a `<think>...</think>` block at the start of the content from the output. */
 export function splitThink(content: string): { reasoning: string | null; output: string } {
   const match = THINK.exec(content);
   if (!match) return { reasoning: null, output: content };
@@ -173,8 +157,6 @@ function usageView(usage: unknown): UsageView | null {
   };
 }
 
-/** The parts of one reply in order: reasoning, output, and the tool calls. Entry `i` of
- *  `applied` and `results` belongs to tool call `i`. */
 export function turnView(exchange: Exchange): TurnView {
   const response = exchange.response;
   let reasoning = response?.reasoning_content?.trim() || null;
@@ -209,13 +191,11 @@ export function turnView(exchange: Exchange): TurnView {
 
 export interface SentPart {
   role: string;
-  /** For a tool message: the call that the result belongs to. */
   toolCallId: string | null;
   kind: 'text' | 'image';
   text: string;
 }
 
-/** The messages of one request as text parts, in order. An image part has its marker as text. */
 export function sentParts(messages: unknown[]): SentPart[] {
   const parts: SentPart[] = [];
   for (const raw of messages) {
@@ -266,7 +246,6 @@ export function entryTitle(entry: AppliedEntry): string {
   return parts.filter(Boolean).join('. ');
 }
 
-/** Formats a result text: a JSON result (get_tag) is indented. */
 export function prettyResult(text: string): string {
   const trimmed = text.trim();
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return text;

@@ -15,17 +15,13 @@
     onPick,
     row,
   }: {
-    /** The listbox id. The input points `aria-controls` at it. */
     id: string;
     items: readonly T[];
     key: (item: T) => string | number;
     active?: number;
     ariaLabel: string;
     maxHeight?: number;
-    /** A fixed width in px. Without it, the list is as wide as its positioned parent. */
     width?: number;
-    /** A place in px in the positioned parent, such as under a text caret. Without it,
-     *  the list is under the parent. */
     anchor?: { top: number; left: number } | null;
     onActivate: (index: number) => void;
     onPick: (item: T, index: number) => void;
@@ -34,7 +30,6 @@
 
   let list = $state<HTMLUListElement | null>(null);
 
-  // Keep the active row visible while arrowing through the list.
   $effect(() => {
     const i = active;
     list?.children[i]?.scrollIntoView?.({ block: 'nearest' });
@@ -60,7 +55,6 @@
         tabindex="-1"
         onmousemove={() => onActivate(i)}
         onmousedown={(event) => {
-          // Keep focus in the input.
           event.preventDefault();
           onPick(item, i);
         }}
@@ -114,7 +108,6 @@
       background: $color-chip-bg;
     }
 
-    /* Row parts. The rows come from the parent's snippet. */
     :global(.text) {
       font-weight: 600;
     }

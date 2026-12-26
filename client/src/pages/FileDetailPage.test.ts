@@ -114,7 +114,6 @@ const graphParent = (subjectTagId: number, tagId: number) => ({
   component: false,
   valueCount: 0,
 });
-// Scenes(1, category) > Outdoor(2, plain) > Landscape(5). Moody(9) has no parent.
 const GRAPH = {
   tags: [
     graphNode(1, 'Scenes', true),

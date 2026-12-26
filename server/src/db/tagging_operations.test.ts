@@ -274,7 +274,6 @@ describe('tagging_operations', () => {
       expect(() => tagOps.deleteTagValuesOfKind(db, child, character, 'parent')).toThrow(
         ConflictError,
       );
-      //Every attempt rolled back: the parent and the closure rows stay.
       expect(ancestorsOf(child)).toEqual([character, child].sort((a, b) => a - b));
     });
 
@@ -616,7 +615,6 @@ describe('tagging_operations', () => {
         tagOps.createRefFileValue(db, fileId, cat, orange, libraryId);
         tagOps.untagFile(db, fileId, orange, libraryId);
         expect(valuesOf(cat)).toEqual([]);
-        //The base row goes too, not only the payload row.
         expect(db.prepare(`SELECT * FROM file_tag_values WHERE file_id = ?`).all(fileId)).toEqual(
           [],
         );
@@ -1018,10 +1016,8 @@ describe('tagging_operations', () => {
       tagOps.createParentTagValue(db, character, person);
       tagOps.createParentTagValue(db, mario, character);
       tagOps.createParentTagValue(db, mario, plumber);
-      //mario: parents character and plumber; character: parent person.
       tagOps.deleteTag(db, character, libraryId);
       expect(ancestorsOf(character)).toEqual([]);
-      //Only the path through character is gone; plumber stays.
       expect(ancestorsOf(mario)).toEqual([mario, plumber].sort((a, b) => a - b));
     });
 
@@ -1057,7 +1053,6 @@ describe('tagging_operations', () => {
           .prepare(`SELECT * FROM tag_tag_values WHERE subject_tag_id = ? OR tag_id = ?`)
           .all(mario, mario),
       ).toEqual([]);
-      //The file keeps its overalls instance; the mario instance and its values are gone.
       const fileInstances = db
         .prepare(`SELECT tag_id FROM file_tag_relationships WHERE file_id = ?`)
         .all(fileId)
@@ -1069,7 +1064,6 @@ describe('tagging_operations', () => {
           .prepare(`SELECT * FROM file_tag_values WHERE file_id = ? AND tag_id = ?`)
           .all(fileId, mario),
       ).toEqual([]);
-      //No dangling value ids are left in any payload table.
       const orphans = db
         .prepare(
           `SELECT (SELECT COUNT(*) FROM file_tag_value_text t
@@ -1096,7 +1090,6 @@ describe('tagging_operations', () => {
       tagOps.untagTag(db, mario, character);
       expect(ancestorsOf(mario)).toEqual([mario, plumber].sort((a, b) => a - b));
       expect(ancestorsOf(luigi)).toEqual([luigi, mario, plumber].sort((a, b) => a - b));
-      //Tags above the removed edge are untouched.
       expect(ancestorsOf(character)).toEqual([character, person].sort((a, b) => a - b));
     });
 
@@ -1328,7 +1321,6 @@ describe('tagging_operations', () => {
       tagOps.tagFile(db, fileId, mine, libraryId);
       tagOps.tagFile(db, otherFile, theirs, otherLibraryId);
       tagOps.createTextFileValue(db, otherFile, theirs, 'secret', otherLibraryId);
-      //A tag row of another library on this file (bad data) does not show.
       db.prepare('INSERT INTO file_tag_relationships (file_id, tag_id) VALUES (?, ?)').run(
         fileId,
         theirs,

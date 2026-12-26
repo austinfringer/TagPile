@@ -8,7 +8,6 @@ test('a user pins an exemplar from a tag chip and sees it on the tag wiki', asyn
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL('/');
 
-  // Another spec can own a library on this root already (roots may not overlap): reuse it.
   const rootPath = process.env.E2E_LIBRARY_ROOT;
   const created = await page.request.post('/api/libraries', {
     data: { name: 'E2E exemplars', rootPath },
@@ -49,7 +48,6 @@ test('a user pins an exemplar from a tag chip and sees it on the tag wiki', asyn
   const applied = await page.request.put(`${base}/files/${fileId}/tags/${tagId}`);
   expect(applied.status(), await applied.text()).toBe(204);
 
-  // Pin the file from the chip menu on the file page.
   await page.goto(`/files/${fileId}`);
   const chip = page.getByRole('region', { name: 'Tags' }).locator(`[data-tag-id="${tagId}"]`);
   await chip.click({ button: 'right' });
@@ -60,7 +58,6 @@ test('a user pins an exemplar from a tag chip and sees it on the tag wiki', asyn
   await expect(dialog).toBeHidden();
   await expect(chip).toHaveAttribute('data-exemplar', 'positive');
 
-  // The wiki footer of the tag shows the preview; the Exemplars tab shows the description.
   await page.goto(`/tags/${tagId}`);
   await expect(
     page.getByLabel('Exemplar files').getByRole('button', { name: 'a.png' }),
@@ -74,7 +71,6 @@ test('a user pins an exemplar from a tag chip and sees it on the tag wiki', asyn
   await expect(tile).toContainText('A clear example for');
   await expect(tile.locator(`[data-tag-name="${alias}"]`)).toBeVisible();
 
-  // The menu on the chip now offers "Remove exemplar".
   await page.goto(`/files/${fileId}`);
   const chipAgain = page.getByRole('region', { name: 'Tags' }).locator(`[data-tag-id="${tagId}"]`);
   await expect(chipAgain).toHaveAttribute('data-exemplar', 'positive');

@@ -1,6 +1,3 @@
-//Library-scoped routes for the folder view. Mounted under /api/libraries/:libraryId behind
-//libraryScope. Paths in requests and replies are in the API form (see db/folder_paths.ts).
-
 import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { filesInLibrary } from '../db/file_operations.ts';
@@ -29,15 +26,12 @@ export function libraryFoldersRouter({
   previewService: PreviewService;
 }) {
   const router = Router({ mergeParams: true });
-  //Any file type that the preview service can make a preview for can be a folder preview.
   const { extensions: previewExtensions } = previewService;
   const canRead = requireCapability('can_read');
   const canTag = requireCapability('can_tag_files');
 
   const libraryIdOf = (res: Response) => scopeOf(res).library.library_id;
 
-  /** Reads a folder path (a missing value is the root). Replies 400 for a bad path and 404
-   *  for a folder with no locations. Returns the API path, or null after a reply. */
   const resolveFolder = (raw: unknown, res: Response): string | null => {
     const path = parseApiPath(raw ?? '');
     if (path === null) {
@@ -102,7 +96,6 @@ export function libraryFoldersRouter({
     if (path === null) {
       return res.status(400).json({ error: 'path must be a relative folder path' });
     }
-    //An unknown folder has no subdirectories, so it gets an empty list, not a 404.
     const directories = childDirectoryNames(
       db,
       libraryIdOf(res),
@@ -139,8 +132,6 @@ export function libraryFoldersRouter({
     if (outsider !== undefined) {
       return res.status(404).json({ error: 'File not found', fileId: outsider });
     }
-    //No resolve here: a pin shows a picture of the file the client chose, so a member keeps its
-    //own id.
     setFolderPreviews(db, libraryId, toStoredPath(path), fileIds);
     res.status(204).send();
   });
@@ -150,7 +141,6 @@ export function libraryFoldersRouter({
     if (path === null) {
       return res.status(400).json({ error: 'path must be a relative folder path' });
     }
-    //No 404 for an unknown folder: this also removes the pins of a folder that is gone.
     clearFolderPreviews(db, libraryIdOf(res), toStoredPath(path));
     res.status(204).send();
   });

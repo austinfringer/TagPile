@@ -16,13 +16,9 @@
     debounceMs?: number;
   } = $props();
 
-  /** Suggestions for the current draft; null hides the dropdown. */
   let result = $state<AutocompleteResult | null>(null);
   let active = $state(0);
-  /** A draft whose dropdown the user dismissed (applied or escaped) stays closed until it changes. */
   let dismissed = $state('');
-  /** The last draft the user typed. A draft that the page set (a Browse shortcut) gets no
-   *  suggestions, because the user is not in the input. */
   let typed = '';
 
   let input = $state<HTMLInputElement | null>(null);
@@ -49,14 +45,11 @@
           result = res;
           active = 0;
         })
-        .catch(() => {
-          // Autocomplete is best-effort; keep whatever list is showing.
-        });
+        .catch(() => {});
     }, debounceMs);
     return () => clearTimeout(timer);
   });
 
-  /** Replaces the current identifier (the from/to span) with the picked completion. */
   function apply(completion: Completion) {
     const res = result;
     if (!res) return;
@@ -70,7 +63,6 @@
     });
   }
 
-  /** A completion as the user reads it: without the quotes that the query needs. */
   const unquote = (text: string) => text.replace(/^"(.*)"$/s, '$1').replace(/\\(["\\])/g, '$1');
 
   function onKeydown(event: KeyboardEvent) {

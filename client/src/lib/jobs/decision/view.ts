@@ -1,6 +1,3 @@
-/** The client copy of the status types of the Decision model job
- *  (`server/src/JobModules/decision.ts`). */
-
 export type Verdict = 'applied' | 'uncertain' | 'rejected' | 'refused' | 'invalid';
 
 export interface DecisionEntry {
@@ -37,12 +34,10 @@ export const VERDICT_LABELS: Record<Verdict, string> = {
   invalid: 'Invalid',
 };
 
-/** A probability as a percentage with one decimal, e.g. `87.5%`; `-` when there is none. */
 export function formatProbability(probability: number | null): string {
   return probability === null ? '-' : `${(probability * 100).toFixed(1)}%`;
 }
 
-/** The short label of an entry in a pill, e.g. `cat 87.5%`. */
 export function entryPillLabel(entry: DecisionEntry): string {
   return entry.probability === null
     ? `${entry.tag} (${VERDICT_LABELS[entry.verdict].toLowerCase()})`
@@ -51,7 +46,6 @@ export function entryPillLabel(entry: DecisionEntry): string {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The summary line of a file, e.g. `3 questions · 1 applied · 1 uncertain · 420 ms`. */
 export function fileSummary(log: DecisionFileLog): string {
   if (log.error) return `Error · ${log.durationMs} ms`;
   if (log.entries.length === 0) {
@@ -67,8 +61,6 @@ export function fileSummary(log: DecisionFileLog): string {
   return parts.join(' · ');
 }
 
-/** The entries of a file, with the highest probability first. An entry with no probability
- *  goes last. */
 export function sortedEntries(entries: DecisionEntry[]): DecisionEntry[] {
   return [...entries].sort((a, b) => (b.probability ?? -1) - (a.probability ?? -1));
 }

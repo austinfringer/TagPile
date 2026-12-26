@@ -1,7 +1,3 @@
-/** Zoom and pan math for the image viewer. The image fits the stage at scale 1 and is drawn
- *  with `translate(x, y) scale(scale)` around the center of the stage. Points and offsets
- *  are in pixels from the center of the stage. */
-
 export interface ZoomState {
   scale: number;
   x: number;
@@ -15,15 +11,12 @@ export interface Size {
 
 export const MIN_SCALE = 1;
 export const MAX_SCALE = 8;
-/** Scale change of one zoom step (a button, a key, or one wheel notch). */
 export const ZOOM_STEP = 1.25;
 
 export const FIT: ZoomState = { scale: 1, x: 0, y: 0 };
 
-// The `+ 0` changes -0 to 0.
 const clamp = (value: number, limit: number) => Math.min(Math.max(value, -limit), limit) + 0;
 
-/** Keeps the scaled stage over the stage, so the image cannot leave the view. */
 export function clampPan(state: ZoomState, stage: Size): ZoomState {
   return {
     scale: state.scale,
@@ -32,7 +25,6 @@ export function clampPan(state: ZoomState, stage: Size): ZoomState {
   };
 }
 
-/** Multiplies the scale by `factor`. The image point under `point` stays under it. */
 export function zoomAt(
   state: ZoomState,
   factor: number,

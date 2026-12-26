@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The tags on one file, grouped by category (see `fileTags.ts`). It shows what tags the
-   *  file has; it does not search or browse. The Tag page inspector, the file page, and the
-   *  viewer info panel use it. */
   import TagChip from '../TagChip.svelte';
   import { fileValueText } from '../format';
   import { tagColorSpec, DEFAULT_TAG_COLOR } from '../tagColors';
@@ -19,13 +16,10 @@
     onTagClick,
   }: {
     instances: readonly FileInstance[];
-    /** The file that has the tags. The chips get the file context menu entries. */
     fileId: number;
     tagInfo: ReadonlyMap<number, TagSummary>;
-    /** The tag graph of the library. Omit it to load the graph of `libraryId`. */
     index?: TagGraphIndex | null;
     libraryId?: number | null;
-    /** Called when the user clicks a tag. Omit it for chips with no click action. */
     onTagClick?: (tag: { tagId: number; name: string }) => void;
   } = $props();
 

@@ -14,7 +14,6 @@
     debounceMs = 200,
   }: {
     rootLabel: string;
-    /** The current folder, in the API path form. '' is the root. */
     path: string;
     libraryId: number;
     onNavigate: (path: string) => void;
@@ -23,11 +22,8 @@
 
   let editing = $state(false);
   let text = $state('');
-  /** Subfolder names for the typed text. */
   let names = $state<string[]>([]);
-  /** The highlighted completion, or -1 for none. */
   let active = $state(-1);
-  /** True after the user typed: the opened bar shows no list until then. */
   let touched = false;
   let input = $state<HTMLInputElement | null>(null);
   const uid = $props.id();
@@ -68,9 +64,7 @@
           names = result;
           active = -1;
         })
-        .catch(() => {
-          // The list is best-effort.
-        });
+        .catch(() => {});
     }, debounceMs);
     return () => clearTimeout(timer);
   });
@@ -91,7 +85,6 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    // Escape leaves the edit, also with the list open.
     if (event.key === 'Escape') {
       event.preventDefault();
       cancel();
@@ -104,7 +97,6 @@
       pick: (i) => accept(names[i]!),
       dismiss: cancel,
     });
-    // Enter with no highlighted name goes to the typed path.
     if (!used && event.key === 'Enter') {
       event.preventDefault();
       submit();
@@ -150,7 +142,6 @@
     {/if}
   </div>
 {:else}
-  <!-- The bar itself takes a click on its empty area; the keyboard uses the edit button. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="path-bar" onclick={startEdit}>
     <nav class="crumbs" aria-label="Folder path">

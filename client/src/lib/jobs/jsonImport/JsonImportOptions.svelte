@@ -9,10 +9,8 @@
     path: string;
     direct: boolean;
     tag: SelectedTag | null;
-    /** Direct mode: create the tags that do not exist. */
     createIfMissing: boolean;
     parent: SelectedTag | null;
-    /** True: a created tag has no color of its own and inherits the color of its parent. */
     inheritColor: boolean;
     color: string;
   }
@@ -38,8 +36,6 @@
     return { tagId, name: typeof name === 'string' ? name : `#${tagId}`, color: null };
   }
 
-  /** Reads one path. A direct path with no create options of its own takes the legacy
-   *  top-level ones, as the server does. */
   function pathDraft(entry: Record<string, unknown>): PathDraft {
     const direct = entry.direct === true;
     const hasOwn = CREATE_KEYS.some((key) => entry[key] !== undefined);

@@ -50,9 +50,7 @@ function loadDotEnvIfExists(envPath: string) {
         process.env[key] = val;
       }
     }
-  } catch {
-    // Ignore .env parse errors
-  }
+  } catch {}
 }
 
 function openBrowser(url: string) {
@@ -64,9 +62,7 @@ function openBrowser(url: string) {
     } else {
       spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
     }
-  } catch {
-    // Best-effort browser launch
-  }
+  } catch {}
 }
 
 const sea = getSea();
@@ -103,21 +99,16 @@ const interrupted = failInterruptedJobRecords(db);
 if (interrupted > 0) console.log(`Marked ${interrupted} interrupted job(s) as failed`);
 optimizeDatabase(db, { allTables: true });
 
-// An explicit JWT_SECRET wins; otherwise the secret is generated on first boot and stored
-// in the database, so deleting the database invalidates all issued session tokens.
 if (!config.jwtSecret) {
   config.jwtSecret = ensureJwtSecret(db);
 }
 
-// The preview cache lives in its own database file next to the core db. It holds no
-// migrations: the PreviewService creates its table on open.
 const previewsDb = openDatabase(
   config.databasePath === ':memory:'
     ? ':memory:'
     : join(dirname(config.databasePath), 'previews.sqlite'),
 );
 
-// First time setup
 checkIfFirstTimeSetup(db);
 
 if (config.libraryRoots.length === 0) {
@@ -156,8 +147,6 @@ const app = createApp({
   services: createServices(db, previewsDb, { ffmpegPath: config.ffmpegPath }),
 });
 
-// HTTPS when the operator supplies a certificate and key; otherwise plain HTTP, which is
-// safe only on loopback or a trusted network.
 const scheme = config.tls ? 'https' : 'http';
 const server = config.tls
   ? createHttpsServer(

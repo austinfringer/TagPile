@@ -1,12 +1,6 @@
-/** Pure logic of the tag browser: the category path, the scope that it gives the tree and
- *  the search, and the list of common tags. A category is a tag with `isCategory` set; it
- *  is a hint for the display only. */
-
 import type { ClientSelection, TagCounts, TagCountScope } from '../api';
 import { descendantsOf, searchTags, type TagGraphIndex } from './model';
 
-/** The chosen category path: `null` for no choice (the list of common tags), `[]` for the
- *  library root (the full tree), or the category ids from the top down. */
 export type CategoryPath = readonly number[] | null;
 
 const isCategory = (index: TagGraphIndex, id: number) => index.nodes.get(id)?.isCategory ?? false;
@@ -14,9 +8,6 @@ const isCategory = (index: TagGraphIndex, id: number) => index.nodes.get(id)?.is
 const byOrder = (index: TagGraphIndex) => (a: number, b: number) =>
   (index.order.get(a) ?? 0) - (index.order.get(b) ?? 0);
 
-/** The categories directly in `parentId` (`null`: the library root). A category is directly
- *  in another when no other category is between them on a parent path. Plain tags between
- *  them do not count. */
 export function categoryChildren(index: TagGraphIndex, parentId: number | null): number[] {
   const found = new Set<number>();
   const seen = new Set<number>();
@@ -34,7 +25,6 @@ export function categoryChildren(index: TagGraphIndex, parentId: number | null):
   return [...found].sort(byOrder(index));
 }
 
-/** True when the tag's name or one of its aliases equals `text`, case ignored. */
 function namedAs(index: TagGraphIndex, id: number, text: string): boolean {
   const tag = index.nodes.get(id);
   const t = text.toLowerCase();
@@ -54,18 +44,11 @@ function startsWith(index: TagGraphIndex, id: number, prefix: string): boolean {
 }
 
 export interface ParsedCategoryText {
-  /** The category ids of the complete segments (the text before the last `/`). `null` when
-   *  the text has no `/` and is empty, or has no `/` at all. */
   path: CategoryPath;
-  /** The text after the last `/`: the segment that the user types now. */
   partial: string;
-  /** False when a complete segment names no category in its parent. `path` then stops
-   *  before that segment. */
   valid: boolean;
 }
 
-/** Reads a typed category path such as `People/Actors/` or `/People/Ac`. A leading `/` is
- *  optional. Text without a `/` has no complete segment, so `path` is null. */
 export function parseCategoryText(index: TagGraphIndex, text: string): ParsedCategoryText {
   const slash = text.lastIndexOf('/');
   if (slash < 0) return { path: null, partial: text, valid: true };
@@ -84,8 +67,6 @@ export function parseCategoryText(index: TagGraphIndex, text: string): ParsedCat
   return { path: ids, partial: text.slice(slash + 1), valid: true };
 }
 
-/** The categories to suggest for the typed text: the categories in the parent that the
- *  complete segments name, whose name or alias starts with the partial segment. */
 export function categorySuggestions(index: TagGraphIndex, text: string): number[] {
   const { path, partial, valid } = parseCategoryText(index, text);
   if (!valid) return [];
@@ -94,23 +75,18 @@ export function categorySuggestions(index: TagGraphIndex, text: string): number[
   return categoryChildren(index, parent).filter((id) => startsWith(index, id, prefix));
 }
 
-/** The text of a category path: `''` for no choice, `/` for the root, else the names
- *  joined with `/` and a `/` at the end, ready for the next segment. */
 export function categoryText(index: TagGraphIndex, path: CategoryPath): string {
   if (path === null) return '';
   if (path.length === 0) return '/';
   return `${path.map((id) => index.nodes.get(id)?.name ?? `#${id}`).join('/')}/`;
 }
 
-/** The text after the user picks `id` from the suggestions for `text`. */
 export function pickCategory(index: TagGraphIndex, text: string, id: number): string {
   const slash = text.lastIndexOf('/');
   const head = slash < 0 ? '' : text.slice(0, slash + 1);
   return `${head}${index.nodes.get(id)?.name ?? `#${id}`}/`;
 }
 
-/** The category path to a tag: its category ancestors along its first parents, from the
- *  top down. The tag itself is included when it is a category. */
 export function categoryPathOf(index: TagGraphIndex, id: number): number[] {
   const chain: number[] = [];
   const seen = new Set<number>();
@@ -126,24 +102,16 @@ export function categoryPathOf(index: TagGraphIndex, id: number): number[] {
 export type BrowseView =
   | {
       kind: 'ranked';
-      /** The common tags, most used first. */
       ids: number[];
     }
   | {
       kind: 'tree';
-      /** The top rows of the tree. */
       roots: number[];
-      /** The key prefix of the top rows. It keeps the expanded rows of each category apart. */
       rootKey: string;
-      /** Only these tags show (null: all of them). */
       visible: Set<number> | null;
-      /** The tags that match the search, or null with no search. */
       matches: Set<number> | null;
     };
 
-/** The most used tags that are not categories. With `counts`, the tags of the view or
- *  selection by their count there, and only those that occur in it. Without `counts`, all
- *  tags by their total count. */
 export function rankTags(index: TagGraphIndex, counts: TagCounts | null, limit: number): number[] {
   const score = (id: number) => counts?.[id] ?? 0;
   const ids = [...index.nodes.keys()].filter(
@@ -154,13 +122,10 @@ export function rankTags(index: TagGraphIndex, counts: TagCounts | null, limit: 
   return ids.slice(0, limit);
 }
 
-/** The key prefix of the rows under the last category of `path`. */
 function pathRowKey(path: readonly number[]): string {
   return path.map((id) => `/${id}`).join('');
 }
 
-/** What the browser shows for a category path and a search query. With no category and no
- *  search: the common tags. Else the tree, in the category, filtered by the search. */
 export function browseView(
   index: TagGraphIndex,
   path: CategoryPath,
@@ -184,9 +149,6 @@ export function browseView(
   };
 }
 
-/** What the browser must change to show the row of `id`: the category path to use (the
- *  current one when the tag is in it along its first parents, else the root) and the row
- *  keys to open, from the top row down to the parent of the tag. */
 export function revealPlan(
   index: TagGraphIndex,
   id: number,
@@ -213,10 +175,6 @@ export function revealPlan(
   return { path: usePath, keys };
 }
 
-/** The files that the counts in parentheses cover, and a label for them. The selection
- *  comes first. With no selection: the folder on show (folder mode, `folderPath` set), else
- *  all files that match the search query. `query` filters the selected folders only in
- *  folder mode: in grid mode it is the search of the grid, not a filter on folders. */
 export function viewCountScope(view: {
   query: string;
   folderPath: string | null;

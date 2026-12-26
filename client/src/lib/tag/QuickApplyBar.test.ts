@@ -13,8 +13,6 @@ const tag = (tagId: number, name: string, extra: Partial<TagSummary> = {}): TagS
   ...extra,
 });
 
-/** Answers `GET /tags?q=` with the tags whose name starts with the query. A POST creates
- *  tag 99. */
 function stubFetch(tags: TagSummary[]) {
   const posts: unknown[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {

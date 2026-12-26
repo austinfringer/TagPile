@@ -1,13 +1,6 @@
-/**
- * Ordered list of schema migrations. Append new entries; never edit or reorder
- * existing ones once they have shipped.
- */
 export interface Migration {
   name: string;
   sql: string;
-  /** Runs the migration with foreign keys off, for a table rebuild (SQLite cannot drop a
-   *  parent table without the cascade). The runner checks `PRAGMA foreign_key_check` before
-   *  it commits. */
   disableForeignKeys?: boolean;
 }
 

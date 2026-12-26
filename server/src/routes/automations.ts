@@ -37,7 +37,6 @@ export interface AutomationSummary {
   updatedAt: string;
   acceptsFiles: boolean;
   acceptsDirectories: boolean;
-  /** True when a run accepts `query` (the job reads directories from the database). */
   acceptsQuery: boolean;
   canEdit: boolean;
 }
@@ -119,7 +118,6 @@ export function automationsRouter({ db, jobManager }: AutomationDeps) {
 
   const isAdmin = (userId: string) => !!getUserById(db, userId)?.is_admin;
 
-  /** The automation, if the caller is a member of its library and may see it. Admins also need membership. */
   function findVisible(
     req: Request,
   ): { record: AutomationRecord; admin: boolean; userId: string } | null {
@@ -318,7 +316,6 @@ export function automationsRouter({ db, jobManager }: AutomationDeps) {
           : saved && saved.directories.length > 0
             ? { ...saved, fileIds: [] }
             : null;
-      //parseSelection checks the query, and rejects it for a job that reads the disk.
       const selection = base && query !== undefined ? { ...base, query } : base;
       if (!selection) {
         return res.status(400).json({ error: 'This automation needs a selection' });

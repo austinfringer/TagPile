@@ -75,7 +75,6 @@ describe('wiki editor', () => {
     expect(raws).toEqual(['3|Mario', 'pet', 'nobody']);
     expect(editor.getMarkdown()).toBe('See [[3|Mario]], [[pet]], and [[nobody]].');
 
-    // A resolved link is a chip with the tag's context menu data; an unknown one is text.
     const chips = element.querySelectorAll<HTMLElement>('.wiki-tag-link');
     expect([...chips].map((c) => [c.textContent, c.dataset.tagId])).toEqual([
       ['Mario', '3'],

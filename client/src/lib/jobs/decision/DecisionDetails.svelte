@@ -29,7 +29,6 @@
   );
 
   let onlyUncertain = $state(false);
-  //The newest file first.
   const shownFiles = $derived(
     [...files]
       .reverse()

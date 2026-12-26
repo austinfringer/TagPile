@@ -12,30 +12,20 @@
     ondblclick,
   }: {
     file: FileSummary;
-    /** `file`: a grid of files, shows `×N` for the file's versions. `location`: a folder view
-     *  entry, shows `≈` when the file has near matches. */
     mode?: 'file' | 'location';
     selected?: boolean;
-    /** Dims the tile: the file is gone from the disk. */
     missing?: boolean;
-    /** Tile size: scales the tile width and preview height. */
     size?: 'small' | 'medium' | 'large';
     onclick?: (event: MouseEvent) => void;
     ondblclick?: (event: MouseEvent) => void;
   } = $props();
 
-  /** Number of content hashes the file has (1 when it has none to compare). */
   const versions = $derived(file.variantCount);
 
-  /** The preview image from the shared store, or null when the file has none; the tile then
-   *  falls back to the extension placeholder. */
   const preview = $derived(previewSource(file.fileId));
 
   $effect(() => ensurePreviews([file.fileId]));
 
-  /** Hover animation. A preview can have a `strip` asset (a video has one): square frames side
-   *  by side in one image, with the count in `info.frames`. The tile loads it on the first
-   *  hover, then moves the background to the next frame on a timer. */
   const FRAME_MS = 450;
   const strip = $derived(previewAsset(file.fileId, 'strip'));
   const frames = $derived(Number(strip?.info.frames) || 0);
@@ -73,8 +63,6 @@
 
   $effect(() => stop);
 
-  /** Uppercase extension for the preview placeholder: from the record first, else the
-   *  filename suffix. */
   const extension = $derived.by(() => {
     const raw = file.extension ?? /\.([^.]+)$/.exec(file.name)?.[1] ?? null;
     return raw ? raw.toUpperCase() : null;

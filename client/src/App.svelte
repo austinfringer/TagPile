@@ -1,5 +1,5 @@
 <script lang="ts">
-  import './lib/jobs'; // registers the built-in job types
+  import './lib/jobs';
   import ContextMenu from './lib/contextmenu/ContextMenu.svelte';
   import Toasts from './lib/Toasts.svelte';
   import Ribbon from './lib/Ribbon.svelte';
@@ -43,7 +43,6 @@
     {:else if path === '/tag'}
       <TagPage />
     {:else if path === '/tags' || tagIdFromPath(path) !== null}
-      <!-- One page for both paths: the selected tag comes from the path. -->
       <ManageTagsPage />
     {:else if fileIdFromPath(path) !== null}
       {#key fileIdFromPath(path)}

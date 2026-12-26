@@ -40,36 +40,26 @@
     footer,
   }: {
     index: TagGraphIndex;
-    /** The counts in the current view or selection. Omit it on a page with no view. */
     counts?: TagCounts | null;
-    /** What `counts` cover, for the heading of the common tags. */
     countsLabel?: string;
     selectedId?: number | null;
     canEdit?: boolean;
     markOf?: (tag: TagGraphNode) => 'included' | 'excluded' | undefined;
     onTagClick: (tag: TagGraphNode, event: MouseEvent | KeyboardEvent) => void;
-    /** A click on a category row shows the tags in the category, not `onTagClick`. */
     openCategoryOnClick?: boolean;
-    /** Category rows are open by default. Set it to false to close them by default. */
     categoriesOpen?: boolean;
     onLink?: (sourceId: number, targetId: number, x: number, y: number) => void;
     onMakeRoot?: (sourceId: number) => void;
-    /** The search text after the debounce. */
     query?: string;
-    /** The chosen category path (see `CategoryPath`). */
     category?: CategoryPath;
     debounceMs?: number;
     rankLimit?: number;
-    /** Shows between the search box and the tag list. */
     toolbar?: Snippet;
-    /** Shows below the tag list. */
     footer?: Snippet;
   } = $props();
 
   const uid = $props.id();
   const listId = `category-suggestions-${uid}`;
-
-  // ---- Search: debounced into `query` ----
 
   let draft = $state(query);
 
@@ -78,8 +68,6 @@
     const timer = setTimeout(() => (query = q), debounceMs);
     return () => clearTimeout(timer);
   });
-
-  // ---- Category path box ----
 
   // svelte-ignore state_referenced_locally
   let pathText = $state(categoryText(index, category));
@@ -124,7 +112,6 @@
     void tick().then(() => pathInput?.focus());
   }
 
-  /** Enter with no highlighted row: a last segment that names a category completes it. */
   function commitPath() {
     const parsed = parseCategoryText(index, pathText);
     const partial = parsed.partial.trim();
@@ -160,7 +147,6 @@
     pathText = categoryText(index, category);
   }
 
-  // Shows the path of a category that changed from outside, when the user does not type.
   $effect(() => {
     const text = categoryText(index, category);
     if (!pathFocused) pathText = text;
@@ -170,10 +156,6 @@
     return item === 'all' ? 'All tags' : (index.nodes.get(item)?.name ?? `#${item}`);
   }
 
-  // ---- The list: common tags, or the tree ----
-
-  /** Row keys whose open state differs from the default. Categories are open by default,
-   *  unless `categoriesOpen` is false. */
   const toggled = new SvelteSet<string>();
   const isOpen = (key: string, tagId: number) =>
     (categoriesOpen && (index.nodes.get(tagId)?.isCategory ?? false)) !== toggled.has(key);
@@ -217,8 +199,6 @@
 
   let listEl = $state<HTMLElement>();
 
-  /** Shows the row of `tagId`: opens its parents, changes the category when the tag is not
-   *  in it, and scrolls the row into view. */
   export function reveal(tagId: number) {
     const plan = revealPlan(index, tagId, category);
     const samePath =

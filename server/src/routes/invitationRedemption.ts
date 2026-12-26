@@ -28,9 +28,7 @@ export class InvitationRedemptionError extends Error {
   httpStatus: number;
 }
 
-/** Returns the invitation for `hashedCode` when it can create `username`; throws otherwise. */
 function checkInvitation(db: Db, hashedCode: string, username: string) {
-  //return errors if used, expired, revoked, or not found
   const invitation = getInvitationByCode(db, hashedCode);
   if (!invitation) {
     throw new InvitationRedemptionError(401, 'Invalid code');
@@ -44,7 +42,6 @@ function checkInvitation(db: Db, hashedCode: string, username: string) {
   if (invitation.revoked) {
     throw new InvitationRedemptionError(401, 'Invalid code');
   }
-  //if the code is valid, but the username is taken
   if (getUserByUsername(db, username)) {
     throw new InvitationRedemptionError(409, 'Username already exists');
   }
@@ -77,18 +74,13 @@ export function invitationRedemptionRouter({ db }: InvitationRedeemDeps) {
       res.set('Retry-After', String(retryAfter));
       return res.status(429).json({ error: 'Too many attempts. Try again later.' });
     }
-    //hash the code before using it to look things up
     const hashedCode = simpleTokenHash(code);
     try {
       checkInvitation(db, hashedCode, username);
-      // bcrypt is slow, so hash outside the transaction. The transaction checks again,
-      // because another request can use the code while this one hashes.
       const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
       db.transaction(() => {
         const invitation = checkInvitation(db, hashedCode, username);
-        //we have a valid invitation and username, now we need to create the user
         const userId = createUser(db, username, '', passwordHash, Boolean(invitation.is_admin));
-        //mark the invitation as used
         markInvitationAsUsed(db, hashedCode, userId);
         applyInvitationPermissions(db, invitation.id, userId);
       })();

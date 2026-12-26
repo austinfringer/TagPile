@@ -66,9 +66,7 @@ export type JobRecord = {
   updated_at: string;
   started_at: string | null;
   completed_at: string | null;
-  /** JSON-encoded options the job was started with. */
   options: string | null;
-  /** JSON-encoded snapshot of the job's last reported `JobStatus`. */
   status_data: string | null;
   error: string | null;
 };

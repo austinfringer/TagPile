@@ -62,8 +62,6 @@
 
   const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-  // ---- Library context: the tag workspace operates on the caller's first library ----
-
   let libraries = $state<LibrarySummary[] | null>(null);
   let librariesError = $state<string | null>(null);
   const library = $derived(libraries?.[0] ?? null);
@@ -86,7 +84,6 @@
 
   $effect(() => {
     if (!library) return;
-    // Tag and file ids are global rowids, so cached state must not leak across libraries.
     if (previousLibraryId !== null && previousLibraryId !== library.library_id) {
       clearTagStore();
     }
@@ -98,34 +95,24 @@
     selectionOpen = false;
   });
 
-  // ---- Tag vocabulary: the tag browser in the left panel + a tag info map for display ----
-
-  /** Every tag seen so far, keyed by id; the inspector uses it for names and colors. */
   const tagInfo = tagStore();
   const tagGraph = createTagGraphLoader({ libraryId: () => library?.library_id ?? null });
   const tagIndex = $derived(buildIndex(tagGraph.graph));
 
-  /** Loads the tag graph and the counts again after a change to the tags of files, here and
-   *  in the other windows. */
   function refreshTags() {
     announceRelationshipChange();
     tagGraph.refresh();
     tagCounts.refresh();
   }
 
-  // ---- File search: the omnisearch box drives the center grid ----
-
-  /** Entries per grid page, chosen from the dropdown under the search bar. */
   let pageSize = $state(recall('tag-page-size', 24));
 
-  /** Grid tile size, chosen from the dropdown under the search bar. */
   let tileSize = $state<TileSize>(recall<TileSize>('tag-tile-size', 'medium'));
   $effect(() => {
     remember('tag-page-size', pageSize);
     remember('tag-tile-size', tileSize);
   });
 
-  /** The page keeps its query and folder in `localStorage` for the next visit. */
   const STATE_KEY = 'tag';
   const savedQuery = loadPageState(STATE_KEY).query;
   let searchDraft = $state(savedQuery);
@@ -134,13 +121,9 @@
   $effect(() => {
     savePageState(STATE_KEY, { query: searchQuery });
   });
-  /** Every file summary seen so far, keyed by id; the deck shows selected files with it. */
   const knownFiles = new SvelteMap<number, FileSummary>();
-  /** The id of the set that the user opened with a double-click, or null. */
   let openedSet = $state<number | null>(null);
-  /** The files of the open set, or null until they load. */
   let setFileIds = $state<number[] | null>(null);
-  /** The page shows the selection in place of the grid. */
   let selectionOpen = $state(false);
 
   function openSetView(setId: number) {
@@ -180,7 +163,6 @@
 
   const folderMode = $derived(folders.mode === 'folders');
 
-  /** The counts in parentheses: the selection, else the folder on show, else the search results. */
   const countView = $derived(
     viewCountScope({
       query: searchQuery,
@@ -196,7 +178,6 @@
 
   loadSelectedFiles(() => library?.library_id ?? null, knownFiles);
 
-  /** The selected entries that the page does not show. Zero while a view loads. */
   const outOfView = $derived.by(() => {
     if (selectionOpen) return 0;
     if (openedSet !== null) return setFileIds === null ? 0 : countOutside(setFileIds);
@@ -212,7 +193,6 @@
 
   $effect(() => setSetOpener(openSetView));
 
-  // The context menu reads the folder view through this module state.
   $effect(() => {
     const lib = library;
     if (!folderMode || !lib) return;
@@ -226,8 +206,6 @@
     });
     return clearFolderContext;
   });
-
-  // ---- Selection detail: the inspector describes the most recently selected file ----
 
   let detail = $state<QueriedFile | null>(null);
   let detailError = $state<string | null>(null);
@@ -259,15 +237,12 @@
     };
   });
 
-  // ---- Folder detail: the inspector describes a folder when it is the most recent entry ----
-
   let folderInfo = $state<FolderInfo | null>(null);
 
   $effect(() => {
     const lib = library;
     const recent = mostRecentEntry();
     const query = folderMode ? searchQuery : '';
-    // Read the stamps so a tag change or a pin reset loads the info again.
     const stamp = detailStamp + relationshipStamp();
     if (!lib || recent?.kind !== 'directory') {
       folderInfo = null;
@@ -302,16 +277,11 @@
     }
   }
 
-  // ---- Actions ----
-
   let actionError = $state<string | null>(null);
   let applying = $state(false);
   let quickTagOpen = $state(false);
-  /** The selection from when Quick apply opened, or null when it is closed. Another window
-   *  can change the shared selection while the box is open. */
   let quickApplySelection = $state.raw<ClientSelection | null>(null);
 
-  /** A tag click with folders selected waits here for the user to confirm. */
   let pendingTag = $state.raw<{
     tag: TagGraphNode;
     selection: ClientSelection;
@@ -375,7 +345,6 @@
     refreshTags();
   }
 
-  /** What Quick apply applies to, such as "3 files and 1 folder". */
   const quickApplyTarget = $derived.by(() => {
     const parts: string[] = [];
     const fileCount = quickApplySelection?.fileIds?.length ?? 0;
@@ -385,7 +354,6 @@
     return parts.join(' and ');
   });
 
-  /** Sends the Quick apply ops to every file of the selection, folders included. */
   async function quickApply(ops: BatchOp[]): Promise<void> {
     const lib = library;
     const selection = quickApplySelection;

@@ -10,17 +10,11 @@ export interface Config {
   host: string;
   databasePath: string;
   isProduction: boolean;
-  /** Empty when `JWT_SECRET` is not set. The caller must set a secret before `createApp`. */
   jwtSecret: string;
-  /** Directories that may hold library roots. When empty, no library can be created or relinked. */
   libraryRoots: string[];
-  /** Path of the ffmpeg binary, or null to use the bundled one. */
   ffmpegPath: string | null;
-  /** Certificate and key files for built-in HTTPS. Null means plain HTTP. */
   tls: TlsFiles | null;
-  /** Adds the `Secure` attribute to session cookies. Defaults to true in HTTPS mode. */
   cookieSecure: boolean;
-  /** Value for Express `trust proxy`. False means the server ignores `X-Forwarded-*` headers. */
   trustProxy: boolean | number | string;
 }
 
@@ -54,8 +48,6 @@ function parseTls(env: NodeJS.ProcessEnv): TlsFiles | null {
   return { certFile, keyFile };
 }
 
-/** `TRUST_PROXY` accepts true/false, a hop count, or a list of addresses and subnets in the
- *  format that Express `trust proxy` accepts (for example `loopback` or `10.0.0.0/8`). */
 function parseTrustProxy(raw: string | undefined): boolean | number | string {
   if (raw === undefined || raw === '' || raw === 'false' || raw === '0') return false;
   if (raw === 'true') return true;
@@ -85,5 +77,4 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
-/** True when `host` accepts connections only from this machine. */
 export const isLoopbackHost = (host: string) => LOOPBACK_HOSTS.has(host) || /^127\./.test(host);

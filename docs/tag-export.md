@@ -16,7 +16,7 @@ The export does not hold data that is attached to a file: file tags, file values
 | `GET /api/libraries/:libraryId/tag-export`  | `can_read`       | The export, as a JSON download.                                               |
 | `POST /api/libraries/:libraryId/tag-import` | `can_create_tag` | `{ tagsCreated, tagsMatched, aliasesAdded, relationshipsAdded, valuesAdded }` |
 
-The import body is the export. Its limit is 50 MB; the other API routes keep the 100 kB limit. For the other routes, see [api.md](api.md). On the Libraries page, each library card has **Export tags** and, with `can_create_tag`, **Import tags**.
+The import body is the export. Its limit is 50 MB; the other API routes keep the 100 kB limit. For the other routes, see [api.md](server/api.md). On the Libraries page, each library card has **Export tags** and, with `can_create_tag`, **Import tags**.
 
 ## Format (version 1)
 

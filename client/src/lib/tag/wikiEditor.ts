@@ -1,5 +1,3 @@
-/** The Tiptap setup of the tag wiki. The wiki is stored as markdown: the `Markdown`
- *  extension reads and writes it, and the `tagLink` node reads and writes `[[...]]`. */
 import { Node, nodeInputRule, type Extensions, type JSONContent } from '@tiptap/core';
 import Link from '@tiptap/extension-link';
 import { Placeholder } from '@tiptap/extensions';
@@ -10,18 +8,14 @@ import { isSafeHref, resolveWikiTagLink, type WikiTagLookup } from './wiki';
 
 const EMPTY_LOOKUP: WikiTagLookup = { byId: new Map(), byAlias: new Map() };
 
-/** `[[target]]` or `[[target|label]]`. The target is a tag id or an alias. */
 const TAG_LINK_RE = /^\[\[([^\][\n]+)\]\]/;
 
 export interface TagLinkOptions {
-  /** Resolves `[[...]]` to a tag. Called each time a link draws. */
   getLookup: () => WikiTagLookup;
-  /** Called when the user clicks a resolved link while the editor is read-only. */
   onOpen: (tagId: number) => void;
 }
 
 export interface TagLinkStorage {
-  /** Draw functions of the links on show. `refreshTagLinks` calls them. */
   redraws: Set<() => void>;
 }
 
@@ -31,7 +25,6 @@ declare module '@tiptap/core' {
   }
 }
 
-/** Draw `[[raw]]` into `dom` as a tag chip, or as plain text when no tag matches. */
 function drawTagLink(dom: HTMLElement, raw: string, lookup: WikiTagLookup) {
   const resolved = resolveWikiTagLink(raw, lookup);
   dom.textContent = resolved.tagId === null ? `[[${resolved.label}]]` : resolved.label;
@@ -47,7 +40,6 @@ function drawTagLink(dom: HTMLElement, raw: string, lookup: WikiTagLookup) {
   dom.style.backgroundColor = spec.fill;
   dom.style.borderColor = spec.border;
   dom.style.color = spec.text;
-  // The app context menu reads these attributes.
   dom.dataset.context = 'tag';
   dom.dataset.tagId = String(resolved.tagId);
   dom.dataset.tagName = resolved.label;
@@ -69,7 +61,6 @@ export const TagLink = Node.create<TagLinkOptions, TagLinkStorage>({
   },
 
   addAttributes() {
-    // The text between the brackets, kept as written so the markdown does not change.
     return { raw: { default: '' } };
   },
 
@@ -120,7 +111,6 @@ export const TagLink = Node.create<TagLinkOptions, TagLinkStorage>({
   },
 
   addInputRules() {
-    // Typing the closing `]]` of a link turns it into a link.
     return [
       nodeInputRule({
         find: /\[\[([^\][\n]+)\]\]$/,
@@ -151,8 +141,6 @@ export const TagLink = Node.create<TagLinkOptions, TagLinkStorage>({
   },
 });
 
-/** A link that accepts only the addresses that the wiki allows. A markdown link with
- *  another address loads as plain text. */
 const SafeLink = Link.extend({
   parseMarkdown(token, helpers) {
     const content = helpers.parseInline(token.tokens ?? []);
@@ -166,7 +154,6 @@ const SafeLink = Link.extend({
   HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
 });
 
-/** Draw every tag link again, for example after the tag names or colors change. */
 export function refreshTagLinks(storage: TagLinkStorage | undefined): void {
   for (const redraw of storage?.redraws ?? []) redraw();
 }
@@ -179,7 +166,6 @@ export function wikiExtensions(options: WikiExtensionOptions = {}): Extensions {
   return [
     StarterKit.configure({
       link: false,
-      // Underline has no markdown form.
       underline: false,
     }),
     SafeLink,
@@ -192,7 +178,6 @@ export function wikiExtensions(options: WikiExtensionOptions = {}): Extensions {
   ];
 }
 
-/** The `[[target|label]]` text for a link to a tag. */
 export function tagLinkRaw(tagId: number, label: string): string {
   return `${tagId}|${label.replace(/[[\]|\n]/g, ' ').trim()}`;
 }

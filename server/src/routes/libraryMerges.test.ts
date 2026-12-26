@@ -6,9 +6,9 @@ import { createTestApp, loginTestUser, seedFile } from '../test/helpers.ts';
 
 describe('library merge routes', () => {
   const { app, db } = createTestApp();
-  let alice: string; //owner of A
-  let carol: string; //viewer of A
-  let bob: string; //owner of B, not a member of A
+  let alice: string;
+  let carol: string;
+  let bob: string;
   let libA: number;
   let libB: number;
   let f: number[];
@@ -152,7 +152,6 @@ describe('library merge routes', () => {
       expect(statusOf(f[0]!, f[1]!)).toBe('pending');
       expect(statusOf(f[1]!, f[2]!)).toBe('pending');
       expect(statusOf(f[0]!, f[2]!)).toBeUndefined();
-      //The snapshot is used once.
       expect((await send('post', `/similar-candidates/undo/${merged.body.undoId}`)).status).toBe(
         404,
       );

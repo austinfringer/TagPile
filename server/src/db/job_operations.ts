@@ -69,9 +69,6 @@ export function failJobRecord(db: Db, id: string, status_data: unknown, error: u
   finishJob(db, id, 'error', status_data, error instanceof Error ? error.message : String(error));
 }
 
-/** Marks jobs that were queued or running when the server stopped as failed. Jobs live in
- *  memory only, so nothing can resume them. Call at startup, before a job starts. Returns the
- *  number of jobs it changed. */
 export function failInterruptedJobRecords(db: Db): number {
   const now = new Date().toISOString();
   return db

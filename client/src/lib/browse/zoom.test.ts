@@ -11,7 +11,6 @@ describe('zoomAt', () => {
   it('keeps the image point under the pointer in place', () => {
     const point = { x: 100, y: -50 };
     const zoomed = zoomAt(FIT, 2, point, STAGE);
-    // The image point (100, -50) is drawn at point * scale + offset.
     expect(point.x * zoomed.scale + zoomed.x).toBe(point.x);
     expect(point.y * zoomed.scale + zoomed.y).toBe(point.y);
   });

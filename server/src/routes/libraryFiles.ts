@@ -1,6 +1,3 @@
-//Library-scoped routes for search, files and file tagging. Mounted under
-///api/libraries/:libraryId behind libraryScope, so every handler has a scoped library.
-
 import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import {
@@ -25,8 +22,6 @@ export const MAX_BATCH_FILES = 500;
 export const MAX_BATCH_OPS = 50;
 export const MAX_AUTOCOMPLETE = 50;
 
-/** The body of a new file value. The shape is checked here; the DB layer checks the content
- *  (for example the anchor ranges) and throws ValidationError. */
 export type FileValueInput =
   | { kind: 'text'; text: string }
   | { kind: 'number'; number: number }
@@ -35,8 +30,6 @@ export type FileValueInput =
 
 export type FileInstanceWithExemplar = FileInstance & { exemplar: ExemplarPolarity | null };
 
-/** Adds the exemplar state of each instance: the polarity when the file is an exemplar of
- *  the instance's tag, else null. */
 export function withExemplarState(
   db: Db,
   instancesByFile: ReadonlyMap<number, FileInstance[]>,
@@ -67,7 +60,6 @@ const ANCHOR_FIELDS = ['tStart', 'tEnd', 'rx', 'ry', 'rw', 'rh'] as const;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Checks the shape of a file value body. Returns the value, or an error message. */
 export function parseFileValue(body: unknown): FileValueInput | string {
   if (!isObject(body)) return 'value must be an object';
   switch (body.kind) {
@@ -101,7 +93,6 @@ export function parseFileValue(body: unknown): FileValueInput | string {
   }
 }
 
-/** Checks the shape of one batch op. Returns the op, or an error message. */
 export function parseBatchOp(raw: unknown): BatchOp | string {
   if (!isObject(raw)) return 'op must be an object';
   if (!isPositiveInt(raw.tagId)) return 'tagId must be a positive integer';
@@ -120,8 +111,6 @@ export function parseBatchOp(raw: unknown): BatchOp | string {
   }
 }
 
-/** Adds one value to the instance (fileId, tagId). The single route and the batch route both
- *  call this. Returns the value id. */
 export function applyValue(
   db: Db,
   fileId: number,
@@ -141,8 +130,6 @@ export function applyValue(
   }
 }
 
-/** True when the instance (fileId, tagId) already has an equal text, number, or tag value.
- *  An anchor value never counts as equal. */
 export function hasEqualValue(db: Db, fileId: number, tagId: number, value: FileValueInput) {
   switch (value.kind) {
     case 'text':
@@ -156,10 +143,8 @@ export function hasEqualValue(db: Db, fileId: number, tagId: number, value: File
   }
 }
 
-/** The tag ids a value refers to, besides the tag it is on. */
 export const refTagsOf = (value: FileValueInput) => (value.kind === 'tag' ? [value.refTagId] : []);
 
-/** Returns the first id in `tagIds` that is not a tag of the library, or null. */
 export function firstMissingTag(db: Db, tagIds: number[], libraryId: number): number | null {
   for (const tagId of tagIds) {
     const tag = tagOps.getTag(db, tagId);
@@ -168,8 +153,6 @@ export function firstMissingTag(db: Db, tagIds: number[], libraryId: number): nu
   return null;
 }
 
-/** Reads an id array from a body: 1..max positive integers. Returns the ids without
- *  duplicates (first occurrence kept), or an error message. */
 function parseIdList(raw: unknown, name: string, max: number): number[] | string {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > max) {
     return `${name} must be an array of 1 to ${max} ids`;
@@ -185,8 +168,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
 
   const libraryIdOf = (res: Response) => scopeOf(res).library.library_id;
 
-  /** Parses `:fileId` and checks that the file has a location in the library; replies 404
-   *  otherwise. */
   const resolveFile = (raw: unknown, res: Response): number | null => {
     const fileId = parseId(raw);
     if (fileId === null || !filesInLibrary(db, [fileId], libraryIdOf(res)).has(fileId)) {
@@ -196,7 +177,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     return fileId;
   };
 
-  /** Parses `:tagId` and checks that the tag is in the library; replies 404 otherwise. */
   const resolveTag = (raw: unknown, res: Response): number | null => {
     const tagId = parseId(raw);
     if (tagId === null || firstMissingTag(db, [tagId], libraryIdOf(res)) !== null) {
@@ -205,8 +185,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     }
     return tagId;
   };
-
-  //Search and autocomplete
 
   router.get('/files', canRead, (req, res) => {
     const q = parseQueryString(req.query.q);
@@ -217,11 +195,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
       return res.status(400).json({ error: 'limit and offset must be non-negative integers' });
     }
     const libraryId = libraryIdOf(res);
-    //`count=0` skips the count of all matches: a client that has the total from an earlier
-    //page does not need it again.
     const count = req.query.count !== '0';
     try {
-      //`sets=1` collapses the sets: a page holds entries (a file, or a set of 2 or more files).
       if (req.query.sets === '1' && libraryHasSets(db, libraryId)) {
         const all = search(db, q, libraryId, { count: false }).fileIds;
         const { total, entries } = collapseFileIds(db, libraryId, all, { limit, offset });
@@ -250,8 +225,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
       return res.status(400).json({ error: 'limit must be a non-negative integer' });
     res.status(200).json(autocomplete(db, q, libraryIdOf(res), limit));
   });
-
-  //Files
 
   router.post('/files/query', canRead, (req, res) => {
     const { ids: rawIds, include = [] } = req.body ?? {};
@@ -324,8 +297,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     }
     const fileIds = [...new Set(sentIds)];
 
-    //Runs the ops in order; each op runs for every file before the next op starts. Any
-    //error rolls back the whole batch, and `failed` names the op and file that threw.
     let failed = { opIndex: 0, fileId: 0 };
     try {
       db.transaction(() => {
@@ -340,8 +311,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
                 tagOps.untagFile(db, fileId, op.tagId, libraryId);
                 break;
               case 'addValue':
-                //Unlike the single values route (404 when the tag is not applied), a batch
-                //addValue applies the tag first, so one op can tag a file and add a value.
                 tagOps.tagFile(db, fileId, op.tagId, libraryId);
                 applyValue(db, fileId, op.tagId, op.value, libraryId);
                 break;
@@ -439,7 +408,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     }
     let valueId: number;
     try {
-      //Strict: the tag must already be applied to the file (404 otherwise).
       valueId = applyValue(db, fileId, tagId, value, libraryId);
     } catch (err) {
       return sendError(res, err);

@@ -9,7 +9,6 @@ export type LocationCluster = {
   height: number | null;
 };
 
-/** Groups locations by content hash. The cover cluster comes first, then by first path. */
 export function clusterLocations(locations: readonly FileDetailLocation[]): LocationCluster[] {
   const byHash = new Map<string, LocationCluster>();
   for (const location of locations) {

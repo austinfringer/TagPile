@@ -12,13 +12,10 @@ export function statusLabel(status: JobLifecycleStatus): string {
   }
 }
 
-/** Active jobs are accent-coloured in the mockup; finished ones are neutral. */
 export function isActiveJob(job: JobSummary): boolean {
   return job.status === 'running' || job.status === 'queued';
 }
 
-/** "Whole library", "Folders: a, b", "3 files", or a combination of folders and files.
- *  Reads options.selection and falls back to the legacy options.subpath. */
 export function describeSelection(options: unknown): string | null {
   if (typeof options !== 'object' || options === null) return null;
   const record = options as Record<string, unknown>;
@@ -44,7 +41,6 @@ export function describeSelection(options: unknown): string | null {
   return null;
 }
 
-/** The number of ignore patterns in the new selection shape or the legacy options field. */
 export function selectionIgnoreCount(options: unknown): number {
   if (typeof options !== 'object' || options === null) return 0;
   const record = options as Record<string, unknown>;
@@ -66,9 +62,6 @@ export function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
-/** How long a job has run, in ms. An active job runs to now; a finished job to its end
- *  time (a halted or failed job may have no `completedAt`, so `updatedAt` stands in).
- *  Null for a job that has not started. */
 export function jobElapsedMs(job: JobSummary, now: number = Date.now()): number | null {
   if (!job.startedAt) return null;
   const start = new Date(job.startedAt).getTime();
@@ -76,14 +69,12 @@ export function jobElapsedMs(job: JobSummary, now: number = Date.now()): number 
   return Math.max(0, end - start);
 }
 
-/** "12.5 files/min". A dash until the job has run for a second. */
 export function formatProcessRate(processed: number, elapsedMs: number | null): string {
   if (elapsedMs === null || elapsedMs < 1000) return '–';
   const rate = processed / (elapsedMs / 60000);
   return `${rate < 10 ? rate.toFixed(1) : Math.round(rate).toLocaleString()} files/min`;
 }
 
-/** The "Message: ..." line under a job's title. */
 export function jobMessage(job: JobSummary): string {
   if (job.status === 'complete' && job.startedAt && job.completedAt) {
     const duration = new Date(job.completedAt).getTime() - new Date(job.startedAt).getTime();

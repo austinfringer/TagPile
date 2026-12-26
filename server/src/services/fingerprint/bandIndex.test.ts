@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { BandIndex, MAX_INDEX_DISTANCE, type IndexMatch } from './bandIndex.ts';
 import { hammingDistance, type PHash } from './phash.ts';
 
-/** Seeded linear congruential generator; returns unsigned 32-bit values. */
 function makeRng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -50,7 +49,6 @@ describe('BandIndex', () => {
       entries.set(fileId, hash);
       index.add(fileId, hash);
     }
-    // Near-duplicates: copies of entries with 1 to 9 bits flipped.
     const ids = [...entries.keys()];
     for (let i = 0; i < 200; i++) {
       const source = entries.get(ids[next() % ids.length]!)!;
@@ -156,7 +154,6 @@ describe('BandIndex', () => {
     const next = makeRng(7);
     const hashes: PHash[] = [];
     for (let i = 0; i < 300; i++) hashes.push({ hi: next(), lo: next() });
-    //Near copies at every distance, so the bands see flips in every bit range.
     for (let i = 0; i < 300; i++) {
       const base = hashes[i % 50]!;
       let { hi, lo } = base;

@@ -20,7 +20,6 @@ type Row = {
   height: number | null;
 };
 
-/** One stored pHash (current algo) for each content hash of the library. Present locations only. */
 export function getLibraryPhashes(db: Db, libraryId: number): LocationPhash[] {
   const rows = db
     .prepare(
@@ -43,7 +42,6 @@ export function getLibraryPhashes(db: Db, libraryId: number): LocationPhash[] {
   }));
 }
 
-/** The stored pHash of any location in the library with this content hash, or null. */
 export function findPhashByContent(
   db: Db,
   libraryId: number,
@@ -66,7 +64,6 @@ export function findPhashByContent(
   };
 }
 
-/** Writes the pHash to every location in the library with this content hash. */
 export function storePhash(
   db: Db,
   libraryId: number,

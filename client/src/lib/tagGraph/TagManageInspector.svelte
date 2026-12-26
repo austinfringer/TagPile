@@ -24,10 +24,8 @@
     libraryId: number;
     canEdit: boolean;
     busy: boolean;
-    /** Runs a write, shows its error, and reloads the graph. */
     run: (action: () => Promise<unknown>) => Promise<void>;
     onSelect: (tagId: number) => void;
-    /** Opens the value editor of the tag. */
     onEdit: () => void;
     onNewChild: () => void;
   } = $props();
@@ -48,7 +46,6 @@
   const children = $derived(tagsOf(index.children.get(tagId)));
   const components = $derived(tagsOf(index.components.get(tagId)));
   const componentOf = $derived(tagsOf(index.componentOf.get(tagId)));
-  /** Back-links: tags that link to this tag, for example from their wiki. */
   const linkedFrom = $derived(tagsOf(index.relatedFrom.get(tagId)));
   const others = $derived(
     (index.others.get(tagId) ?? []).flatMap((edge) => {

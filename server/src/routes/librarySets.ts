@@ -1,6 +1,3 @@
-//Library-scoped routes for sets of file variants. Mounted under /api/libraries/:libraryId
-//behind libraryScope. Reads need `can_read`; writes need `can_tag_files`.
-
 import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import {

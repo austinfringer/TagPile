@@ -40,7 +40,6 @@
     void refresh();
   });
 
-  // Poll while the job is still active so the detail page tracks live counters.
   $effect(() => {
     if (job && !isActiveJob(job)) return;
     const timer = setInterval(() => void refresh(), pollMs);

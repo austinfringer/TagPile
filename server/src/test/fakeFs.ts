@@ -1,7 +1,6 @@
 import * as Path from 'node:path';
 import type { ScanFs } from '../JobModules/libraryScan.ts';
 
-/** A symbolic link in a fake tree. `target` is an absolute path. */
 export class SymLink {
   readonly target: string;
   constructor(target: string) {
@@ -9,17 +8,13 @@ export class SymLink {
   }
 }
 
-/** In-memory fs: a tree of directories (nested objects), files (string contents), and links. */
 export type Tree = { [name: string]: Tree | string | SymLink };
 type Node = Tree | string | SymLink;
 
-//Shared by every fake, so descriptors from several fakes never collide.
 let nextFd = 3;
 
 const isDir = (node: Node): node is Tree => typeof node === 'object' && !(node instanceof SymLink);
 
-/** Serves `tree` under `root`; paths outside it do not exist. Like the real lstat, a link is
- *  reported as a link and not followed. */
 export function fakeFs(tree: Tree, root = '/library'): ScanFs & { tree: Tree } {
   const lookup = (p: string): Node | undefined => {
     const rel = Path.relative(root, p);

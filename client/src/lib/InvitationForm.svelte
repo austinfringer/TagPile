@@ -23,7 +23,6 @@
       success = true;
       window.location.href = '/';
     } catch (e) {
-      // A bad code stays generic; other errors (taken username, rate limit) are useful.
       error =
         e instanceof ApiError && e.status !== 401 && e.body?.error
           ? e.body.error

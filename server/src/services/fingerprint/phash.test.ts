@@ -7,7 +7,6 @@ const H = 600;
 
 type Shape = { x0: number; y0: number; x1: number; y1: number; rgb: [number, number, number] };
 
-/** Raw RGB image: a diagonal gradient plus large filled rectangles and one disc. */
 function makeRaw(
   gradient: [number, number, number],
   shapes: Shape[],

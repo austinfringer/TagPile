@@ -32,8 +32,6 @@
     selected?: SelectedTag | null;
     excludeTagId?: number;
     disabled?: boolean;
-    /** Offer a "Create" row when no tag has the typed text as an alias. The new tag gets
-     *  the server defaults and is then picked like any other tag. */
     allowCreate?: boolean;
     debounceMs?: number;
     placeholder?: string;
@@ -44,7 +42,6 @@
 
   let query = $state('');
   let suggestions = $state<TagSummary[]>([]);
-  /** The text the Create row offers, or null for no Create row. */
   let createText = $state<string | null>(null);
   let creating = $state(false);
   let active = $state(0);
@@ -83,8 +80,6 @@
         .then((res) => {
           if (id !== request || query !== draft || selected !== null) return;
           const lower = trimmed.toLowerCase();
-          // The server ranks the shortest matching alias first, so an exact match is in the
-          // list when it exists. An excluded tag still counts: its alias is taken.
           const exact = res.tags.some(
             (tag) => tag.name.toLowerCase() === lower || tag.matchedAlias?.toLowerCase() === lower,
           );
@@ -92,9 +87,7 @@
           createText = canCreate && !exact ? trimmed : null;
           active = 0;
         })
-        .catch(() => {
-          // Autocomplete is best-effort; keep whatever list is showing.
-        });
+        .catch(() => {});
     }, debounceMs);
     return () => clearTimeout(timer);
   });

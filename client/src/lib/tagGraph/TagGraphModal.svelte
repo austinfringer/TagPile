@@ -4,7 +4,6 @@
   import { neighborhood, overview, type TagGraphIndex } from './model';
   import TagGraphView from './TagGraphView.svelte';
 
-  /** The full tag graph in a modal. The Manage tags page shows a small copy of it. */
   let {
     index,
     selectedId,
@@ -20,7 +19,6 @@
   }: {
     index: TagGraphIndex;
     selectedId: number | null;
-    /** The graph shows the tags around this tag. `null` shows all relationships. */
     focusId: number | null;
     depth: number;
     showComponents: boolean;

@@ -8,13 +8,10 @@
     inheritLabel = 'Inherit',
     onchange,
   }: {
-    /** The tag's own color, or null when the tag inherits the color of its parent chain. */
     color: string | null;
-    /** The color that shows when `color` is null. Null when no parent has a color. */
     effectiveColor?: string | null;
     disabled?: boolean;
     inheritLabel?: string;
-    /** Called with a color of the tag's own, or with null to inherit. */
     onchange: (next: string | null) => void;
   } = $props();
 

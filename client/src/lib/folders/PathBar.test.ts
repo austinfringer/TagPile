@@ -70,7 +70,6 @@ describe('PathBar', () => {
     expect(urls.at(-1)).toContain('path=x');
     expect(urls.at(-1)).toContain('prefix=al');
 
-    // Tab accepts the first name.
     await fireEvent.keyDown(input, { key: 'Tab' });
     expect(input).toHaveValue('x/alpha/');
 
@@ -78,7 +77,6 @@ describe('PathBar', () => {
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2));
     await fireEvent.keyDown(input, { key: 'ArrowDown' });
     await fireEvent.keyDown(input, { key: 'ArrowDown' });
-    // Enter accepts the highlighted name and does not navigate.
     await fireEvent.keyDown(input, { key: 'Enter' });
     expect(input).toHaveValue('x/alps/');
     expect(onNavigate).not.toHaveBeenCalled();

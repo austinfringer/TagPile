@@ -12,7 +12,6 @@
     type ContextMenuItem,
   } from './contextmenu.svelte';
 
-  // Named `menu` not `state`: `$state` would collide with the rune in the checker.
   const menu = $derived(contextMenuState());
   const stub = $derived(stubModal());
 
@@ -33,23 +32,17 @@
     subShiftY = 0;
     if (openSub === null || !subEl) return;
     const rect = subEl.getBoundingClientRect();
-    // Flip to the left only when it fits there better than on the right.
     const parent = subEl.parentElement?.getBoundingClientRect();
     flip = rect.right > window.innerWidth - EDGE && (parent ? parent.left >= rect.width : true);
-    // Measured with the offset at zero, because the reset above ran first.
     const up = Math.min(0, window.innerHeight - EDGE - rect.bottom);
     subShiftY = rect.top + up < EDGE ? EDGE - rect.top : up;
   });
-  /** Render offset from the click point: zero unless the menu measured past the
-   *  viewport edge, in which case it shifts back into view. */
   let shift = $state<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Clamp after render: effects flush before paint, so the shifted position never shows.
   $effect(() => {
     const current = menu;
     const el = menuEl;
     if (!current || !el) return;
-    // Use size, not position: the rect already includes any earlier shift.
     const { width, height } = el.getBoundingClientRect();
     shift = {
       x: Math.max(EDGE - current.x, Math.min(0, window.innerWidth - EDGE - width - current.x)),
@@ -71,7 +64,6 @@
   });
 
   function onRightClick(event: MouseEvent) {
-    // Ctrl+right-click is the escape hatch: don't intercept, show the native menu.
     if (!openContextMenu(event)) closeContextMenu();
   }
 

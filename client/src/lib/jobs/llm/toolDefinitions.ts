@@ -1,6 +1,5 @@
 import type { LlmToolDefinition } from '../../api';
 
-/** The edited descriptions to save: each one that is not empty and not the default. */
 export function customDescriptions(
   drafts: Record<string, string>,
   defaults: LlmToolDefinition[],
@@ -14,8 +13,6 @@ export function customDescriptions(
   return result;
 }
 
-/** The definitions that the job sends: the checked tools in the order of `names`, each with
- *  its edited description, or the default when the description is empty. */
 export function previewTools(
   defaults: LlmToolDefinition[],
   names: string[],

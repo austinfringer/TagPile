@@ -5,11 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// This flow only happens once, on a database with zero users, so it can't share the
-// long-lived server + database that the other e2e tests use (global-setup.ts already
-// seeds a user into that one). Instead we spawn our own server against a fresh, empty
-// database, scrape the invitation code it prints on startup, and drive the whole
-// redeem-then-log-in flow against it.
 const here = dirname(fileURLToPath(import.meta.url));
 const serverDir = join(here, '../../server');
 
@@ -87,11 +82,9 @@ test('redeems the first invitation code and logs in', async ({ page }) => {
   await page.getByLabel('Invitation Code').fill(inviteCode);
   await page.getByRole('button', { name: 'Create account' }).click();
 
-  // Redeeming logs the new account in immediately.
   await expect(page).toHaveURL(`${BASE_URL}/`);
   await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible();
 
-  // Confirm the account can also log in on its own, independent of that auto sign-in.
   await page.context().clearCookies();
   await page.goto(`${BASE_URL}/login`);
   await page.getByLabel('Username').fill(NEW_USER.username);

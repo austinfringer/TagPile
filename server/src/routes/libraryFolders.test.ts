@@ -16,12 +16,12 @@ import {
 
 describe('library folder routes', () => {
   const { app, db } = createTestApp();
-  let alice: string; //owner of A
-  let carol: string; //viewer of A
-  let bob: string; //owner of B, not a member of A
+  let alice: string;
+  let carol: string;
+  let bob: string;
   let libA: number;
   let libB: number;
-  let ids: Record<string, number>; //file ids in A, by API path
+  let ids: Record<string, number>;
   let fileB: number;
   let cat: number;
 

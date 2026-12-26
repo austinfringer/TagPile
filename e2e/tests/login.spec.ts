@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import { TEST_USER } from '../global-setup.ts';
 
 test('logs in and lands on the home page', async ({ page }) => {
-  // The server sends a Content-Security-Policy; the client must work without violating it.
   const violations: string[] = [];
   page.on('console', (msg) => {
     if (/Content Security Policy/i.test(msg.text())) violations.push(msg.text());

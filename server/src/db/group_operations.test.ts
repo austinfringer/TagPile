@@ -106,7 +106,7 @@ describe('group_operations', () => {
       addCandidate(db, lib, a, b, 3);
       rejectCandidate(db, lib, a, b);
       mergeFiles(db, lib, [b, c]);
-      const survivor = b; // lowest id on a tie
+      const survivor = b;
       expect(candidateStatus(db, lib, a, survivor)).toBe('rejected');
       expect(candidateStatus(db, lib, a, c)).toBeNull();
     });

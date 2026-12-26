@@ -24,7 +24,6 @@ describe('tag export and import', () => {
   const byName = (libraryId: number, alias: string) =>
     tagOps.searchTagByAlias(db, alias, libraryId)!.tag_id;
 
-  /** A library with a hierarchy, aliases, a component, values, a wiki link and a file. */
   function seed() {
     const people = create('People', libA, { isCategory: true, color: '#112233' });
     const actor = create('Actor', libA, { parentId: people });
@@ -40,7 +39,6 @@ describe('tag export and import', () => {
     tagOps.createNumberTagValue(db, alice, hat, 3.5);
     tagOps.createRefTagValue(db, alice, hat, red);
     tagOps.updateTag(db, actor, libA, { wikiText: `See [[${hat}|the hat]] and [[Red]].` });
-    //File data must not go into the export.
     const fileId = seedFile(db, { libraryId: libA, path: 'a.jpg', hash: 'h1', metadata: null });
     tagOps.tagFile(db, fileId, alice, libA);
     return { people, actor, alice, extra, hat, red };
@@ -79,7 +77,6 @@ describe('tag export and import', () => {
     expect(result).toMatchObject({ tagsCreated: 6, tagsMatched: 0 });
 
     const again = exportTags(db, libB, 'B');
-    //Same shape after the ids are replaced by primary alias names.
     const normalize = (d: TagExport) => {
       const names = new Map(d.tags.map((t) => [t.id, t.aliases[0]!.text]));
       return d.tags
@@ -98,7 +95,6 @@ describe('tag export and import', () => {
     };
     expect(normalize(again)).toEqual(normalize(data));
 
-    //The closure follows the imported parents, and the wiki link points at the new tag.
     const alice = byName(libB, 'Alice');
     const people = byName(libB, 'People');
     const ancestors = tagOps.getTagDetail(db, alice, libB).ancestors.map((a) => a.tagId);
@@ -124,13 +120,11 @@ describe('tag export and import', () => {
       valuesAdded: 0,
     });
 
-    //A library that has part of the vocabulary.
     const people = create('People', libB, { color: '#000000' });
     create('Actor', libB, { parentId: people });
     const result = importTags(db, libB, data);
     expect(result.tagsMatched).toBe(2);
     expect(result.tagsCreated).toBe(4);
-    //A matched tag keeps its own fields.
     expect(tagOps.getTag(db, people)!.color).toBe('#000000');
     expect(tagOps.getTag(db, people)!.is_category).toBe(0);
   });
@@ -167,7 +161,6 @@ describe('tag export and import', () => {
       tags: [
         { id: 1, aliases: [{ text: 'Animals', primary: true }] },
         { id: 2, aliases: [{ text: 'Plants', primary: true }] },
-        //Matches nothing under Animals by its name, but its alias clashes with Kitty.
         {
           id: 3,
           aliases: [{ text: 'Cat', primary: true }, { text: 'Kitty' }],

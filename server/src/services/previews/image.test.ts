@@ -9,7 +9,6 @@ import { ImagePreviews, MAX_IMAGE_SOURCE_BYTES } from './image.ts';
 let dir: string;
 const images = new ImagePreviews();
 
-/** A 60×40 image with a horizontal gradient, so the pHash is not flat. */
 function gradient() {
   const width = 60;
   const height = 40;
@@ -63,7 +62,6 @@ describe('ImagePreviews.fingerprintPixels', () => {
       .jpeg({ quality: 100 })
       .withMetadata({ orientation: 6 })
       .toBuffer();
-    //A lossless upright copy, so the pixels match exactly.
     const upright = await sharp(tagged).rotate().png().toBuffer();
     const a = await images.fingerprintPixels({
       path: await write('t.jpg', tagged),
@@ -75,7 +73,6 @@ describe('ImagePreviews.fingerprintPixels', () => {
       extension: 'png',
       size: 1,
     });
-    //Resize rounding may differ by 1 between the two decoders; the pixels must stay close.
     const diffs = a!.pixels.map((value, i) => Math.abs(value - b!.pixels[i]!));
     expect(Math.max(...diffs)).toBeLessThanOrEqual(2);
     expect([a!.width, a!.height]).toEqual([b!.width, b!.height]);

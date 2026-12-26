@@ -7,7 +7,6 @@ export interface UsersDeps {
   db: Db;
 }
 
-/** Admin-only user list and user removal. */
 export function usersRouter({ db }: UsersDeps) {
   const router = Router();
 

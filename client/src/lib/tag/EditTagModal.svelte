@@ -91,9 +91,7 @@
   let loading = $state(true);
   let loadError = $state<string | null>(null);
 
-  /** The tag's own color; null when it inherits from its parent chain. */
   let ownColor = $state<string | null>(null);
-  /** The color that shows: the own color, else the inherited color (null: the default). */
   let effectiveColor = $state<string | null>(null);
   let isCategory = $state(false);
   let settingsBusy = $state(false);
@@ -281,9 +279,6 @@
     };
   });
 
-  // ---- Tag settings (color & category) --------------------------------------
-
-  /** Saves a color of the tag's own, or null to inherit the color of the parent chain. */
   async function saveColor(nextColor: string | null) {
     if (settingsBusy) return;
     ownColor = nextColor;
@@ -320,8 +315,6 @@
       settingsBusy = false;
     }
   }
-
-  // ---- Aliases --------------------------------------------------------------
 
   const canAddAlias = $derived(!addingAlias && newAliasText.trim().length > 0);
 
@@ -368,7 +361,6 @@
   async function toggleAliasPrimary(row: EditableAliasRow, checked: boolean) {
     if (row.busy) return;
     if (!checked) {
-      // A tag keeps a primary alias; if another alias exists, promote it.
       const other = aliasRows.find((a) => a.aliasId !== row.aliasId);
       if (!other) {
         row.isPrimary = true;
@@ -440,8 +432,6 @@
       row.busy = false;
     }
   }
-
-  // ---- Relationships & values -----------------------------------------------
 
   function isNumberInvalid(row: EditableTagValueRow): boolean {
     return (
@@ -748,7 +738,6 @@
       <p class="error">{loadError}</p>
     {:else}
       <div class="modal-scroll">
-        <!-- Tag properties: color & category -->
         <section class="section">
           <div class="settings-row">
             <TagColorField
@@ -775,7 +764,6 @@
           {/if}
         </section>
 
-        <!-- Aliases -->
         <section class="section">
           <h3 class="section-title">Aliases</h3>
           <div class="item-list">
@@ -851,7 +839,6 @@
           {/if}
         </section>
 
-        <!-- Tag-Tag Relationships & Values -->
         <section class="section">
           <h3 class="section-title">Relationships &amp; Values</h3>
 
@@ -1020,7 +1007,6 @@
             </div>
           {/if}
 
-          <!-- Add relationship / value -->
           <div class="add-value-box">
             <span class="label">Add relationship or value</span>
             <div class="add-value-grid">

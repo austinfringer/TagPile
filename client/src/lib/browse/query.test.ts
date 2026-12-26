@@ -81,7 +81,6 @@ describe('toggleTag', () => {
 
   it('puts an "or" query in parentheses so the new tag applies to all of it', () => {
     expect(toggleTag('cat or dog', 'bird')).toBe('(cat or dog) bird');
-    // A query that ends with a keyword is still being typed: the tag completes it.
     expect(toggleTag('cat or', 'bird')).toBe('cat or bird');
   });
 

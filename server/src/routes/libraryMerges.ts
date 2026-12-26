@@ -1,6 +1,3 @@
-//Library-scoped routes for file groups (merges) and similar-image candidates. Mounted under
-///api/libraries/:libraryId behind libraryScope.
-
 import { Router, type Response } from 'express';
 import type { Db } from '../db/index.ts';
 import { filesInLibrary, getFileSummaries } from '../db/file_operations.ts';
@@ -21,10 +18,8 @@ export const MAX_MERGE_FILES = 50;
 export const DEFAULT_CANDIDATE_LIMIT = 50;
 export const MAX_CANDIDATE_LIMIT = 200;
 export const MAX_EXCLUDED_PAIRS = 500;
-/** The server keeps this many merge snapshots for undo; the oldest go first. */
 export const MAX_UNDO_SNAPSHOTS = 100;
 
-/** Parses `1-2,3-4` into pairs of distinct positive ids. Returns null for bad input. */
 function parseExclude(value: unknown): [number, number][] | null {
   if (value === undefined || value === '') return [];
   if (typeof value !== 'string') return null;
@@ -44,12 +39,10 @@ export function libraryMergesRouter({ db }: { db: Db }) {
   const canRead = requireCapability('can_read');
   const canTag = requireCapability('can_tag_files');
 
-  //Snapshots of pair merges, in memory. A restart drops them, and then an undo replies 404.
   const undoStore = new Map<string, { libraryId: number; snapshot: FilesSnapshot }>();
 
   const libraryIdOf = (res: Response) => scopeOf(res).library.library_id;
 
-  /** True when every id has a location in the library. Replies 404 otherwise. */
   const allVisible = (ids: readonly number[], res: Response): boolean => {
     const found = filesInLibrary(db, ids, libraryIdOf(res));
     if (ids.every((id) => found.has(id))) return true;
@@ -57,8 +50,6 @@ export function libraryMergesRouter({ db }: { db: Db }) {
     return false;
   };
 
-  /** Reads `:fileA` and `:fileB`. Replies 400 for a bad id and 404 for a file that is not
-   *  visible. Returns the ordered pair, or null after a reply. */
   const resolvePair = (req: { params: Record<string, unknown> }, res: Response) => {
     const a = parseId(req.params.fileA);
     const b = parseId(req.params.fileB);

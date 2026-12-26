@@ -1,14 +1,8 @@
-/** `[[tag]]` links in a tag wiki. Each link that names a tag of the same library keeps a
- *  plain relationship (a tag applied to a tag, no values) from the wiki's tag to the
- *  linked tag, so the tag graph shows and follows it. */
 import type { Db } from './index.ts';
 
-/** `[[target]]` or `[[target|label]]`. The client parser uses the same form. */
 const LINK_RE = /\[\[([^\][\n]+)\]\]/g;
-/** Fenced code blocks and inline code: a link in code is text, not a link. */
 const CODE_RE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
 
-/** The targets of the links in `markdown`: the text before `|`, trimmed. */
 export function wikiLinkTargets(markdown: string): string[] {
   const text = markdown.replace(CODE_RE, ' ');
   const targets: string[] = [];
@@ -21,8 +15,6 @@ export function wikiLinkTargets(markdown: string): string[] {
   return targets;
 }
 
-/** Rewrites the id links (`[[12]]`, `[[12|label]]`) whose id is a key of `ids` to the mapped
- *  id. Alias links, ids not in the map, and links in code stay as they are. */
 export function remapWikiLinkIds(markdown: string, ids: ReadonlyMap<number, number>): string {
   const remap = (text: string) =>
     text.replace(LINK_RE, (whole, inner: string) => {
@@ -41,9 +33,6 @@ export function remapWikiLinkIds(markdown: string, ids: ReadonlyMap<number, numb
   return out + remap(markdown.slice(last));
 }
 
-/** The tags of `libraryId` that the links in `markdown` name, without `selfId`. A target
- *  is a tag id, else an alias (case-insensitive). An alias that more than one tag has, and
- *  a target that names no tag, give no link. */
 export function resolveWikiLinks(
   db: Db,
   libraryId: number,
@@ -69,11 +58,6 @@ export function resolveWikiLinks(
   return ids;
 }
 
-/** Brings the links of tag `tagId` in step with a wiki change from `before` to `after`.
- *  A new link adds the relationship; an existing relationship stays as it is. A link that
- *  left the wiki removes the relationship only when the relationship has nothing else:
- *  no parent, component, or other value, and no value that points at it. Call it in the
- *  transaction that writes the wiki. */
 export function syncWikiLinks(
   db: Db,
   tagId: number,

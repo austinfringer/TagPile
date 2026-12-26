@@ -14,9 +14,6 @@ export function openDatabase(path: string): Db {
   return db;
 }
 
-/** Refreshes the query planner statistics (`PRAGMA optimize`). Without statistics SQLite can
- *  pick a slow index for search. `allTables` also checks tables that this connection has not
- *  read yet; use it one time after the database opens. */
 export function optimizeDatabase(db: Db, { allTables = false } = {}): void {
   db.pragma(allTables ? 'optimize = 0x10002' : 'optimize');
 }
@@ -51,7 +48,6 @@ export function runMigrations(db: Db, list: Migration[] = migrations): string[] 
 
   for (const m of list) {
     if (applied.has(m.name)) continue;
-    //PRAGMA foreign_keys has no effect inside a transaction, so it changes around it.
     if (m.disableForeignKeys) db.pragma('foreign_keys = OFF');
     try {
       apply(m);

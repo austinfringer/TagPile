@@ -99,7 +99,6 @@ describe('DecisionModule', () => {
   beforeEach(() => {
     db = createTestDb();
     libraryId = createLibrary(db, 'lib', ROOT);
-    //animals (category) > cat > tabby; animals > dog; outdoor stands alone.
     animals = taggingOps.createTag(db, { alias: 'animals', libraryId, isCategory: true });
     cat = taggingOps.createTag(db, {
       alias: 'cat',

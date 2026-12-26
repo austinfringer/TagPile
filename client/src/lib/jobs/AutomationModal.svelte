@@ -16,15 +16,12 @@
   import type { JobDraft } from './JobDraft';
   import JobDraftForm from './JobDraftForm.svelte';
 
-  /** A full-page dialog that creates an automation (`id` null) or edits a saved one.
-   *  Only admins open it. */
   let {
     id,
     onSaved,
     onClose,
   }: {
     id: string | null;
-    /** Called after a save, before the dialog closes. */
     onSaved: (automation: AutomationSummary) => void;
     onClose: () => void;
   } = $props();
@@ -181,7 +178,6 @@
 <style lang="scss">
   @use '../../styles/variables' as *;
 
-  /* Under ConfirmationModal (100) and BrowseFilesModal (110), which the form can open. */
   .overlay {
     position: fixed;
     inset: 0;

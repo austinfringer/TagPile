@@ -138,7 +138,6 @@ describe('UserManagementPage', () => {
     expect(screen.getByText('bob')).toBeInTheDocument();
     expect(screen.getByText(/Created user:/)).toBeInTheDocument();
 
-    // Only the single pending invitation should have a Revoke button.
     expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1);
   });
 
@@ -240,7 +239,6 @@ describe('UserManagementPage', () => {
     render(UserManagementPage);
 
     expect(await screen.findByText('carol')).toBeInTheDocument();
-    // The caller cannot remove the caller's own account.
     await waitFor(() => expect(screen.getByText('You')).toBeInTheDocument());
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
 

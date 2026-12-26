@@ -12,7 +12,6 @@
   }: {
     log: FileLog;
     entryShown?: (entry: AppliedEntry) => boolean;
-    /** When true, only the turns with an entry that `entryShown` accepts show. */
     filtering?: boolean;
   } = $props();
 
@@ -142,7 +141,6 @@
     word-break: normal;
   }
 
-  //The turns show each call when the file is open.
   .file[open] .applied {
     display: none;
   }

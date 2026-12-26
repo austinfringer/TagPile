@@ -192,10 +192,10 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
     run(
       `INSERT INTO libraries (name, root_path, created_at, updated_at) VALUES ('two', '/two', 'n', 'n')`,
     );
-    run(`INSERT INTO files (file_hash, size) VALUES ('shared', 10)`); //1
-    run(`INSERT INTO files (file_hash, size) VALUES ('only-one', 20)`); //2
-    run(`INSERT INTO files (file_hash, size) VALUES ('only-two', 30)`); //3
-    run(`INSERT INTO files (file_hash, size) VALUES ('nowhere', 40)`); //4, no location
+    run(`INSERT INTO files (file_hash, size) VALUES ('shared', 10)`);
+    run(`INSERT INTO files (file_hash, size) VALUES ('only-one', 20)`);
+    run(`INSERT INTO files (file_hash, size) VALUES ('only-two', 30)`);
+    run(`INSERT INTO files (file_hash, size) VALUES ('nowhere', 40)`);
     const loc = `INSERT INTO locations (file_id, library_id, path, last_seen, extension, type, previous_file_id)
                  VALUES (?, ?, ?, 1, 'png', 'image', ?)`;
     run(loc, 1, 1, 'a.png', 2);
@@ -208,7 +208,6 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
         lib,
       );
     }
-    //tag 1 and 3 belong to library 1; tag 2 to library 2
     const rel = `INSERT INTO file_tag_relationships (file_id, tag_id) VALUES (?, ?)`;
     for (const [f, t] of [
       [1, 1],
@@ -219,7 +218,6 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
       [3, 1],
     ] as const)
       run(rel, f, t);
-    //value on (file 1, tag 1) that refers to tag 3
     run(`INSERT INTO file_tag_values (value_id, file_id, tag_id, kind) VALUES (1, 1, 1, 'tag')`);
     run(`INSERT INTO file_tag_value_tag (value_id, file_id, ref_tag_id) VALUES (1, 1, 3)`);
     run(`INSERT INTO file_tag_values (value_id, file_id, tag_id, kind) VALUES (2, 3, 1, 'text')`);

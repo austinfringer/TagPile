@@ -86,8 +86,6 @@
     }
   }
 
-  // The title link is stretched over the whole card so anywhere on the card opens the
-  // detail page, while the action buttons stay clickable above it.
   .open-link {
     color: inherit;
     text-decoration: none;

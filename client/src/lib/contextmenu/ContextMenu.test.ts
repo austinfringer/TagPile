@@ -7,7 +7,6 @@ import { addToSelection, clearSelection } from '../selection.svelte';
 import { dismissToast, toasts } from '../toast.svelte';
 import { setActiveLibraryId } from './contextmenu.svelte';
 
-/** Render the menu plus a context target inside the test container. */
 function renderWithTarget(markup: string): HTMLElement {
   const { container } = render(ContextMenu);
   const host = document.createElement('div');

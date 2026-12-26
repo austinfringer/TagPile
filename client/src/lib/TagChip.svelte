@@ -16,16 +16,9 @@
     color?: string | null;
     onclick?: (event: MouseEvent) => void;
     disabled?: boolean;
-    /** Marks a chip whose tag is in the search query: `included` gets an outline, `excluded`
-     *  an outline and struck-through text. */
     mark?: 'included' | 'excluded';
-    /** Marks the chip as a context-menu target for this tag. Omit to opt out. */
     tagId?: number;
-    /** Set when the tag is attached to a file (inspector, file page): the context menu
-     *  gains Add Value / Edit Relationship for this file. */
     attachedFileId?: number | null;
-    /** The file in `attachedFileId` is an example (`positive`) or a non-example
-     *  (`negative`) of this tag. */
     exemplar?: ExemplarPolarity | null;
   } = $props();
 

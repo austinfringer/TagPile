@@ -3,8 +3,6 @@
   import Icon from '../Icon.svelte';
   import FileTile from '../tag/FileTile.svelte';
 
-  /** A folded set: the cover file with a set icon and the file count. A click
-   *  selects its files; a double-click opens the set. */
   let {
     file,
     setId,
@@ -17,10 +15,8 @@
     onclick,
     ondblclick,
   }: {
-    /** The cover: the first matching file of the set. */
     file: FileSummary;
     setId: number;
-    /** The number of files in the set that match. */
     count: number;
     name?: string;
     mode?: 'file' | 'location';

@@ -32,8 +32,6 @@
     return path === item.path || (item.path !== '/' && path.startsWith(`${item.path}/`));
   }
 
-  /** The last location (path and query) of each section, so that a click on a section goes
-   *  back to where the user left it. It lives in memory only. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain memory, not read in a template
   const lastLocation = new Map<string, string>();
 
@@ -45,7 +43,6 @@
   });
 
   function open(item: NavItem) {
-    // A click on the active section goes to its start.
     navigate(isActive(item) ? item.path : (lastLocation.get(item.path) ?? item.path));
   }
 </script>

@@ -58,8 +58,6 @@
       : null,
   );
 
-  /** When a filter is on, the request log shows only the entries that a filter accepts, and
-   *  the requests that have them. */
   let onlyUnsure = $state(false);
   let onlyRecommended = $state(false);
   const isRecommendation = (entry: AppliedEntry) => entry.tool === 'recommend_tag';
@@ -75,10 +73,7 @@
       : files,
   );
 
-  //The library tags give the [[links]] of the descriptions their color, and show which
-  //recommended names exist now.
   let lookup = $state<WikiTagLookup>(buildWikiTagLookup([]));
-  /** Lower-case name or alias to tag id, for each tag of the library. */
   const existing = new SvelteMap<string, number>();
   let loadedFor: number | null = null;
   $effect(() => {
@@ -96,9 +91,7 @@
       lookup = buildWikiTagLookup(graph.tags, aliases);
       for (const tag of graph.tags) existing.set(tag.name.toLowerCase(), tag.tagId);
       for (const alias of aliases) existing.set(alias.text.toLowerCase(), alias.tagId);
-    } catch {
-      //The list still works: links show without color, and Import reports a conflict.
-    }
+    } catch {}
   }
 
   let importing = $state<string | null>(null);

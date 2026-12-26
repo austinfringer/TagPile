@@ -1,5 +1,3 @@
-/** Display formats for file metadata. */
-
 import type { FileValue } from './api';
 
 export function formatBytes(size: number): string {
@@ -14,12 +12,10 @@ export function formatBytes(size: number): string {
   return `${rounded} ${units[unit]}`;
 }
 
-/** A unix time in milliseconds as `YYYY-MM-DD`, or a dash when there is none. */
 export function formatDate(ms: number | null | undefined): string {
   return ms === null || ms === undefined ? '—' : new Date(ms).toISOString().slice(0, 10);
 }
 
-/** A unix time in milliseconds as local `YYYY-MM-DD HH:MM:SS`, or a dash when there is none. */
 export function formatDateTime(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return '—';
   const d = new Date(ms);
@@ -30,7 +26,6 @@ export function formatDateTime(ms: number | null | undefined): string {
   );
 }
 
-/** Seconds as `M:SS`, or `H:MM:SS` from one hour. */
 export function formatTime(seconds: number): string {
   const whole = Math.round(seconds);
   const h = Math.floor(whole / 3600);
@@ -40,7 +35,6 @@ export function formatTime(seconds: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
 }
 
-/** The text of a file value. A `tag` value has no text: show it as a tag chip. */
 export function fileValueText(value: FileValue): string {
   if (value.kind === 'text') return value.text;
   if (value.kind === 'number') return String(value.number);
@@ -60,7 +54,6 @@ export function fileValueText(value: FileValue): string {
   return parts.join(' ') || 'anchor';
 }
 
-/** Uppercase extension of a file: from the record first, else from the name suffix. */
 export function extensionLabel(
   file: { name: string; extension: string | null } | undefined,
   fallback = 'FILE',

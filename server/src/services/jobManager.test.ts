@@ -12,7 +12,6 @@ import {
   type JobStatus,
 } from './jobManager.ts';
 
-/** Flushes pending setImmediate callbacks (how JobManager schedules steps). */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 async function ticks(n: number) {
   for (let i = 0; i < n; i++) await tick();
@@ -20,7 +19,6 @@ async function ticks(n: number) {
 
 type ScriptedOptions = { steps: number; failAt?: number; label?: string };
 
-/** A job that runs `steps` steps and then completes (or fails at step `failAt`). */
 class ScriptedJob implements Job {
   executed = 0;
   halted = false;
@@ -94,7 +92,6 @@ describe('JobManager', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(async () => {
-    // Stop any still-scheduled steps before closing the db they would write to.
     manager.clearJobs();
     await tick();
     db.close();
@@ -241,7 +238,6 @@ describe('JobManager', () => {
       await ticks(2);
       expect(getJobRecord(db, id)!.status).toBe('complete');
 
-      // The job object still holds its callbacks; late calls must not corrupt state.
       jobs[0]!.execute();
       await ticks(2);
       expect(getJobRecord(db, id)!.status).toBe('complete');
@@ -369,7 +365,6 @@ describe('JobManager', () => {
       await ticks(3);
       expect(jobs.map((j) => j.executed)).toEqual([1, 0, 0]);
 
-      // Manager is still usable afterwards
       const id = manager.startJob('scripted', { steps: 1 });
       await ticks(2);
       expect(getJobRecord(db, id)!.status).toBe('complete');

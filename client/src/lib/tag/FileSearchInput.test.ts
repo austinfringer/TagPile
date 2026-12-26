@@ -20,7 +20,6 @@ const KAROTTE: Completion = {
   primary: 'carrot',
 };
 
-/** Autocompletes the word 'lan' (offset 8 in 'cat and lan'). */
 const RESULT: AutocompleteResult = { from: 8, to: 11, completions: [LANDSCAPE, KAROTTE] };
 
 function stubFetch(handler: (q: string) => AutocompleteResult) {
@@ -58,7 +57,6 @@ describe('FileSearchInput', () => {
     ).toBe(true);
     expect(screen.getByText('Landscape')).toBeInTheDocument();
     expect(screen.getByText('2 files')).toBeInTheDocument();
-    // The match came through the secondary alias Karotte: the row names the primary alias.
     expect(screen.getByText('carrot')).toBeInTheDocument();
     expect(screen.getByText('alias “Karotte”')).toBeInTheDocument();
     expect(screen.getByText('3 files')).toBeInTheDocument();
@@ -79,13 +77,11 @@ describe('FileSearchInput', () => {
     expect(options[1]).toHaveAttribute('aria-selected', 'true');
     expect(input).toHaveAttribute('aria-activedescendant', options[1]!.id);
 
-    // Wrap around in both directions.
     await fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(options[0]).toHaveAttribute('aria-selected', 'true');
     await fireEvent.keyDown(input, { key: 'ArrowUp' });
     expect(options[1]).toHaveAttribute('aria-selected', 'true');
 
-    // Only the current identifier (from/to) is replaced.
     await fireEvent.keyDown(input, { key: 'Enter' });
     expect(input).toHaveValue('cat and Karotte');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
@@ -132,7 +128,6 @@ describe('FileSearchInput', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 
-    // Typing opens it again.
     await fireEvent.input(input, { target: { value: 'cat and land' } });
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
   });

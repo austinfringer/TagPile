@@ -1,7 +1,3 @@
-// Exemplars: a file marked as an example (positive) or a non-example (negative) of one tag.
-// Rules: the data is per tag, so per library; nothing goes on `files`. A write checks that the
-// tag is in the library and that the file has a location in the library. A read goes through
-// `getFileSummaries`, so a file with no location in the library is never returned.
 import type { Db } from './index.ts';
 import { NotFoundError, ValidationError } from './errors.ts';
 import { fileHasLocationInLibrary, getFileSummaries, type FileSummary } from './file_operations.ts';
@@ -197,7 +193,6 @@ export function reorderExemplars(
   })();
 }
 
-/** fileId -> (tagId -> polarity), for the tags of `libraryId` only. */
 export function getExemplarStates(
   db: Db,
   fileIds: readonly number[],

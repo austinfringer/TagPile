@@ -102,10 +102,8 @@ export function resolveWikiTagLink(
   };
 }
 
-/** True for an http, https, mailto, or same-site address. */
 export function isSafeHref(href: string): boolean {
   const trimmed = href.trim();
-  // A browser reads `//host` and `/\host` as a link to another host.
   if (/^\/[/\\]/.test(trimmed)) return false;
   if (trimmed.startsWith('/') || trimmed.startsWith('#')) return true;
   try {
@@ -309,7 +307,6 @@ export interface ActiveWikiLinkRange {
   query: string;
 }
 
-/** Detects whether `cursor` in `text` sits inside an active `[[...` tag link trigger. */
 export function findActiveWikiLink(text: string, cursor: number): ActiveWikiLinkRange | null {
   if (cursor < 2 || cursor > text.length) return null;
   const before = text.slice(0, cursor);

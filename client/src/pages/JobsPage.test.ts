@@ -52,7 +52,6 @@ function automation(overrides: Partial<AutomationSummary>): AutomationSummary {
   };
 }
 
-/** Stubs global fetch for the jobs, libraries, user, and automations endpoints; requests recorded. */
 function stubFetch(
   jobs: JobSummary[],
   { isAdmin = false, automations = [] as AutomationSummary[] } = {},

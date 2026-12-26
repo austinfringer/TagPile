@@ -32,7 +32,6 @@ function libraryName(ctx: JobTypeContext, options: DecisionJobOptions): string {
   return ctx.libraries.find((lib) => lib.library_id === libraryId)?.name ?? 'Unknown library';
 }
 
-/** The question tags, e.g. `cat, animals (recursive)`. */
 export function questionNames(options: DecisionJobOptions): string {
   if (!Array.isArray(options.questions)) return 'Unknown';
   if (options.questions.length === 0) return 'None';
