@@ -145,6 +145,12 @@ Found on 2026-12-26 during the documentation rework.
 - Where: `server/src/db/folder_operations.ts`.
 - Files sort by whole-file values, but directories sort by sums for each location. The default folder previews can repeat a file id.
 
+### 60. Quick apply leaves new tags after a number that is too large
+
+- Status: Fixed.
+- Where: `client/src/lib/tag/quickApply.ts` (`parseQuickApply`).
+- A number such as `1e999` became `Infinity`. The server rejected the apply after the bar created the missing tags.
+
 ## Tests
 
 ### 20. The similar-images end-to-end test fails

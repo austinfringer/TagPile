@@ -127,6 +127,15 @@ describe('QuickApplyBar', () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
+  it('creates no tag when a number is too large', async () => {
+    const { posts, onApply } = setup([]);
+    await type('newtag:1e999');
+    await fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText(/too large/)).toBeInTheDocument());
+    expect(posts).toEqual([]);
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('closes on Escape when no list is open', async () => {
     const { onClose } = setup([]);
     await fireEvent.keyDown(box(), { key: 'Escape' });

@@ -52,7 +52,7 @@ The box holds terms between spaces:
 
 Apply order:
 
-1. `parseQuickApply` reads the whole box and reports the first bad term.
+1. `parseQuickApply` reads the whole box and reports the first bad term. A number that is too large to store is a bad term.
 2. `resolveTagIds` finds each name, one at a time. Names match without case. A missing name gets a temporary id, and only when the user can create tags.
 3. `buildOps` makes the batch ops. A tag with a value gets no separate `tag` op, because `addValue` applies the tag. A repeated op goes in one time.
 4. The bar rejects more than 50 ops (`MAX_OPS`, the same as `MAX_BATCH_OPS` on the server).
