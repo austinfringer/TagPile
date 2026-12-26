@@ -50,6 +50,33 @@ describe('API', () => {
     expect(res.body).toEqual({ error: 'Invalid JWT' });
   });
 
+  it('answers 400 for a JSON body that does not parse', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{bad');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Invalid request body' });
+  });
+
+  it('answers 413 for a JSON body over the limit', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ username: 'x'.repeat(200_000) }));
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: 'Request body too large' });
+  });
+
+  it('answers 415 for a body charset that it cannot read', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json; charset=koi8-r')
+      .send('{}');
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({ error: 'Unsupported request body' });
+  });
+
   it('does not expose x-powered-by', async () => {
     const res = await request(app).get('/api/health');
     expect(res.headers['x-powered-by']).toBeUndefined();

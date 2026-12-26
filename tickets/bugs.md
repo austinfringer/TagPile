@@ -111,7 +111,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 14. A bad JSON body gets `500`
 
-- Status: Confirmed (documented in `docs/server/api.md`).
+- Status: Fixed.
 - Where: `server/src/app.ts` (error handler).
 - A malformed or too large body gets `500` in place of `400` or `413`.
 
