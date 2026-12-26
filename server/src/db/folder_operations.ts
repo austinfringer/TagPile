@@ -361,7 +361,7 @@ export function listFolder(
   const withSets =
     sets && directFiles > 0 && (libraryHasSets(db, libraryId) || hasRepeatedDirectFile(db, scope));
   let fileTotal = directFiles;
-  if (fileLimit > 0 && (withSets ? directFiles > 0 : fileOffset < directFiles)) {
+  if (withSets || (fileLimit > 0 && fileOffset < directFiles)) {
     const { orderBy, orderParams } = scope.compiled;
     const plain = scope.compiled.where === null && orderBy.length === 0;
     const paged = withSets ? '' : ' LIMIT ? OFFSET ?';

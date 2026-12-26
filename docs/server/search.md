@@ -73,7 +73,7 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 
 - Search reads all matching ids, then `collapseFileIds` pages the entries. `total`, `limit`, and `offset` then count entries. A library with no set of 2 or more files skips this.
 - A folder makes a set entry when 2 or more of its files have a direct location there. The entry then holds all the matching files of the set: first the files of the folder, then the others with their shown location. It does not follow the file system, so that the variants stay in one element.
-- With `sets=1`, when the library has a set or a file has two locations directly in the folder, the folder view shows each file one time.
+- With `sets=1`, when the library has a set or a file has two locations directly in the folder, the folder view shows each file one time. `total` then counts entries, so each page reads all direct files, also a page with only subfolders.
 
 ## Autocomplete
 

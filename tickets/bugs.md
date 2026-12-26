@@ -135,7 +135,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 18. The folder list total changes between pages
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/folder_operations.ts` (`listFolder` with `sets`).
 - A page with only directories counts ungrouped files in `total`. Later pages count set entries.
 

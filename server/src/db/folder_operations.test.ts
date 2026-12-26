@@ -22,6 +22,7 @@ import {
 import { openDatabase, runMigrations, type Db } from './index.ts';
 import * as libOps from './library_operations.ts';
 import { migrations } from './migrations.ts';
+import { createSet } from './set_operations.ts';
 import * as tagOps from './tagging_operations.ts';
 
 const previewExtensions = ['png', 'jpg', 'jpeg', 'webp', 'mp4'];
@@ -348,6 +349,26 @@ describe('folder_operations', () => {
         directFileCount: 1,
         directoryCount: 1,
       });
+    });
+  });
+
+  describe('totals with sets', () => {
+    const totals = () =>
+      [0, 1, 2].map((offset) => list('', { sets: true, limit: 1, offset }).total);
+
+    it('counts a set as one entry on a page with only directories', () => {
+      add('d/x.png');
+      const a = add('a.png');
+      const b = add('b.png');
+      createSet(db, libraryId, [a, b]);
+      expect(totals()).toEqual([2, 2, 2]);
+    });
+
+    it('counts a repeated file one time on a page with only directories', () => {
+      add('d/x.png');
+      const a = add('a.png');
+      add('b.png', { fileId: a });
+      expect(totals()).toEqual([2, 2, 2]);
     });
   });
 
