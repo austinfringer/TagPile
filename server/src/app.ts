@@ -84,6 +84,9 @@ function bodyErrorStatus(err: unknown): number | null {
   return typeof status === 'number' && status >= 400 && status < 500 ? status : null;
 }
 
+const isBadPath = (err: unknown): boolean =>
+  err instanceof URIError && 'status' in err && err.status === 400;
+
 function mimeTypeFor(filename: string): string {
   const dot = filename.lastIndexOf('.');
   const ext = dot >= 0 ? filename.slice(dot).toLowerCase() : '';
@@ -188,6 +191,10 @@ export function createApp({
     const status = bodyErrorStatus(err);
     if (status !== null) {
       res.status(status).json({ error: BODY_ERRORS[status] ?? 'Invalid request body' });
+      return;
+    }
+    if (isBadPath(err)) {
+      res.status(400).json({ error: 'Invalid request path' });
       return;
     }
     console.error(err);

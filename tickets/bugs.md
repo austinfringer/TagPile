@@ -146,6 +146,12 @@ Found on 2026-12-26 during the documentation rework.
 - Files sort by whole-file values, but directories sort by sums for each location. The default folder previews can repeat a file id.
 - Only the repeated preview was a defect. The sort difference is the documented rule (`docs/server/search.md`, Folder listing): a folder sorts by what is below it, and a file sorts as in search.
 
+### 40. A URL with a bad percent escape gets `500`
+
+- Status: Fixed.
+- Where: `server/src/app.ts` (error handler).
+- A path parameter such as `%E0%A4%A` makes the router throw `URIError`, and the reply was `500`.
+
 ## Tests
 
 ### 20. The similar-images end-to-end test fails

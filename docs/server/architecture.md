@@ -56,7 +56,7 @@ The version is the build constant `__TAGPILE_VERSION__`, else the `version` of `
 4. `authMiddleware`, then the protected routers. The library routers are under `/api/libraries/:libraryId` behind `libraryScope`.
 5. A JSON `404` for any other `/api` path.
 6. The client, in production. `/assets` is public: it is compiled code with no data. `/login` and `/login.html` are public. Every other path needs a valid `jwt` cookie, else the server redirects to `/login`, so the app shell never reaches a visitor with no session.
-7. The error handler. For a request body that the JSON parser rejects, it answers with the `4xx` status of the parser (see [api.md](api.md)). For any other error, it logs the error and answers `500 { error: 'Internal server error' }`.
+7. The error handler. For a request body that the JSON parser rejects, it answers with the `4xx` status of the parser (see [api.md](api.md)). A path parameter that the router cannot decode gets `400`. For any other error, it logs the error and answers `500 { error: 'Internal server error' }`.
 
 Outside production there is no client and no page gate; Vite serves the client.
 

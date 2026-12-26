@@ -20,6 +20,8 @@ Every route needs a valid `jwt` cookie, else the reply is `401 { error: 'Invalid
 
 The error body is `{ error, ...extra }`. Some routes add fields, for example `opIndex`, `fileId`, or `tagId`.
 
+A path parameter with a bad percent escape gets `400`.
+
 `sendError` (`server/src/routes/util.ts`) maps the errors of the database layer:
 
 | Error                                                | Status |

@@ -77,6 +77,13 @@ describe('API', () => {
     expect(res.body).toEqual({ error: 'Unsupported request body' });
   });
 
+  it('answers 400 for a path with a bad percent escape', async () => {
+    const { cookie } = await loginTestUser(app, db);
+    const res = await request(app).get('/api/files/%E0%A4%A').set('Cookie', cookie);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Invalid request path' });
+  });
+
   it('does not expose x-powered-by', async () => {
     const res = await request(app).get('/api/health');
     expect(res.headers['x-powered-by']).toBeUndefined();
