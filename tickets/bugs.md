@@ -186,9 +186,10 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 20. The similar-images end-to-end test fails
 
-- Status: Confirmed. It fails the same way on commit `7b05ad5`.
+- Status: Fixed.
 - Where: `e2e/tests/similar-images.spec.ts`, "a re-encoded image merges into one file with two locations".
-- In the folder view, the test does not get the 3 tiles that it expects. The cause is not known.
+- In the folder view, the test does not get the 3 tiles that it expects.
+- Cause: the test was out of date. Since the sets change, the folder view shows a file with several paths in one folder as one tile. The test and `README.md` still expected one tile for each path.
 
 ## Questions
 

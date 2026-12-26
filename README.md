@@ -262,7 +262,7 @@ The server keeps the undo data in memory. After a restart, you cannot undo a mer
 
 All paths with the same content in a library belong to one file. A merge joins files with different content, so one file can have several **versions**. A file with more than one version is a **group**.
 
-- A tile of a group shows `×N`, where N counts the versions. In the folder view, each path has its own tile, and a tile shows `≈` when its file has more than one version.
+- A tile of a group shows `×N`, where N counts the versions. In the folder view, a file has one tile in each folder that holds it, also when the folder holds several of its paths. That tile shows `≈` when the file has more than one version.
 - In search, a group is one file. See [Search](docs/search.md#groups).
 - For a group, the viewer shows the strip **Versions of this file**.
 - The **cover** is the path that shows the file in tiles, in search, and in the viewer. On a file page, **Locations** lists each version with its paths, size, and pixel size. **Make cover** makes a version the cover. **Detach** moves a version to a new file with a copy of the tags. The Similar images job does not propose that pair again.
