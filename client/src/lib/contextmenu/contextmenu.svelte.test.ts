@@ -188,6 +188,26 @@ describe('entriesFor', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shows an error toast when Delete Relationship fails', async () => {
+    setActiveLibraryId(3);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })),
+    );
+    const entries = entriesFor({
+      kind: 'tag',
+      tagId: 3,
+      tagName: 'sunset',
+      attachedFileId: 9,
+      exemplar: null,
+    });
+    const item = entries.find((e) => e !== 'separator' && e.label === 'Delete Relationship');
+    if (item && item !== 'separator') item.onSelect();
+    await vi.waitFor(() => expect(toasts().at(-1)).toMatchObject({ kind: 'error' }));
+    dismissToast(toasts().at(-1)!.id);
+    vi.unstubAllGlobals();
+  });
+
   it('opens the edit-tag stub from its item', () => {
     const entries = entriesFor({
       kind: 'tag',

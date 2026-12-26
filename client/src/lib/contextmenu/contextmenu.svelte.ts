@@ -76,7 +76,9 @@ export async function deleteRelationship(
     const libId = await resolveLibraryId(libraryId);
     await removeTag(libId, fileId, tagId);
     notifyRelationshipChanged();
-  } catch {}
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : String(e), 'error');
+  }
 }
 
 async function removeExemplarFromMenu(

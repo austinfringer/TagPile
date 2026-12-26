@@ -79,7 +79,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 8. Quick apply leaves new tags after a rejected apply
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/tag/QuickApplyBar.svelte`.
 - The bar creates the missing tags before it checks the limit of 50 operations.
 
@@ -97,19 +97,19 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 11. A merge message can name the wrong direction
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/jobs/similarImages/SimilarImagesDetails.svelte`.
 - The page sends no cover, so the server chooses the file that stays. The message "Merged B into A" can be wrong.
 
 ### 12. A failed relationship delete shows nothing
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/contextmenu/contextmenu.svelte.ts` (`deleteRelationship`).
 - The function drops every error.
 
 ### 13. The file picker changes the state of its host page
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/lib/browse/FileBrowser.svelte`, `BrowseFilesModal.svelte`.
 - Without a `stateKey`, `FileBrowser` still writes `tagpile.browse` and `tagpile.viewMode`. The folder mode of the picker also reads and writes `?path=` in the URL of the host page.
 
@@ -169,6 +169,18 @@ Found on 2026-12-26 during the documentation rework.
 - Status: Confirmed (test run). Needs a decision on the query syntax.
 - Where: `server/src/db/search_operations.ts` (`tokenize`, `completeTagWord`).
 - After `actor:#`, autocomplete suggests `"big cat"`, and `actor:#"big cat"` is a syntax error. Without `#`, a quoted value matches text only.
+
+### 60. Quick apply leaves new tags after a number that is too large
+
+- Status: Fixed.
+- Where: `client/src/lib/tag/quickApply.ts` (`parseQuickApply`).
+- A number such as `1e999` became `Infinity`. The server rejected the apply after the bar created the missing tags.
+
+### 61. The candidate list is out of date after a merge
+
+- Status: Fixed.
+- Where: `client/src/lib/jobs/similarImages/SimilarImagesDetails.svelte`.
+- A merge can move or delete other candidate pairs. The list kept the old rows, and an action on one failed.
 
 ## Tests
 

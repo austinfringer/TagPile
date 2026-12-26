@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Api from '../../api';
 import type { FileSummary, JobSummary } from '../../api';
+import { toasts } from '../../toast.svelte';
 import SimilarImagesDetails from './SimilarImagesDetails.svelte';
 
 const file = (fileId: number, name: string): FileSummary => ({
@@ -66,12 +67,37 @@ describe('SimilarImagesDetails', () => {
 
   it('merges a candidate and removes the row', async () => {
     api.mergeCandidate.mockResolvedValue({ fileId: 1 });
+    api.fetchSimilarCandidates
+      .mockResolvedValueOnce({ total: 2, candidates: [pair(1, 2, 3), pair(3, 4, 5)] })
+      .mockResolvedValue({ total: 1, candidates: [pair(3, 4, 5)] });
     render(SimilarImagesDetails, { job, libraries: [] });
     const row = await screen.findByLabelText('Candidate a1.png and b2.png');
     await fireEvent.click(within(row).getByRole('button', { name: 'Merge' }));
     await waitFor(() => expect(screen.queryByLabelText('Candidate a1.png and b2.png')).toBeNull());
     expect(api.mergeCandidate).toHaveBeenCalledWith(3, 1, 2);
     expect(screen.getByLabelText('Candidate a3.png and b4.png')).toBeInTheDocument();
+  });
+
+  it('names the file that the server kept in the merge message', async () => {
+    api.mergeCandidate.mockResolvedValue({ fileId: 2 });
+    render(SimilarImagesDetails, { job, libraries: [] });
+    const row = await screen.findByLabelText('Candidate a1.png and b2.png');
+    await fireEvent.click(within(row).getByRole('button', { name: 'Merge' }));
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toContain('Merged a1.png into b2.png'),
+    );
+  });
+
+  it('loads the candidates again after a merge, because other pairs can change', async () => {
+    api.mergeCandidate.mockResolvedValue({ fileId: 1 });
+    api.fetchSimilarCandidates
+      .mockResolvedValueOnce({ total: 2, candidates: [pair(1, 2, 3), pair(2, 4, 5)] })
+      .mockResolvedValue({ total: 1, candidates: [pair(1, 4, 5)] });
+    render(SimilarImagesDetails, { job, libraries: [] });
+    const row = await screen.findByLabelText('Candidate a1.png and b2.png');
+    await fireEvent.click(within(row).getByRole('button', { name: 'Merge' }));
+    await screen.findByLabelText('Candidate a1.png and b4.png');
+    expect(screen.queryByLabelText('Candidate a2.png and b4.png')).toBeNull();
   });
 
   it('rejects a candidate', async () => {

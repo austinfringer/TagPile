@@ -128,6 +128,9 @@ export function parseQuickApply(text: string): { entries: QuickEntry[] } | { err
         !raw.quoted && isNumberText(raw.text)
           ? { kind: 'number', number: Number(raw.text) }
           : { kind: 'text', text: raw.text };
+      if (value.kind === 'number' && !Number.isFinite(value.number)) {
+        return { error: `The number of “${name}” is too large.` };
+      }
       if (value.kind === 'text' && value.text.trim() === '') {
         return { error: `The text value of “${name}” is empty.` };
       }

@@ -16,6 +16,7 @@
     resolveTagIds,
     valueInsert,
     type QuickContext,
+    type QuickEntry,
   } from './quickApply';
 
   const MAX_OPS = 50;
@@ -151,15 +152,31 @@
     }
   }
 
-  async function resolveTag(name: string): Promise<number> {
+  async function findTag(name: string): Promise<number | null> {
     const res = await listTags(libraryId, name, { limit: 50 });
     const match =
       res.tags.find((tag) => nameKey(tag.name) === nameKey(name)) ??
       res.tags.find((tag) => isExact(tag, name));
-    if (match) return match.tagId;
-    if (!canCreate) throw new Error(`No tag “${name}”, and you cannot create tags.`);
-    const detail = await createTag(libraryId, { alias: name });
-    return detail.tag.tag_id;
+    return match?.tagId ?? null;
+  }
+
+  async function buildBatch(entries: QuickEntry[]): Promise<BatchOp[]> {
+    const names = entryTagNames(entries);
+    let missing = 0;
+    const ids = await resolveTagIds(names, async (name) => {
+      const id = await findTag(name);
+      if (id !== null) return id;
+      if (!canCreate) throw new Error(`No tag “${name}”, and you cannot create tags.`);
+      return -++missing;
+    });
+    if (buildOps(entries, ids).length > MAX_OPS)
+      throw new Error(`Apply at most ${MAX_OPS} tags and values at once.`);
+    for (const name of names) {
+      if (ids.get(nameKey(name))! > 0) continue;
+      const detail = await createTag(libraryId, { alias: name });
+      ids.set(nameKey(name), detail.tag.tag_id);
+    }
+    return buildOps(entries, ids);
   }
 
   async function apply() {
@@ -176,11 +193,7 @@
     applying = true;
     error = null;
     try {
-      const ids = await resolveTagIds(entryTagNames(parsed.entries), resolveTag);
-      const ops = buildOps(parsed.entries, ids);
-      if (ops.length > MAX_OPS)
-        throw new Error(`Apply at most ${MAX_OPS} tags and values at once.`);
-      await onApply(ops);
+      await onApply(await buildBatch(parsed.entries));
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {

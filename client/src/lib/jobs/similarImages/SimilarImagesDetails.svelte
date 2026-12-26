@@ -69,18 +69,23 @@
     busy = key(candidate);
     try {
       const { fileA, fileB } = candidate;
-      if (action === 'merge') await mergeCandidate(libraryId, fileA.fileId, fileB.fileId);
-      else await rejectCandidate(libraryId, fileA.fileId, fileB.fileId);
+      let kept = fileA;
+      let gone = fileB;
+      if (action === 'merge') {
+        const merged = await mergeCandidate(libraryId, fileA.fileId, fileB.fileId);
+        if (merged.fileId === fileB.fileId) [kept, gone] = [fileB, fileA];
+      } else await rejectCandidate(libraryId, fileA.fileId, fileB.fileId);
       const id = key(candidate);
       candidates = candidates.filter((other) => key(other) !== id);
       total = Math.max(0, total - 1);
       notifyRelationshipChanged();
       showToast(
         action === 'merge'
-          ? `Merged ${fileB.name} into ${fileA.name}`
+          ? `Merged ${gone.name} into ${kept.name}`
           : `Marked ${fileA.name} and ${fileB.name} as not similar`,
         'success',
       );
+      if (action === 'merge') await load(true);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'The action failed', 'error');
     } finally {
