@@ -53,6 +53,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 - A merge undo no longer fails when a set of the merged files was deleted after the merge.
 - A merge undo no longer fails when a tag of the merged files was deleted, or a file that was a candidate for one of them was merged away.
 - A merge undo no longer fails when the user who added an exemplar was deleted after the merge.
+- The search box puts quotes around a suggested tag that has the name of file information, such as `size` or `type`.
 
 ## [0.2.0] - 2026-12-10
 

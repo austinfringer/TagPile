@@ -85,7 +85,7 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 - With a prefix, the built-in names come before the tags, so that tags cannot push them out of the limit.
 - A `dir:` completion matches with case, like the `dir:` term. It ends with `/`, unless it needs quotes.
 
-`quoteWord` quotes a suggestion that the tokenizer would not read back as one word. Keep `quoteTagName` (`client/src/lib/browse/query.ts`) in step with it.
+`quoteWord` quotes a suggestion that the search would not read back as the same word. In the tag position, this includes the keywords and the names of file information. Keep `quoteTagName` (`client/src/lib/browse/query.ts`) in step with it.
 
 ## Tag counts
 

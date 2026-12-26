@@ -61,7 +61,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 6. A tag named like a file property is suggested without quotes
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/db/search_operations.ts` (`quoteWord`).
 - `quoteWord` does not quote tag names such as `size`, `type`, `set`, or `dir`. The search then reads the suggestion as file information. The client `quoteTagName` does quote them.
 
