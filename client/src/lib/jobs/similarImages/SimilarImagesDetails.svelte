@@ -85,6 +85,7 @@
           : `Marked ${fileA.name} and ${fileB.name} as not similar`,
         'success',
       );
+      if (action === 'merge') await load(true);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'The action failed', 'error');
     } finally {

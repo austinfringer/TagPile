@@ -48,6 +48,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 
 ### Fixed
 
+- The candidate list on the Similar images job page loads again after a merge, so it no longer shows pairs with a file that the merge removed.
 - Quick apply rejects a number that is too large to store, before it creates tags.
 - The file picker ("Add examples…") no longer changes the address of the page behind it, or the stored view mode, tile size, and page size of the Browse view.
 - A failed **Delete Relationship** in the context menu now shows the error.

@@ -151,6 +151,12 @@ Found on 2026-12-26 during the documentation rework.
 - Where: `client/src/lib/tag/quickApply.ts` (`parseQuickApply`).
 - A number such as `1e999` became `Infinity`. The server rejected the apply after the bar created the missing tags.
 
+### 61. The candidate list is out of date after a merge
+
+- Status: Fixed.
+- Where: `client/src/lib/jobs/similarImages/SimilarImagesDetails.svelte`.
+- A merge can move or delete other candidate pairs. The list kept the old rows, and an action on one failed.
+
 ## Tests
 
 ### 20. The similar-images end-to-end test fails
