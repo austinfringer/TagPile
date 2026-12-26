@@ -1,6 +1,7 @@
 import type { Db } from './index.ts';
 import { ValidationError } from './errors.ts';
 import { inClause } from './library_operations.ts';
+import { deleteSetIfEmpty, setIdsOfFile } from './file_operations.ts';
 
 type Row = Record<string, unknown>;
 
@@ -138,6 +139,7 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
     db.prepare('DELETE FROM file_tag_relationships WHERE file_id = ?').run(survivor);
     db.prepare('DELETE FROM tag_exemplars WHERE file_id = ?').run(survivor);
     db.prepare('DELETE FROM folder_previews WHERE file_id = ?').run(survivor);
+    const survivorSets = setIdsOfFile(db, survivor);
     db.prepare('DELETE FROM file_set_members WHERE file_id = ?').run(survivor);
     db.prepare(
       `DELETE FROM similar_candidates WHERE library_id = ? AND (file_a IN (${sql}) OR file_b IN (${sql}))`,
@@ -183,6 +185,7 @@ export function restoreFiles(db: Db, snapshot: FilesSnapshot): number {
       for (const p of file.previews) insertRow(db, 'folder_previews', p);
       for (const s of file.sets) rejoin.run(file.fileId, s.set_id, s.created_at);
     }
+    for (const setId of survivorSets) deleteSetIfEmpty(db, setId);
     const goneFiles = new Set(
       snapshot.others
         .filter((f) => !f.locationIds.some((id) => onFile.get(id, f.fileId)))

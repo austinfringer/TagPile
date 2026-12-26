@@ -7,7 +7,7 @@ import * as tagOps from './tagging_operations.ts';
 import { setExemplar } from './exemplar_operations.ts';
 import { addCandidate, detachLocation, mergeFiles } from './group_operations.ts';
 import { createFile, moveLocation } from './file_operations.ts';
-import { createSet, deleteSet } from './set_operations.ts';
+import { createSet, deleteSet, removeFromSet } from './set_operations.ts';
 import { restoreFiles, snapshotFiles } from './merge_undo.ts';
 
 describe('merge undo', () => {
@@ -103,6 +103,16 @@ describe('merge undo', () => {
       { set_id: kept, file_id: a },
       { set_id: kept, file_id: b },
     ]);
+  });
+
+  it('deletes a set that the undo leaves with no file', () => {
+    const c = seedFile(db, { libraryId: lib, path: 'c.png', hash: 'hc', metadata: null });
+    const snapshot = snapshotFiles(db, lib, [a, b]);
+    const survivor = mergeFiles(db, lib, [a, b]);
+    const later = createSet(db, lib, [survivor, c]);
+    removeFromSet(db, lib, later, [c]);
+    restoreFiles(db, snapshot);
+    expect(one('SELECT COUNT(*) n FROM file_sets WHERE set_id = ?', later)).toBe(0);
   });
 
   it('does not add files to a new set that reuses the id of a deleted set', () => {

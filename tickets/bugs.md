@@ -51,6 +51,12 @@ Found on 2026-12-26 during the documentation rework.
 - Where: `server/src/db/merge_undo.ts`.
 - The undo inserted an exemplar again with a deleted user as its author, and the reply was `500`.
 
+### 30. Merge undo can leave an empty set
+
+- Status: Fixed.
+- Where: `server/src/db/merge_undo.ts` (`restoreFiles`).
+- The undo removes the kept file from all its sets, then puts back only the sets from before the merge. A set that held only the kept file stayed with no file.
+
 ## Medium: a feature does not work
 
 ### 5. The Libraries page rejects Windows root paths
