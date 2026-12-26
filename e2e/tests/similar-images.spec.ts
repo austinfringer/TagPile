@@ -127,8 +127,11 @@ test('a re-encoded image merges into one file with two locations; the cover sets
 
   await page.goto('/?path=similar');
   await page.getByRole('button', { name: 'Folders', exact: true }).click();
-  await expect(simTiles()).toHaveCount(3);
-  await expect(simTiles().filter({ hasText: '≈' })).toHaveCount(2);
+  await expect(simTiles()).toHaveCount(2);
+  const merged = simTiles().filter({ hasText: '≈' });
+  await expect(merged).toHaveCount(1);
+  await expect(merged).toContainText('sim-a.jpg');
+  await expect(simTiles().filter({ hasText: 'sim-a.png' })).toHaveCount(0);
   await expect(simTiles().filter({ hasText: 'sim-b.png' })).not.toContainText('≈');
 
   await page.goto('/?path=similar');
