@@ -117,7 +117,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 15. Invitation redemption does not log unexpected errors
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `server/src/routes/invitationRedemption.ts`.
 - The route turns an unexpected error into `500` and writes no log.
 

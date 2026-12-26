@@ -49,6 +49,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 ### Fixed
 
 - A file that returns to its path is no longer missing after the next scan.
+- The server now logs an unexpected error from the redemption of an invitation.
 - A scan of a deleted folder no longer fails. It marks the files of the folder as missing.
 - A merge undo is refused after one of the merged locations is detached or saved over. Before, it could leave a file with no locations.
 - A merge undo no longer fails when a set of the merged files was deleted after the merge.

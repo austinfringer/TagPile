@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as crypto from 'node:crypto';
 import { createInvitation, getInvitationByCode } from '../db/invitation_operations.ts';
 import { createUser, getUserByUsername } from '../db/auth_operations.ts';
@@ -215,5 +215,22 @@ describe('POST /api/invitation/redeem', () => {
       )
       .get(libraryId, user!.id) as { name: string } | undefined;
     expect(membership?.name).toBe('editor');
+  });
+
+  it('logs an unexpected error and replies 500', async () => {
+    const error = new Error('database is locked');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(db, 'transaction').mockImplementation(() => {
+      throw error;
+    });
+    const code = seedInvitation('log-code');
+
+    const res = await request(app)
+      .post('/api/invitation/redeem')
+      .send({ username: 'newuser', password: 'correct-horse', code });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
+    expect(log).toHaveBeenCalledWith(error);
+    vi.restoreAllMocks();
   });
 });
