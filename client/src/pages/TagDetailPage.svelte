@@ -49,6 +49,7 @@
   import ExemplarStrip from '../lib/tag/ExemplarStrip.svelte';
   import TagAutocompleteInput, { type SelectedTag } from '../lib/tag/TagAutocompleteInput.svelte';
   import { buildWikiTagLookup } from '../lib/tag/wiki';
+  import { keepAliasDrafts, keepValueDrafts } from '../lib/tag/drafts';
 
   const NUMBER_RE = /^-?(?:\d+\.?\d*|\.\d+)$/;
 
@@ -308,8 +309,11 @@
     isCategory = detail.tag.is_category === 1;
     wikiText = detail.tag.wiki_text ?? '';
     currentAliases = detail.aliases;
-    aliasRows = detail.aliases.map(toAliasRow);
-    relationships = detail.instances.map(toRelationship);
+    aliasRows = keepAliasDrafts(aliasRows, detail.aliases.map(toAliasRow));
+    const valueRows = relationships.flatMap((rel) => rel.rows);
+    relationships = detail.instances
+      .map(toRelationship)
+      .map((rel) => ({ ...rel, rows: keepValueDrafts(valueRows, rel.rows) }));
     parents = detail.parents ?? deriveParentsFromInstances(detail.instances);
     children = detail.children ?? [];
     const parentIds = new Set(parents.map((item) => item.tagId));
@@ -501,6 +505,7 @@
       const detail = await updateAlias(libId, tagId, row.aliasId, {
         text: row.textDraft.trim(),
       });
+      row.textDraft = row.originalText;
       applyDetail(detail);
       notifyRelationshipChanged();
     } catch (e) {

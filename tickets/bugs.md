@@ -85,7 +85,7 @@ Found on 2026-12-26 during the documentation rework.
 
 ### 10. The tag page can discard unsaved edits
 
-- Status: Unverified.
+- Status: Fixed.
 - Where: `client/src/pages/TagDetailPage.svelte`.
 - The page reloads on each relationship change, also one from another window. The reload replaces unsaved alias and value edits.
 
