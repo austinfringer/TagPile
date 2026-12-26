@@ -156,7 +156,7 @@ export function libraryTagsRouter({ db }: { db: Db }) {
     res.status(200).json(tagOps.getTagGraph(db, libraryIdOf(res)));
   });
 
-  //Export and import of the tag vocabulary (docs/TagExport.md). No file data.
+  //Export and import of the tag vocabulary (docs/tag-export.md). No file data.
 
   router.get('/tag-export', canRead, (_req, res) => {
     const { library } = scopeOf(res);
