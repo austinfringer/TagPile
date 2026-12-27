@@ -4,22 +4,22 @@ How the server turns a query into SQL, lists folders, completes a query, and col
 
 ## Files
 
-| File                         | Holds                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------ |
-| `db/search_operations.ts`    | Tokenizer, parser, SQL compiler, `search`, tag counts, autocomplete            |
-| `db/folder_operations.ts`    | Folder listing, folder info, subfolder names, preview pins                     |
-| `db/folder_paths.ts`         | `parseApiPath`, `toStoredPath`, `toApiPath`, `baseName`, `childRange`          |
-| `db/set_operations.ts`       | `groupBySets`, `collapseFileIds` (set storage: [data-model.md](data-model.md)) |
-| `routes/libraryFiles.ts`     | `/files`, `/autocomplete`                                                      |
-| `routes/libraryFolders.ts`   | `/folders` routes                                                              |
-| `routes/librarySelection.ts` | `/selection` routes and `/tag-counts`                                          |
+| File                         | Holds                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `db/search_operations.ts`    | Tokenizer, parser, SQL compiler, `search`, tag counts, autocomplete          |
+| `db/folder_operations.ts`    | Folder listing, folder info, subfolder names, preview pins                   |
+| `db/folder_paths.ts`         | `parseApiPath`, `toStoredPath`, `toApiPath`, `baseName`, `childRange`        |
+| `db/set_operations.ts`       | `groupBySets`, `searchEntries` (set storage: [data-model.md](data-model.md)) |
+| `routes/libraryFiles.ts`     | `/files`, `/autocomplete`                                                    |
+| `routes/libraryFolders.ts`   | `/folders` routes                                                            |
+| `routes/librarySelection.ts` | `/selection` routes and `/tag-counts`                                        |
 
 All paths are under `server/src/`.
 
 ## The query compiler
 
 1. `parseQuery` makes `{ expr, sorts, groupBys }`. `expr` is a tree of `and`, `or`, `not`, and selectors. It is `null` for a query with no terms.
-2. `compileSearch` makes `{ where, orderBy, orderParams, sorts }`. `where` is a predicate over an outer `files` row. The caller adds the library check and a tiebreak. `search`, tag counts, and the folder view all use it.
+2. `compileSearch` makes `{ where, orderBy, sorts, sortsFilteredField }`. `where` is a predicate over an outer `files` row. The caller adds the library check and a tiebreak. `search`, tag counts, and the folder view all use it.
 3. `search` adds `files.library_id = ?`, orders by the sort terms and then `file_id` (so that pages do not overlap), and pages. With no terms, the count reads only the `(library_id)` index.
 
 Rules of the parser:
@@ -42,8 +42,14 @@ Rules of the compiler:
 ## Performance rules
 
 - A tag term with a value filter or a `?kind` compiles to `files.file_id IN (SELECT v.file_id FROM file_tag_values v ...)`. Keep this subquery uncorrelated. A correlated subquery runs once for each file. `similar`, `set`, and tag counts follow the same rule.
+- `sort:` reads the `sort_*` columns of `files`, each with an index (see [data-model.md](data-model.md#sort-keys)). So a page near the start of a sorted search does not read the whole library. Do not sort by a subquery on `locations`.
+- `size:>` and `size:>=` compare `sort_size`, and `<` and `<=` on a time compare its sort key. These give the same files as a check of each location, because the key is the largest size or the earliest time. The other comparisons must check the locations.
+- When those other comparisons use the field of the first `sort:`, the matches can all be at the far end of the sort index. Then `search` reads `files NOT INDEXED`, in file order, and sorts the matches.
+- The other terms on file information use the covering index `idx_locations_file_filter`. Add a column to this index when you add such a term.
+- `dir:` has two forms. An `IN` list is fast for a small folder, and for a read of all matches (`readsAll`: a count or a deep page). `EXISTS` is fast for the first pages of a folder with more than `SMALL_DIRECTORY` locations.
+- `countFiles` keeps the last totals in memory. It drops them after each write, by this connection (`total_changes()`) or another one (`data_version`). It does not keep a total in a transaction, because a rollback does not change `total_changes()` back.
 - Keep `optimizeDatabase()` (`PRAGMA optimize`, `db/index.ts`): one time after the database opens (with `allTables`), after each job, and before close. Without statistics, SQLite can pick a slow index.
-- The folder queries use the covering index `locations (library_id, path, missing, extension)`. When there are no query terms, they do not join `files`, so that the index holds every column.
+- The folder queries use the covering index `locations (library_id, path, missing, extension, file_id)`. When there are no query terms, they do not join `files`, so that the index holds every column.
 
 ## Folder paths
 
@@ -71,7 +77,8 @@ There is no folder table. A folder is a prefix of `locations.path`, and it exist
 
 `GET /files?sets=1` and `GET /folders?sets=1` show a set as one entry. `groupBySets` makes a set entry only when 2 or more different matching files are in the set. The entry takes the place of its first match, and the first match is the cover. A file in several such sets shows in each. A file in such a set does not also show alone.
 
-- Search reads all matching ids, then `collapseFileIds` pages the entries. `total`, `limit`, and `offset` then count entries. A library with no set of 2 or more files skips this.
+- `searchEntries` pages the entries of a search. It first reads only the matching files that are in a set (`inSets`), and makes the set entries from them. Then it reads the matching ids up to the page, puts each set at its first file, and drops the other files of the set. `total`, `limit`, and `offset` count entries.
+- For an offset of `DEEP_OFFSET` or more, it also gets the total. When the page is in the second half, it reads the ids from the end (`fromEnd`), so the last pages are as fast as the first.
 - A folder makes a set entry when 2 or more of its files have a direct location there. The entry then holds all the matching files of the set: first the files of the folder, then the others with their shown location. It does not follow the file system, so that the variants stay in one element.
 - With `sets=1`, when the library has a set or a file has two locations directly in the folder, the folder view shows each file one time. `total` then counts entries, so each page reads all direct files, also a page with only subfolders.
 

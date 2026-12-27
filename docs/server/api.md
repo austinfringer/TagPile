@@ -264,7 +264,7 @@ A set links files of one library that are variants of one original (see [data-mo
 | GET    | `/files/:fileId/sets`  | `can_read`      | `{ sets: { setId, name, fileIds }[] }`                                    |
 
 - A set has at most 500 files, and a name has at most 200 characters. A file that is not in the library gets `400`. An unknown set gets `404`.
-- `GET /files?sets=1` also gives `entries`: `{ kind: 'file', file }` or `{ kind: 'set', setId, name, files }`. `total`, `limit`, and `offset` then count entries. A set entry needs two or more matching files. When the library has a set, `count=0` has no effect.
+- `GET /files?sets=1` also gives `entries`: `{ kind: 'file', file }` or `{ kind: 'set', setId, name, files }`. `total`, `limit`, and `offset` then count entries. A set entry needs two or more matching files.
 - `GET /folders?sets=1` can give `{ kind: 'set', setId, name, path: 'set:<setId>', members }`, where `members` are file entries. A set entry needs two or more matching files of the set in the folder, and it also holds the other matching files of the set. A file with several locations in the folder shows one time when the library has sets or such a file.
 
 ### Tags

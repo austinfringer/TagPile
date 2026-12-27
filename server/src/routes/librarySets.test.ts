@@ -3,7 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as libOps from '../db/library_operations.ts';
 import { mergeFiles } from '../db/group_operations.ts';
 import { restoreFiles, snapshotFiles } from '../db/merge_undo.ts';
-import { groupBySets } from '../db/set_operations.ts';
+import { search } from '../db/search_operations.ts';
+import {
+  createSet,
+  groupBySets,
+  searchEntries,
+  setIdsByFile,
+  type SearchEntry,
+} from '../db/set_operations.ts';
 import { createTestApp, loginTestUser, seedFile, seedLocation } from '../test/helpers.ts';
 
 describe('groupBySets', () => {
@@ -89,6 +96,35 @@ describe('library set routes', () => {
     expect(flat.body.total).toBe(6);
   });
 
+  it('gives the same entries for each page size, with sets that overlap and a sort', async () => {
+    await send('post', '/sets', { fileIds: [f[1], f[3], f[5]] });
+    await send('post', '/sets', { fileIds: [f[1], f[4]] });
+    await send('post', '/sets', { fileIds: [f[2], f[4]] });
+    type Entry = { setId?: number; file?: { fileId: number }; files?: { fileId: number }[] };
+    const shape = (entries: Entry[]) =>
+      entries.map((e) => e.file?.fileId ?? [e.setId, ...e.files!.map((x) => x.fileId)]);
+    const setIds = db.prepare('SELECT set_id FROM file_sets ORDER BY set_id').pluck().all();
+    const [s1, s2, s3] = setIds;
+    const expected: Record<string, unknown[]> = {
+      '': [f[0], [s1, f[1], f[3], f[5]], [s2, f[1], f[4]], [s3, f[2], f[4]]],
+      'sort:-size': [[s1, f[5], f[3], f[1]], [s2, f[4], f[1]], [s3, f[4], f[2]], f[0]],
+      'dir:d': [f[0], [s1, f[1], f[3]], [s2, f[1], f[4]], [s3, f[2], f[4]]],
+      'size:<=3': [f[0], f[1], f[2]],
+    };
+    for (const [q, all] of Object.entries(expected)) {
+      for (const limit of [1, 2, 3, 100]) {
+        const pages: unknown[] = [];
+        for (let offset = 0; offset <= all.length; offset += limit) {
+          const res = await get(`/files?sets=1&q=${q}&limit=${limit}&offset=${offset}`);
+          expect(res.body.total).toBe(all.length);
+          pages.push(...shape(res.body.entries));
+        }
+        expect(pages).toEqual(all);
+      }
+    }
+    expect((await get('/files?sets=1&count=0')).body.total).toBeNull();
+  });
+
   it('lists a set in a folder with all its matching files, the files of the folder first', async () => {
     await send('post', '/sets', { fileIds: [f[1], f[2], f[5]] });
     const res = await get('/folders?path=d&sets=1');
@@ -146,5 +182,54 @@ describe('library set routes', () => {
     expect(members()).toEqual([survivor, c].sort((x, y) => x - y));
     restoreFiles(db, snapshot);
     expect(members()).toEqual([b, c].sort((x, y) => x - y));
+  });
+});
+
+describe('searchEntries on deep pages', () => {
+  const { db } = createTestApp();
+  afterAll(() => db.close());
+
+  it.each([false, true])('matches the full result in each part (sets: %s)', (withSets) => {
+    const lib = libOps.createLibrary(db, `deep-${withSets}`, `/data/deep-${withSets}`);
+    const ids = db.transaction(() =>
+      Array.from({ length: 12_100 }, (_, i) =>
+        seedFile(db, {
+          libraryId: lib,
+          path: `f${i}.${i % 11 === 0 ? 'txt' : 'png'}`,
+          size: (i * 7919) % 997,
+          metadata: {
+            extension: i % 11 === 0 ? 'txt' : 'png',
+            type: 'image',
+            createdAt: i % 5 === 0 ? null : (i * 31) % 1009,
+            modifiedAt: i,
+          },
+        }),
+      ),
+    )();
+    if (withSets) {
+      createSet(db, lib, [ids[1]!, ids[6000]!, ids[12_000]!]);
+      createSet(db, lib, [ids[1]!, ids[12_098]!]);
+      createSet(db, lib, [ids[7000]!, ids[7001]!, ids[12_097]!]);
+      createSet(db, lib, [ids[12_096]!, ids[12_094]!]);
+    }
+    const shape = (e: SearchEntry) =>
+      e.kind === 'file' ? e.file.fileId : [e.setId, ...e.files.map((f) => f.fileId)];
+    for (const q of [
+      '',
+      'extension:png',
+      'sort:created_at',
+      'size:>3 sort:-size sort:created_at',
+    ]) {
+      const all = search(db, q, lib).fileIds;
+      const expected = groupBySets(all, (id) => id, setIdsByFile(db, all)).map((e) =>
+        e.kind === 'item' ? e.item : [e.setId, ...e.items],
+      );
+      const n = expected.length;
+      for (const offset of [0, 4999, 5000, 6100, n - 97, n - 96, n - 5, n, n + 10]) {
+        const page = searchEntries(db, lib, q, { limit: 96, offset });
+        expect(page.total).toBe(n);
+        expect(page.entries.map(shape)).toEqual(expected.slice(offset, offset + 96));
+      }
+    }
   });
 });

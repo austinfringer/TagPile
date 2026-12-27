@@ -7,6 +7,7 @@ import {
   type FileSummary,
 } from './file_operations.ts';
 import { inClause } from './library_operations.ts';
+import { countFiles, DEEP_OFFSET, search } from './search_operations.ts';
 
 export const MAX_SET_NAME = 200;
 export const MAX_SET_FILES = 500;
@@ -228,14 +229,54 @@ export type SearchEntry =
   | { kind: 'file'; file: FileSummary }
   | { kind: 'set'; setId: number; name: string; files: FileSummary[] };
 
-export function collapseFileIds(
+export function searchEntries(
   db: Db,
   libraryId: number,
-  fileIds: readonly number[],
-  { limit, offset }: { limit: number; offset: number },
-): { total: number; entries: SearchEntry[] } {
-  const grouped = groupBySets(fileIds, (id) => id, setIdsByFile(db, fileIds));
-  const page = grouped.slice(offset, offset + limit);
+  query: string,
+  { limit, offset, count = true }: { limit: number; offset: number; count?: boolean },
+): { total: number | null; entries: SearchEntry[] } {
+  const members = search(db, query, libraryId, { count: false, inSets: true }).fileIds;
+  const setsOf = setIdsByFile(db, members);
+  const sets = groupBySets(members, (id) => id, setsOf).filter((e) => e.kind === 'set');
+  const grouped = new Set(sets.flatMap((e) => e.items));
+  const opened = new Map<number, Grouped<number>[]>();
+  for (const entry of sets) {
+    const cover = entry.items[0]!;
+    const list = opened.get(cover);
+    if (list) list.push(entry);
+    else opened.set(cover, [entry]);
+  }
+
+  const hidden = grouped.size - opened.size;
+  const read = (options: { limit: number; offset: number; fromEnd?: boolean }) =>
+    search(db, query, libraryId, { ...options, count: false }).fileIds.flatMap(
+      (item): Grouped<number>[] =>
+        opened.get(item) ?? (grouped.has(item) ? [] : [{ kind: 'item', item }]),
+    );
+  const total =
+    count || offset >= DEEP_OFFSET
+      ? countFiles(db, query, libraryId) - grouped.size + sets.length
+      : null;
+
+  let page: Grouped<number>[];
+  if (total !== null && offset >= total) {
+    page = [];
+  } else if (total !== null && offset >= DEEP_OFFSET && offset > total / 2) {
+    const rest = total - offset;
+    const size = Math.min(limit, rest);
+    page =
+      sets.length === 0
+        ? read({ limit: size, offset: rest - size, fromEnd: true })
+        : read({ limit: rest + hidden, offset: 0, fromEnd: true })
+            .slice(-rest)
+            .slice(0, size);
+  } else {
+    page =
+      sets.length === 0
+        ? read({ limit, offset })
+        : read({ limit: offset + limit + hidden, offset: 0 }).slice(offset, offset + limit);
+  }
+
   const pageIds = page.flatMap((e) => (e.kind === 'item' ? [e.item] : e.items));
   const summaries = new Map(getFileSummaries(db, pageIds, libraryId).map((s) => [s.fileId, s]));
   const names = setNames(
@@ -254,5 +295,5 @@ export function collapseFileIds(
       entries.push({ kind: 'set', setId: entry.setId, name: names.get(entry.setId) ?? '', files });
     }
   }
-  return { total: grouped.length, entries };
+  return { total: count ? total : null, entries };
 }

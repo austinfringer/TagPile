@@ -42,7 +42,7 @@ All paths are in `server/src/db/`.
 | ---------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------- |
 | `libraries`                                                            | Name and root path                             | here                                   |
 | `roles`, `library_members`                                             | Roles and members                              | [auth.md](auth.md)                     |
-| `files`                                                                | `library_id`, `cover_location_id`              | here                                   |
+| `files`                                                                | `library_id`, `cover_location_id`, sort keys   | here                                   |
 | `locations`                                                            | Path, content hash, size, metadata, pHash      | here                                   |
 | `file_sets`, `file_set_members`                                        | Sets                                           | here                                   |
 | `similar_candidates`                                                   | Pairs of files that can be similar             | [similar-images.md](similar-images.md) |
@@ -118,6 +118,12 @@ A file is visible when its `library_id` is one of the libraries the caller can r
 - Read files, locations, and tags for a caller through `getVisibleFile`, `getVisibleLocations`, and `getVisibleTags`, or filter with `visibleFilesClause`. An empty list of libraries matches nothing.
 - Filter tags by `tags.library_id`.
 - Never return raw tag or file rows from a route.
+
+## Sort keys
+
+`files` holds `sort_size` (the largest size of its locations), `sort_created_at`, and `sort_modified_at` (the earliest times). They are copies, so that `sort:` can use an index. The triggers `locations_sort_keys_*` set them after each change of `locations`. Do not write them in code. They stay in the server: a read of `files` for the API names its columns.
+
+A migration that rebuilds `locations` drops these triggers. It must create them again.
 
 ## Database and migrations
 

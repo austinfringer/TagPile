@@ -45,7 +45,9 @@ export function checkPathExists(db: Db, path: string, libraryId: number): Locati
 }
 
 export function getFileById(db: Db, fileId: number): fileRecord | null {
-  const statement = db.prepare('SELECT * FROM files WHERE file_id = ?');
+  const statement = db.prepare(
+    'SELECT file_id, library_id, cover_location_id FROM files WHERE file_id = ?',
+  );
   const result = statement.get(fileId);
   return (result ?? null) as fileRecord | null;
 }
@@ -400,7 +402,10 @@ export function getVisibleFile(
   libraryIds: readonly number[],
 ): fileRecord | null {
   const visible = visibleFilesClause('f', libraryIds);
-  const statement = db.prepare(`SELECT f.* FROM files f WHERE f.file_id = ? AND ${visible.sql}`);
+  const statement = db.prepare(
+    `SELECT f.file_id, f.library_id, f.cover_location_id FROM files f
+     WHERE f.file_id = ? AND ${visible.sql}`,
+  );
   return (statement.get(fileId, ...visible.params) ?? null) as fileRecord | null;
 }
 

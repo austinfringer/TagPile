@@ -10,7 +10,7 @@ import {
 } from '../db/file_operations.ts';
 import { getExemplarStates, type ExemplarPolarity } from '../db/exemplar_operations.ts';
 import { autocomplete, search } from '../db/search_operations.ts';
-import { collapseFileIds, libraryHasSets } from '../db/set_operations.ts';
+import { searchEntries } from '../db/set_operations.ts';
 import * as tagOps from '../db/tagging_operations.ts';
 import type { AnchorInput, FileInstance, FileValue } from '../db/tagging_operations.ts';
 import { setCover } from '../db/group_operations.ts';
@@ -197,9 +197,8 @@ export function libraryFilesRouter({ db }: { db: Db }) {
     const libraryId = libraryIdOf(res);
     const count = req.query.count !== '0';
     try {
-      if (req.query.sets === '1' && libraryHasSets(db, libraryId)) {
-        const all = search(db, q, libraryId, { count: false }).fileIds;
-        const { total, entries } = collapseFileIds(db, libraryId, all, { limit, offset });
+      if (req.query.sets === '1') {
+        const { total, entries } = searchEntries(db, libraryId, q, { limit, offset, count });
         const files = entries.flatMap((e) => (e.kind === 'file' ? [e.file] : e.files));
         return res.status(200).json({ total, files, entries });
       }
@@ -208,9 +207,6 @@ export function libraryFilesRouter({ db }: { db: Db }) {
       res.status(200).json({
         total,
         files,
-        ...(req.query.sets === '1'
-          ? { entries: files.map((file) => ({ kind: 'file', file })) }
-          : {}),
       });
     } catch (err) {
       sendError(res, err);

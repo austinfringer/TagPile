@@ -394,7 +394,7 @@ export function parseQuery(query: string): ParsedQuery {
 
 export type SqlValue = string | number;
 export type Compiled = { sql: string; params: SqlValue[] };
-type Ctx = { db: Db; libraryId: number };
+type Ctx = { db: Db; libraryId: number; filteredKeys: Set<MetadataField>; readsAll: boolean };
 
 function aliasTagIds(ctx: Ctx, name: string): number[] {
   return (
@@ -586,6 +586,8 @@ function locationCondition(ctx: Ctx, condSql: string, condParams: SqlValue[]): C
   };
 }
 
+const SMALL_DIRECTORY = 50_000;
+
 function compileDirectory(ctx: Ctx, filter: ValueFilter): Compiled {
   if (filter.type !== 'value' || filter.substring || filter.tagOnly) {
     throw new SearchSyntaxError('"dir" needs a directory path, such as dir:photos/2024');
@@ -593,9 +595,19 @@ function compileDirectory(ctx: Ctx, filter: ValueFilter): Compiled {
   const api = parseApiPath(filter.text);
   if (api === null) throw new SearchSyntaxError(`Invalid directory path "${filter.text}"`);
   const { lo, hi } = childRange(toStoredPath(api));
-  return hi === null
-    ? locationCondition(ctx, 'l.path >= ?', [lo])
-    : locationCondition(ctx, 'l.path >= ? AND l.path < ?', [lo, hi]);
+  const range = hi === null ? 'l.path >= ?' : 'l.path >= ? AND l.path < ?';
+  const bounds = hi === null ? [lo] : [lo, hi];
+  const from = `FROM locations l WHERE l.library_id = ? AND ${range}`;
+  const isLarge = () =>
+    ctx.db
+      .prepare(`SELECT 1 ${from} LIMIT 1 OFFSET ?`)
+      .get(ctx.libraryId, ...bounds, SMALL_DIRECTORY) !== undefined;
+  return !ctx.readsAll && isLarge()
+    ? locationCondition(ctx, range, bounds)
+    : {
+        sql: `files.file_id IN (SELECT l.file_id ${from})`,
+        params: [ctx.libraryId, ...bounds],
+      };
 }
 
 function parseCount(text: string): number | null {
@@ -645,6 +657,8 @@ function compileSet(ctx: Ctx, filter: ValueFilter): Compiled {
 function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFilter): Compiled {
   if (name === 'size') {
     const { op, value } = metadataCompare(filter, parseSize, 'size');
+    if (op.startsWith('>')) return { sql: `files.sort_size ${op} ?`, params: [value] };
+    ctx.filteredKeys.add(name);
     return locationCondition(ctx, `l.size ${op} ?`, [value]);
   }
   if (name === 'created_at' || name === 'modified_at') {
@@ -653,6 +667,8 @@ function compileMetadataSelector(ctx: Ctx, name: MetadataField, filter: ValueFil
       parseTimestamp,
       `${name} (use an ISO date like 2024-06-01)`,
     );
+    if (op.startsWith('<')) return { sql: `files.sort_${name} ${op} ?`, params: [value] };
+    ctx.filteredKeys.add(name);
     return locationCondition(ctx, `l.${name} ${op} ?`, [value]);
   }
   if (name === 'dir') return compileDirectory(ctx, filter);
@@ -682,7 +698,7 @@ function compileExpr(ctx: Ctx, expr: QueryExpr): Compiled {
     }
     case 'not': {
       const child = compileExpr(ctx, expr.child);
-      return { sql: `NOT (${child.sql})`, params: child.params };
+      return { sql: `(${child.sql}) IS NOT TRUE`, params: child.params };
     }
     case 'selector':
       if (expr.specifier.type === 'metadata') {
@@ -696,6 +712,8 @@ export type SearchOptions = {
   limit?: number;
   offset?: number;
   count?: boolean;
+  inSets?: boolean;
+  fromEnd?: boolean;
 };
 export type SearchResult = {
   total: number | null;
@@ -705,11 +723,16 @@ export type SearchResult = {
 export type CompiledSearch = {
   where: Compiled | null;
   orderBy: string[];
-  orderParams: SqlValue[];
   sorts: SortCommand[];
+  sortsFilteredField: boolean;
 };
 
-export function compileSearch(db: Db, query: string, libraryId: number): CompiledSearch {
+export function compileSearch(
+  db: Db,
+  query: string,
+  libraryId: number,
+  { readsAll = false } = {},
+): CompiledSearch {
   const parsed = parseQuery(query);
   if (parsed.groupBys.length > 0) {
     throw new SearchSyntaxError(
@@ -717,69 +740,103 @@ export function compileSearch(db: Db, query: string, libraryId: number): Compile
     );
   }
 
-  const ctx: Ctx = { db, libraryId };
+  const ctx: Ctx = { db, libraryId, filteredKeys: new Set(), readsAll };
   const where = parsed.expr === null ? null : compileExpr(ctx, parsed.expr);
 
-  const orderBy: string[] = [];
-  const orderParams: SqlValue[] = [];
-  for (const sort of parsed.sorts) {
-    const dir = sort.descending ? 'DESC' : 'ASC';
-    if (sort.field === 'size') {
-      orderBy.push(
-        `(SELECT MAX(sl.size) FROM locations sl WHERE sl.file_id = files.file_id) ${dir}`,
-      );
-      continue;
-    }
-    const key = `(SELECT MIN(sl.${sort.field}) FROM locations sl
-      WHERE sl.file_id = files.file_id AND sl.library_id = ?)`;
-    orderBy.push(`${key} IS NULL, ${key} ${dir}`);
-    orderParams.push(libraryId, libraryId);
-  }
-  return { where, orderBy, orderParams, sorts: parsed.sorts };
+  const orderBy = parsed.sorts.map(
+    ({ field, descending }) => `files.sort_${field} ${descending ? 'DESC' : 'ASC'} NULLS LAST`,
+  );
+  const first = parsed.sorts[0];
+  const sortsFilteredField = first !== undefined && ctx.filteredKeys.has(first.field);
+  return { where, orderBy, sorts: parsed.sorts, sortsFilteredField };
 }
+
+export const DEEP_OFFSET = 5000;
+const MAX_KEPT_TOTALS = 100;
+const keptTotals = new WeakMap<Db, { version: string; totals: Map<string, number> }>();
+
+function keepTotal(db: Db, key: string, count: () => number): number {
+  if (db.inTransaction) return count();
+  const changes = db.prepare('SELECT total_changes()').pluck().get() as number;
+  const version = `${changes}:${db.pragma('data_version', { simple: true }) as number}`;
+  let kept = keptTotals.get(db);
+  if (kept?.version !== version || kept.totals.size >= MAX_KEPT_TOTALS) {
+    kept = { version, totals: new Map() };
+    keptTotals.set(db, kept);
+  }
+  const total = kept.totals.get(key) ?? count();
+  kept.totals.set(key, total);
+  return total;
+}
+
+function filesWhere(compiled: CompiledSearch, libraryId: number, inSets: boolean): Compiled {
+  const parts = ['files.library_id = ?'];
+  const params: SqlValue[] = [libraryId];
+  if (inSets) {
+    parts.push(`files.file_id IN (
+      SELECT m.file_id FROM file_sets s JOIN file_set_members m ON m.set_id = s.set_id
+      WHERE s.library_id = ?)`);
+    params.push(libraryId);
+  }
+  if (compiled.where !== null) {
+    parts.push(compiled.where.sql);
+    params.push(...compiled.where.params);
+  }
+  return { sql: parts.join(' AND '), params };
+}
+
+export function countFiles(db: Db, query: string, libraryId: number): number {
+  return keepTotal(db, `${libraryId}:${query}`, () => {
+    const { sql, params } = filesWhere(
+      compileSearch(db, query, libraryId, { readsAll: true }),
+      libraryId,
+      false,
+    );
+    return db
+      .prepare(`SELECT COUNT(*) FROM files WHERE ${sql}`)
+      .pluck()
+      .get(...params) as number;
+  });
+}
+
+const reversed = (term: string) =>
+  term.endsWith(' DESC NULLS LAST')
+    ? term.replace(' DESC NULLS LAST', ' ASC NULLS FIRST')
+    : term.replace(' ASC NULLS LAST', ' DESC NULLS FIRST');
 
 export function search(
   db: Db,
   query: string,
   libraryId: number,
-  { limit, offset, count = true }: SearchOptions = {},
+  { limit, offset = 0, count = true, inSets = false, fromEnd = false }: SearchOptions = {},
 ): SearchResult {
-  const compiled = compileSearch(db, query, libraryId);
-  const whereParts = ['files.library_id = ?'];
-  const params: SqlValue[] = [libraryId];
-  if (compiled.where !== null) {
-    whereParts.push(compiled.where.sql);
-    params.push(...compiled.where.params);
-  }
+  const readsAll =
+    (limit === undefined && !inSets) || offset + (limit ?? 0) >= DEEP_OFFSET || fromEnd;
+  const compiled = compileSearch(db, query, libraryId, { readsAll });
+  const { sql: where, params } = filesWhere(compiled, libraryId, inSets);
+  const total = count ? countFiles(db, query, libraryId) : null;
 
-  const orderBy = [...compiled.orderBy, 'files.file_id'];
-  const orderParams = compiled.orderParams;
-
-  const where = whereParts.join(' AND ');
-  const countSql =
-    compiled.where === null
-      ? 'SELECT COUNT(*) AS total FROM files WHERE library_id = ?'
-      : `SELECT COUNT(*) AS total FROM files WHERE ${where}`;
-  const total = count ? (db.prepare(countSql).get(...params) as { total: number }).total : null;
-
-  const pageParams: SqlValue[] = [];
-  let page = '';
-  if (limit !== undefined || offset !== undefined) {
-    page = ' LIMIT ? OFFSET ?';
-    pageParams.push(limit ?? -1, offset ?? 0);
-  }
-  const sql = `SELECT files.file_id FROM files
-    WHERE ${where} ORDER BY ${orderBy.join(', ')}${page}`;
-  const rows = db.prepare(sql).all(...params, ...orderParams, ...pageParams) as {
-    file_id: number;
-  }[];
-  return { total, fileIds: rows.map((r) => r.file_id) };
+  const orderBy = fromEnd
+    ? [...compiled.orderBy.map(reversed), 'files.file_id DESC']
+    : [...compiled.orderBy, 'files.file_id'];
+  const first = compiled.sorts[0];
+  const matchesLast =
+    compiled.sortsFilteredField && (first!.field === 'size') === (first!.descending !== fromEnd);
+  const from = matchesLast ? 'files NOT INDEXED' : 'files';
+  const fileIds = db
+    .prepare(
+      `SELECT files.file_id FROM ${from}
+       WHERE ${where} ORDER BY ${orderBy.join(', ')} LIMIT ? OFFSET ?`,
+    )
+    .pluck()
+    .all(...params, limit ?? -1, offset) as number[];
+  return { total, fileIds: fromEnd ? fileIds.reverse() : fileIds };
 }
 
 export type TagCounts = Record<number, number>;
 
 export function tagCountsForQuery(db: Db, query: string, libraryId: number): TagCounts {
-  const compiled = compileSearch(db, query, libraryId);
+  const compiled = compileSearch(db, query, libraryId, { readsAll: true });
   const files =
     compiled.where === null
       ? { sql: 'SELECT file_id FROM files WHERE library_id = ?', params: [libraryId] }
@@ -1040,7 +1097,7 @@ export function autocomplete(
   libraryId: number,
   limit = 10,
 ): AutocompleteResult {
-  const ctx: Ctx = { db, libraryId };
+  const ctx: Ctx = { db, libraryId, filteredKeys: new Set(), readsAll: false };
   const to = partial.length;
   const tokens = tokenizeLenient(partial);
   let word = { text: '', quoted: false };

@@ -369,7 +369,7 @@ export function listFolder(
     sets && directFiles > 0 && (libraryHasSets(db, libraryId) || hasRepeatedDirectFile(db, scope));
   let fileTotal = directFiles;
   if (withSets || (fileLimit > 0 && fileOffset < directFiles)) {
-    const { orderBy, orderParams } = scope.compiled;
+    const { orderBy } = scope.compiled;
     const plain = scope.compiled.where === null && orderBy.length === 0;
     const paged = withSets ? '' : ' LIMIT ? OFFSET ?';
     const found = db
@@ -380,7 +380,6 @@ export function listFolder(
       )
       .all(
         ...(plain ? scope.plainParams : scope.params),
-        ...orderParams,
         ...(withSets ? [] : [fileLimit, fileOffset]),
         scope.named,
       ) as {

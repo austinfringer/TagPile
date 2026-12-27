@@ -151,7 +151,14 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
   function expectFinalSchema(d: Db) {
     const columns = (table: string) =>
       (d.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
-    expect(columns('files')).toEqual(['file_id', 'library_id', 'cover_location_id']);
+    expect(columns('files')).toEqual([
+      'file_id',
+      'library_id',
+      'cover_location_id',
+      'sort_size',
+      'sort_created_at',
+      'sort_modified_at',
+    ]);
     expect(columns('locations')).toEqual([
       'location_id',
       'file_id',
@@ -174,7 +181,7 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
     expect(indexNames(d)).toEqual(
       expect.arrayContaining([
         'idx_files_library',
-        'idx_locations_file_id',
+        'idx_locations_file_filter',
         'idx_locations_folder',
         'idx_locations_library_file',
         'idx_locations_content',
@@ -400,5 +407,50 @@ describe('migrations 0008_file_groups and 0009_drop_legacy', () => {
     expect(() => insert.run(libraryId, high, low)).toThrow(/CHECK constraint/);
     expect(() => insert.run(libraryId, low, low)).toThrow(/CHECK constraint/);
     expect(() => insert.run(libraryId, low, high)).not.toThrow();
+  });
+});
+
+describe('migration 0011_file_sort_keys', () => {
+  let db: Db;
+  afterEach(() => db?.close());
+
+  const keys = (fileId: number) =>
+    db
+      .prepare('SELECT sort_size, sort_created_at, sort_modified_at FROM files WHERE file_id = ?')
+      .raw()
+      .get(fileId);
+
+  it('fills the keys of existing files and keeps them in step with the locations', () => {
+    db = openDatabase(':memory:');
+    const index = migrations.findIndex((m) => m.name === '0011_file_sort_keys');
+    runMigrations(db, migrations.slice(0, index));
+    db.exec(`
+      INSERT INTO libraries (library_id, name, root_path, created_at, updated_at)
+        VALUES (1, 'one', '/one', 'n', 'n');
+      INSERT INTO files (file_id, library_id) VALUES (1, 1), (2, 1), (3, 1);
+      INSERT INTO locations
+        (location_id, file_id, library_id, path, content_hash, size, last_seen, created_at, modified_at)
+        VALUES (1, 1, 1, 'a', 'a', 10, 0, 100, 300), (2, 1, 1, 'b', 'b', 20, 0, 200, 200),
+               (3, 2, 1, 'c', 'c', 5, 0, NULL, NULL);
+    `);
+    expect(runMigrations(db)).toEqual(namesFrom('0011_file_sort_keys'));
+    expect(keys(1)).toEqual([20, 100, 200]);
+    expect(keys(2)).toEqual([5, null, null]);
+    expect(keys(3)).toEqual([null, null, null]);
+
+    db.exec('UPDATE locations SET file_id = 2 WHERE location_id = 2');
+    expect(keys(1)).toEqual([10, 100, 300]);
+    expect(keys(2)).toEqual([20, 200, 200]);
+
+    db.exec(
+      'UPDATE locations SET size = 7, created_at = NULL, modified_at = 9 WHERE location_id = 2',
+    );
+    expect(keys(2)).toEqual([7, null, 9]);
+
+    db.exec('DELETE FROM locations WHERE location_id = 2');
+    expect(keys(2)).toEqual([5, null, null]);
+
+    db.exec('DELETE FROM files WHERE file_id = 1');
+    expect(db.prepare('SELECT COUNT(*) FROM locations').pluck().get()).toBe(1);
   });
 });

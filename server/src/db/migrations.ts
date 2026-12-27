@@ -636,4 +636,59 @@ export const migrations: Migration[] = [
       CREATE INDEX idx_file_set_members_file ON file_set_members (file_id);
     `,
   },
+  {
+    name: '0011_file_sort_keys',
+    sql: `
+      ALTER TABLE files ADD COLUMN sort_size INTEGER;
+      ALTER TABLE files ADD COLUMN sort_created_at INTEGER;
+      ALTER TABLE files ADD COLUMN sort_modified_at INTEGER;
+
+      UPDATE files SET (sort_size, sort_created_at, sort_modified_at) = (
+          SELECT MAX(l.size), MIN(l.created_at), MIN(l.modified_at)
+          FROM locations l WHERE l.file_id = files.file_id
+        );
+
+      CREATE INDEX idx_files_sort_size ON files (library_id, sort_size);
+      CREATE INDEX idx_files_sort_created_at ON files (library_id, sort_created_at);
+      CREATE INDEX idx_files_sort_modified_at ON files (library_id, sort_modified_at);
+
+      CREATE TRIGGER locations_sort_keys_insert AFTER INSERT ON locations BEGIN
+        UPDATE files SET (sort_size, sort_created_at, sort_modified_at) = (
+          SELECT MAX(l.size), MIN(l.created_at), MIN(l.modified_at)
+          FROM locations l WHERE l.file_id = files.file_id
+        )
+        WHERE file_id = NEW.file_id;
+      END;
+      CREATE TRIGGER locations_sort_keys_delete AFTER DELETE ON locations BEGIN
+        UPDATE files SET (sort_size, sort_created_at, sort_modified_at) = (
+          SELECT MAX(l.size), MIN(l.created_at), MIN(l.modified_at)
+          FROM locations l WHERE l.file_id = files.file_id
+        )
+        WHERE file_id = OLD.file_id;
+      END;
+      CREATE TRIGGER locations_sort_keys_update
+      AFTER UPDATE OF file_id, size, created_at, modified_at ON locations
+      WHEN OLD.file_id IS NOT NEW.file_id OR OLD.size IS NOT NEW.size
+        OR OLD.created_at IS NOT NEW.created_at OR OLD.modified_at IS NOT NEW.modified_at
+      BEGIN
+        UPDATE files SET (sort_size, sort_created_at, sort_modified_at) = (
+          SELECT MAX(l.size), MIN(l.created_at), MIN(l.modified_at)
+          FROM locations l WHERE l.file_id = files.file_id
+        )
+        WHERE file_id IN (OLD.file_id, NEW.file_id);
+      END;
+    `,
+  },
+  {
+    name: '0012_location_filter_indexes',
+    sql: `
+      DROP INDEX idx_locations_file_id;
+      CREATE INDEX idx_locations_file_filter
+        ON locations (file_id, library_id, type, extension, size, created_at, modified_at);
+
+      DROP INDEX idx_locations_folder;
+      CREATE INDEX idx_locations_folder
+        ON locations (library_id, path, missing, extension, file_id);
+    `,
+  },
 ];

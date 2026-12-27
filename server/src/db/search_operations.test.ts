@@ -425,6 +425,38 @@ describe('search_operations', () => {
       expect(search(db, 'sort:size', libraryId).fileIds).toEqual([c, a, b]);
     });
 
+    it.each(['size', 'created_at', 'modified_at'])('sorts by %s from an index', (field) => {
+      for (const order of [field, `-${field}`]) {
+        const { orderBy } = compileSearch(db, `sort:${order}`, libraryId);
+        const plan = db
+          .prepare(
+            `EXPLAIN QUERY PLAN SELECT files.file_id FROM files WHERE files.library_id = ?
+             ORDER BY ${[...orderBy, 'files.file_id'].join(', ')} LIMIT 10`,
+          )
+          .all(libraryId) as { detail: string }[];
+        expect(plan[0]!.detail).toContain(`idx_files_sort_${field}`);
+      }
+    });
+
+    it('counts again after a write, a rollback, and a write inside a transaction', () => {
+      const total = () => search(db, 'extension:png', libraryId).total;
+      const meta = (path: string) => fileOps.locationMetadata(path, 1, 1);
+      expect(total()).toBe(0);
+      const a = makeFile('a.png', 10, meta('a.png'));
+      expect(total()).toBe(1);
+      expect(total()).toBe(1);
+      expect(() =>
+        db.transaction(() => {
+          makeFile('b.png', 10, meta('b.png'));
+          expect(total()).toBe(2);
+          throw new Error('stop');
+        })(),
+      ).toThrow('stop');
+      expect(total()).toBe(1);
+      db.prepare('DELETE FROM files WHERE file_id = ?').run(a);
+      expect(total()).toBe(0);
+    });
+
     it('rejects group_by and unknown sort fields', () => {
       expect(() => search(db, 'group_by:type', libraryId)).toThrow(/group_by is not supported/);
       expect(() => search(db, 'sort:name', libraryId)).toThrow(/Unknown sort field/);
@@ -484,7 +516,7 @@ describe('search_operations', () => {
       expect(search(db, 'note:~blonde', libraryId).fileIds).toEqual([ids[0]]);
       const sql = statements.find((s) => s.includes('ORDER BY'))!;
       const plan = (
-        db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(libraryId, note, '%blonde%') as {
+        db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(libraryId, note, '%blonde%', -1, 0) as {
           detail: string;
         }[]
       ).map((row) => row.detail);
@@ -896,8 +928,8 @@ describe('compileSearch', () => {
     expect(compileSearch(db, '', libraryId)).toEqual({
       where: null,
       orderBy: [],
-      orderParams: [],
       sorts: [],
+      sortsFilteredField: false,
     });
   });
 
@@ -921,10 +953,7 @@ describe('compileSearch', () => {
     tagOps.tagFile(db, big, cat, libraryId);
 
     const compiled = compileSearch(db, 'cat sort:-size', libraryId);
-    expect(compiled.orderBy).toEqual([
-      '(SELECT MAX(sl.size) FROM locations sl WHERE sl.file_id = files.file_id) DESC',
-    ]);
-    expect(compiled.orderParams).toEqual([]);
+    expect(compiled.orderBy).toEqual(['files.sort_size DESC NULLS LAST']);
     expect(compiled.where).not.toBeNull();
     const rows = db
       .prepare(
@@ -933,12 +962,6 @@ describe('compileSearch', () => {
       )
       .all(...compiled.where!.params) as { file_id: number }[];
     expect(rows.map((r) => r.file_id)).toEqual([big, small]);
-  });
-
-  it('binds the library for a sort by a location time', () => {
-    const compiled = compileSearch(db, 'sort:created_at', libraryId);
-    expect(compiled.orderBy).toHaveLength(1);
-    expect(compiled.orderParams).toEqual([libraryId, libraryId]);
   });
 
   it('rejects group_by', () => {
