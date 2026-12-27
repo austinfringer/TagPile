@@ -25,7 +25,8 @@ All paths are under `server/src/`.
 - Each preview is one thumbnail and optional named assets.
 - A generator that returns `null`, or a file with no generator, gets an empty row, so the server does not try again. A thrown error is not cached.
 - Increase `CACHE_VERSION` when the stored format changes. The server then empties the cache.
-- The cache keeps the newest `DEFAULT_PREVIEW_CACHE_SIZE` rows by creation time. It must be larger than one batch request (`MAX_BATCH_PREVIEWS`), or the cleanup deletes previews that the same request made. It trims after `TRIM_INTERVAL` generations and when no work waits.
+- The cache keeps the newest previews by creation time, up to `DEFAULT_PREVIEW_CACHE_BYTES` (2 GiB). The limit counts the bytes of thumbnails and assets, not the size of the database file. It must hold more than one batch request (`MAX_BATCH_PREVIEWS`), or the cleanup deletes previews that the same request made.
+- `previews.size` holds the bytes of a preview and its assets. The cleanup reads only the `previews_age` index, so it does not read the thumbnail bytes. It trims after `TRIM_INTERVAL` generations and when no work waits.
 
 ## Scheduler
 

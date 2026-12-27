@@ -39,6 +39,7 @@ All important changes to TagPile are in this file. The format follows [Keep a Ch
 ### Changed
 
 - The file grid loads its pages much faster in a large library: with sets, with `sort:`, with filters, and on the last pages. `GET /files?sets=1&count=0` now gives `total: null` also when the library has sets. Migrations `0011_file_sort_keys` and `0012_location_filter_indexes`.
+- The preview cache keeps up to 2 GiB of preview images, not 2000 previews. TagPile makes the cached previews again after the update.
 - The Jobs page has two tabs: Queued jobs and Automations. New automation and Edit open a full-page dialog on the Automations tab, and each automation row has Edit and Delete buttons for admins. The `/automations/new` and `/automations/:id` pages are gone.
 - The Manage tags page shows the selected tag in the center, with the tabs Wiki, Aliases, Relationships, and Exemplars. The relationship graph is a small card at the side; its expand button shows the full graph in a dialog. `/tags/:id` opens a tag on this page.
 - JSON import: each direct JSON path has its own "Create if missing", parent, and color for created tags, so for example authors go under an "Author" tag. A created tag inherits its color by default. A saved job with the old job-wide options applies them to each direct path.

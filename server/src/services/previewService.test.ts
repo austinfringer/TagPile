@@ -98,9 +98,9 @@ describe('PreviewService construction', () => {
     expect(table).toBeTruthy();
   });
 
-  it('accepts a custom maxSize setting', () => {
+  it('accepts a custom maxBytes setting', () => {
     const db = new Database(':memory:');
-    expect(() => new PreviewService(db, { maxSize: 4 })).not.toThrow();
+    expect(() => new PreviewService(db, { maxBytes: 4 })).not.toThrow();
   });
 });
 
@@ -219,27 +219,29 @@ describe('non-image files', () => {
   });
 });
 
-it('shrinks the table to maxSize after generating more previews than it can hold', async () => {
-  const filesA = fakeFilesA();
-  const filesB = fakeFilesB(filesA);
-  const source = fakeFileSource(filesB);
-  const maxSize = 3;
+it('keeps the newest previews that fit in maxBytes', async () => {
+  const sized: PreviewGenerator = {
+    kind: 'sized',
+    extensions: ['sized'],
+    generate: async () => ({ thumbnail: { mime: 'image/png', data: Buffer.alloc(98) } }),
+  };
+  const getSource = async (hash: string) => ({ path: hash, extension: 'sized', size: 1 });
   const db = new Database(':memory:');
-  const service = new PreviewService(db, { maxSize });
+  const service = new PreviewService(db, { maxBytes: 350, generators: [sized] });
 
-  const hashesA = Object.keys(filesA);
-  await service.getPreviews(hashesA, source.getOriginal);
-  await service.getPreviews(
-    ['a-large', 'a-text', 'b-large', 'b-small', 'b-text'],
-    source.getOriginal,
-  );
+  for (const hash of ['h1', 'h2', 'h3', 'h4', 'h5']) {
+    await service.getPreviews([hash], getSource);
+    await new Promise((r) => setTimeout(r, 5));
+  }
 
-  const uniqueHashCount = new Set([...hashesA, 'b-large', 'b-small', 'b-text']).size;
-  expect(uniqueHashCount).toBeGreaterThan(maxSize);
-  expect(readRows(db)).toHaveLength(maxSize);
+  expect(
+    readRows(db)
+      .map((row) => row.hash)
+      .sort(),
+  ).toEqual(['h3', 'h4', 'h5']);
 });
 
-it('keeps every preview of a full batch with the default size', async () => {
+it('keeps every preview of a full batch with the default limit', async () => {
   const hashes = Array.from({ length: MAX_BATCH_PREVIEWS + 1 }, (_, i) => `t${i}`);
   const source = fakeFileSource(Object.fromEntries(hashes.map((h) => [h, txtFile])));
   const db = new Database(':memory:');
@@ -252,8 +254,8 @@ it('keeps every preview of a full batch with the default size', async () => {
 it('does not trim the cache when every preview came from the cache', async () => {
   const source = fakeFileSource(fakeFilesA());
   const db = new Database(':memory:');
-  const service = new PreviewService(db, { maxSize: 2 });
-  const insert = db.prepare('INSERT INTO previews (hash) VALUES (?)');
+  const service = new PreviewService(db, { maxBytes: 2 });
+  const insert = db.prepare('INSERT INTO previews (hash, size) VALUES (?, 1)');
   for (const hash of ['x1', 'x2', 'x3']) insert.run(hash);
 
   await service.getPreviews(['x1', 'x2'], source.getOriginal);
@@ -406,7 +408,7 @@ describe('generators', () => {
 
   it('drops the assets of an evicted preview', async () => {
     const db = new Database(':memory:');
-    const service = new PreviewService(db, { maxSize: 1, generators: [fake] });
+    const service = new PreviewService(db, { maxBytes: 15, generators: [fake] });
     const { getOriginal } = fakeFileSource({
       f1: { buffer: Buffer.from('1'), extension: 'fake' },
       f2: { buffer: Buffer.from('2'), extension: 'fake' },

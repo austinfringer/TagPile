@@ -28,7 +28,7 @@ export type PreviewRecord = {
 export type PreviewLookup = PreviewRecord | 'pending' | 'failed';
 
 export type PreviewSettings = {
-  maxSize?: number;
+  maxBytes?: number;
   generators?: PreviewGenerator[];
   concurrency?: number;
 };
@@ -59,9 +59,9 @@ function createTask(getSource: GetSource): Task {
   return { getSource, promise, resolve, reject };
 }
 
-export const DEFAULT_PREVIEW_CACHE_SIZE = 2000;
+export const DEFAULT_PREVIEW_CACHE_BYTES = 2 * 1024 ** 3;
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 type PreviewRow = {
   hash: string;
@@ -73,7 +73,7 @@ type AssetRow = { hash: string; name: string; mime: string; info: string | null 
 
 export class PreviewService {
   private db: Database.Database;
-  private maxSize: number;
+  private maxBytes: number;
   private generators = new Map<string, PreviewGenerator>();
   private concurrency: number;
   private tasks = new Map<string, Task>();
@@ -87,7 +87,7 @@ export class PreviewService {
 
   constructor(database: Database.Database, settings: PreviewSettings = {}) {
     this.db = database;
-    this.maxSize = settings.maxSize ?? DEFAULT_PREVIEW_CACHE_SIZE;
+    this.maxBytes = settings.maxBytes ?? DEFAULT_PREVIEW_CACHE_BYTES;
     this.concurrency = Math.max(1, settings.concurrency ?? DEFAULT_PREVIEW_CONCURRENCY);
     for (const generator of settings.generators ?? [new ImagePreviews(), new VideoPreviews()]) {
       for (const ext of generator.extensions) this.generators.set(ext, generator);
@@ -124,6 +124,7 @@ export class PreviewService {
         kind TEXT,
         mime TEXT,
         thumbnail BLOB,
+        size INTEGER NOT NULL,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       );
       CREATE TABLE IF NOT EXISTS preview_assets (
@@ -134,6 +135,7 @@ export class PreviewService {
         info TEXT,
         PRIMARY KEY (hash, name)
       );
+      CREATE INDEX IF NOT EXISTS previews_age ON previews (created_at DESC, hash, size);
     `);
   }
 
@@ -159,13 +161,17 @@ export class PreviewService {
     thumbnail: PreviewAsset | null,
     assets: [string, PreviewAsset][],
   ) {
+    const size = assets.reduce(
+      (sum, [, a]) => sum + a.data.length,
+      hash.length + (thumbnail?.data.length ?? 0),
+    );
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM preview_assets WHERE hash = ?').run(hash);
       this.db
         .prepare(
-          'INSERT OR REPLACE INTO previews (hash, kind, mime, thumbnail) VALUES (?, ?, ?, ?)',
+          'INSERT OR REPLACE INTO previews (hash, kind, mime, thumbnail, size) VALUES (?, ?, ?, ?, ?)',
         )
-        .run(hash, kind, thumbnail?.mime ?? null, thumbnail?.data ?? null);
+        .run(hash, kind, thumbnail?.mime ?? null, thumbnail?.data ?? null, size);
       const insert = this.db.prepare(
         'INSERT INTO preview_assets (hash, name, mime, data, info) VALUES (?, ?, ?, ?, ?)',
       );
@@ -354,10 +360,15 @@ export class PreviewService {
   }
 
   private clearUnused() {
-    this.db.exec(`
-      DELETE FROM previews WHERE hash NOT IN
-        (SELECT hash FROM previews ORDER BY created_at DESC LIMIT ${this.maxSize});
-      DELETE FROM preview_assets WHERE hash NOT IN (SELECT hash FROM previews);
-    `);
+    this.db
+      .prepare(
+        `DELETE FROM previews WHERE hash IN (
+           SELECT hash FROM (
+             SELECT hash, SUM(size) OVER (ORDER BY created_at DESC, hash) AS total FROM previews
+           ) WHERE total > ?
+         )`,
+      )
+      .run(this.maxBytes);
+    this.db.exec('DELETE FROM preview_assets WHERE hash NOT IN (SELECT hash FROM previews)');
   }
 }
